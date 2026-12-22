@@ -24,7 +24,7 @@ Construir un gestor de archivos multiplataforma orientado a la **eficiencia extr
 | **Memoria privada (reposo)** | **≤ 80 MB** (ideal: 50 MB) | Listas virtualizadas, caché de miniaturas acotada y liberación agresiva de buffers. Se mide la memoria privada, no la residente, que incluye la del controlador gráfico. |
 | **Fluidez de interfaz** | **60 – 120 FPS** | Renderizado directo en GPU (`wgpu`/`glow`) con virtualización estricta (soporte fluido para +100.000 archivos por carpeta). |
 | **Tiempo de arranque** | **< 150 ms** | Carga perezosa (*lazy loading*) de conexiones de red, plugins externos e índice de *frecency*. |
-| **Portabilidad** | **100% Real, desde la fase 1** | Modo portable automático si existe `config.toml` o `portable.flag` junto al ejecutable: configuración, *frecency*, sesiones, historial y cachés se guardan a su lado (cero escritura en Registro o `~/.config`). Si esa carpeta es de solo lectura, se avisa y no se escribe en otro sitio. |
+| **Portabilidad** | **100% Real, desde la fase 1** | Modo portable automático si existe `config.toml` o `portable.flag` junto al ejecutable: configuración, *frecency*, sesiones, historial y cachés se guardan a su lado (cero escritura en Registro o `~/.config`). El programa solo lee `config.toml`; lo que cambia con el uso (pestañas, favoritos, orden) va a `sesion.toml`. Si esa carpeta es de solo lectura, se avisa y no se escribe en otro sitio. |
 
 ---
 
@@ -156,8 +156,8 @@ enum PaneLayout {
 | Sistema | Recibir | Enviar | Estado |
 | --- | --- | --- | --- |
 | Linux, Wayland | Módulo propio (`wl_data_device`) | Módulo propio | Probado en la fase 0, también en el equipo real |
-| Windows | `winit` | OLE (`DoDragDrop`) | Fase 1 |
-| Linux, X11 | `winit` | XDND | Fase 6 |
+| Windows | Destino OLE propio, que da la posición y entiende las imágenes del navegador | OLE (`SHDoDragDrop`) | Probado en la fase 1 con el Explorador |
+| Linux, X11 | XDND | XDND | Fase 6. Hasta entonces, solo dentro de la ventana |
 
 ### Librerías de red
 
@@ -215,12 +215,12 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | Fase | Versión | Entregables Principales | Criterio de Salida (Done) |
 | --- | --- | --- | --- |
 | **Fase 0** | prototipo | Arrastre real en Wayland en ambos sentidos y **drag-to-split** en `egui`. | **Superada**, también en el equipo real (KDE con Wayland, Intel UHD 770). |
-| **Fase 1** | `v0.1` | Workspace Rust + `egui`, **modo portable (`config.toml`)**, tema oscuro utilitario, *Miller columns* virtualizadas, pestañas, pestañas fijadas, **drag-to-split (Vivaldi)** y **Drag & Drop con el SO** (Wayland y Windows). Todavía no mueve ni borra. | Abrir carpeta con 50.000 archivos a 60+ FPS, dividir/colapsar paneles arrastrando pestañas y arrastrar archivos hacia y desde Dolphin, el Explorador y el navegador. |
-| **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf* y diario de operaciones. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. |
-| **Fase 3** | `v0.3` | `core-search` (`jwalk`/`ignore`), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y File Watcher en tiempo real. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. |
+| **Fase 1** | `v0.1` | Workspace Rust + `egui`, **modo portable (`config.toml`)**, tema oscuro utilitario, *Miller columns* virtualizadas, pestañas, pestañas fijadas, **drag-to-split (Vivaldi)**, **Drag & Drop con el SO** (Wayland y Windows), **File Watcher en tiempo real** y barra lateral con lugares, discos y favoritos. Solo copia: todavía no mueve ni borra. | Abrir carpeta con 50.000 archivos a 60+ FPS, dividir/colapsar paneles arrastrando pestañas y arrastrar archivos hacia y desde Dolphin, el Explorador y el navegador. |
+| **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. |
+| **Fase 3** | `v0.3` | `core-search` (`jwalk`/`ignore`), *frecency*, Paleta de comandos (`Ctrl+K`) y filtro en vivo. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. |
 | **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. |
 | **Fase 5** | `v0.5` | `core-vfs` remoto: FTP/FTPS (`suppaftp`), SFTP (`russh`), SMB (`smb2`), archivos `.zip`/`.tar` como carpetas y verificación BLAKE3 en cola. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. |
-| **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido y *builds* portables Win/Linux. | Binario release ≤ 15 MB en Windows y Linux, probado en uso diario. |
+| **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 15 MB en Windows y Linux, probado en uso diario. |
 
 ---
 
@@ -296,6 +296,9 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 | Cambio | Motivo |
 | --- | --- |
+| La vigilancia de carpetas pasa de la fase 3 a la 1 | En la fase 0, la lista mostraba un archivo que ya no estaba en la carpeta |
+| En Windows, arrastrar hacia fuera solo copia hasta la fase 2 | El Explorador mueve sin preguntar cuando el disco es el mismo |
+| Los favoritos y las pestañas se guardan en `sesion.toml` | Así el programa nunca reescribe `config.toml` ni pierde sus comentarios |
 | Límite del binario: de 10 a 15 MB | Las librerías principales, sin apenas funciones, ya suman 9,99 MB |
 | Límite de memoria: de 40 a 80 MB, medido como memoria privada | Deja margen para las funciones: el prototipo ocupa 33 MB en el equipo real y entre 37 y 55 MB sin GPU |
 | Crear archivo pasa de `N` a `Ctrl+N` | Chocaba con filtrar al escribir |

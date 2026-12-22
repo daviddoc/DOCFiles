@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 use windows::core::{implement, w, Ref, Result, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{HWND, POINT, POINTL};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED, TYMED_HGLOBAL, TYMED_ISTREAM};
 use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
@@ -22,6 +22,7 @@ use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     BHID_DataObject, DragQueryFileW, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, FILEGROUPDESCRIPTORW, HDROP,
 };
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_LBUTTONUP};
 
 use crate::dnd::{to_uri, Ev, URI};
 
@@ -56,6 +57,10 @@ impl Dnd {
         self.own.store(true, Relaxed);
         let r = unsafe { self.drag(paths) };
         self.own.store(false, Relaxed);
+        // OLE se queda con el «boton soltado»: sin el, winit cree que sigue pulsado y no libera el raton nunca mas.
+        unsafe {
+            let _ = PostMessageW(Some(self.hwnd), WM_LBUTTONUP, WPARAM(0), LPARAM(0));
+        }
         let _ = self.tx.send(match r {
             Ok(e) => Ev::SourceEnd(e != DROPEFFECT_NONE),
             Err(e) => Ev::DropFailed(e.message()),

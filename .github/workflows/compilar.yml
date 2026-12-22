@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ["v*"]
     paths: ["crates/**", "Cargo.*", "pruebas/**", ".github/workflows/compilar.yml"]
 
 concurrency:
@@ -49,3 +50,24 @@ jobs:
         with:
           name: DOCFiles-linux
           path: target/release/docfiles
+
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Empaquetar y publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          mkdir -p DOCFiles && touch DOCFiles/portable.flag && cp LICENSE DOCFiles/
+          cp art/DOCFiles-windows/docfiles.exe DOCFiles/ && zip -r "DOCFiles-$v-windows.zip" DOCFiles && rm DOCFiles/docfiles.exe
+          install -m755 art/DOCFiles-linux/docfiles DOCFiles/docfiles && tar czf "DOCFiles-$v-linux.tar.gz" DOCFiles
+          gh release create "$GITHUB_REF_NAME" --prerelease --title "DOCFiles $v" --notes "Versión preliminar. Navega, abre y copia; todavía no mueve, borra ni renombra." DOCFiles-$v-*

@@ -503,6 +503,7 @@ impl App {
             }
             Cmd::Unfavorite(p) => self.favorites.retain(|f| *f != p),
             Cmd::Drag(paths) => {
+                self.log.push(format!("{:>7.1} s  se arrastra {}", self.t0.elapsed().as_secs_f32(), plural(paths.len(), "elemento", "elementos")));
                 if self.dnd.from_the_start() {
                     self.dnd.start(&paths);
                     self.release_pointer = true;
@@ -540,6 +541,7 @@ impl App {
             Some(_) => {}
             None => {
                 let files = self.drag.take().unwrap();
+                self.log.push(format!("{:>7.1} s  sale de la ventana ({pos:?})", self.t0.elapsed().as_secs_f32()));
                 if self.dnd.error().is_none() {
                     self.release_pointer = true;
                     self.dnd.start(&files);

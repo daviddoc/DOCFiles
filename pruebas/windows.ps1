@@ -23,7 +23,9 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, ref Q r);
   public struct P { public int X, Y; }
+  public struct Q { public int L, T, W, H; }
   public static void Click(int x, int y) { SetCursorPos(x, y); Thread.Sleep(150); mouse_event(2,0,0,0,IntPtr.Zero); Thread.Sleep(60); mouse_event(4,0,0,0,IntPtr.Zero); Thread.Sleep(400); }
   public static void Drag(int x, int y, int u, int v) {
     SetCursorPos(x, y); Thread.Sleep(300); mouse_event(2,0,0,0,IntPtr.Zero); Thread.Sleep(200);
@@ -79,6 +81,13 @@ $q = $r.Current.BoundingRectangle
 [U]::Drag([int]($q.X + 20), [int]($q.Y + $q.Height / 2), (X 500), (Y 400)); Foto '5-desde-el-explorador'; [U]::Up()
 Comprobar 'Recibir del Explorador' (Test-Path "$a\vuelta.txt")
 Foto '6-final'
+# El registro del programa, para saber que paso si algo falla.
+[U]::SetForegroundWindow($h) | Out-Null
+[System.Windows.Forms.SendKeys]::SendWait('{F12}'); Start-Sleep 1; Foto '7-medidas'
+$r = New-Object U+Q; [U]::GetClientRect($h, [ref]$r) | Out-Null
+[U]::Click((X ($r.W - 130)), (Y ($r.H - 26 - 200 + 104)))
+Start-Sleep 1
+if (Test-Path "$dir\informe.txt") { Get-Content "$dir\informe.txt" -Encoding utf8 } else { 'Sin informe' }
 Comprobar 'Sigue abierto' (-not $p.HasExited)
 $p.Refresh(); "Memoria privada: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
 $p.CloseMainWindow() | Out-Null
