@@ -37,6 +37,7 @@ pub struct View {
     pub by: SortBy,
     pub desc: bool,
     pub hidden: bool,
+    pub dirs_first: bool,
 }
 
 /// Lee una carpeta ya filtrada y ordenada. `Interrupted` si se cancela a medias.
@@ -72,7 +73,7 @@ fn is_hidden(name: &std::ffi::OsStr, _: &std::fs::Metadata) -> bool {
     name.as_encoded_bytes().first() == Some(&b'.')
 }
 
-/// Carpetas primero; a igualdad, por nombre.
+/// Carpetas primero, si se quiere; a igualdad, por nombre.
 pub fn sort(v: &mut Vec<Entry>, view: View) {
     let mut keyed: Vec<(String, Entry)> = v.drain(..).map(|e| (fold(&e.label()), e)).collect();
     keyed.sort_by(|(ka, a), (kb, b)| {
@@ -88,7 +89,8 @@ pub fn sort(v: &mut Vec<Entry>, view: View) {
         if view.desc {
             o = o.reverse();
         }
-        b.dir.cmp(&a.dir).then(o).then_with(name)
+        let dirs = if view.dirs_first { b.dir.cmp(&a.dir) } else { Ordering::Equal };
+        dirs.then(o).then_with(name)
     });
     v.extend(keyed.into_iter().map(|(_, e)| e));
 }
@@ -220,7 +222,7 @@ mod tests {
     fn names(v: &[Entry]) -> Vec<String> {
         v.iter().map(|e| e.label().into_owned()).collect()
     }
-    const V: View = View { by: SortBy::Name, desc: false, hidden: false };
+    const V: View = View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true };
 
     #[test]
     fn orden_natural_en_espanol() {
@@ -234,6 +236,8 @@ mod tests {
         let mut v = vec![e("a", false, 1), e("d", true, 0), e("b", false, 9)];
         sort(&mut v, View { by: SortBy::Size, desc: true, ..V });
         assert_eq!(names(&v), ["d", "b", "a"]);
+        sort(&mut v, View { dirs_first: false, ..V });
+        assert_eq!(names(&v), ["a", "b", "d"]);
     }
     #[test]
     fn lee_y_cancela() {

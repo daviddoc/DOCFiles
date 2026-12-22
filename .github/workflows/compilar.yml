@@ -22,6 +22,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked
+      - name: Medir la búsqueda en un disco entero
+        env:
+          DOCFILES_MEDIR: 'C:\'
+        run: cargo test --release --locked -p core-search medir -- --ignored --nocapture
       - name: Prueba sin OpenGL (como una máquina virtual)
         shell: pwsh
         run: ./pruebas/windows.ps1 dx

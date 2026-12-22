@@ -156,6 +156,7 @@ impl App {
         }
         self.drop_menu_box(ui);
         self.finder_box(ui, main);
+        self.settings_box(ui, main);
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }

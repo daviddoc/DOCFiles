@@ -1,0 +1,9 @@
+[package]
+name = "core-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+core-vfs = { path = "../core-vfs" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }

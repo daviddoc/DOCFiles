@@ -5,6 +5,8 @@ mod app;
 mod config;
 mod find;
 mod panels;
+mod preview;
+mod settings;
 mod start;
 mod tab;
 mod view;
@@ -14,7 +16,13 @@ use eframe::egui;
 fn main() {
     let t0 = std::time::Instant::now();
     let draw = start::choose();
-    std::panic::set_hook(Box::new(move |p| start::failed(&p.to_string(), draw)));
+    std::panic::set_hook(Box::new(move |p| {
+        if std::thread::current().name() == Some(core_preview::THREAD) {
+            return;
+        }
+        start::failed(&p.to_string(), draw);
+        std::process::abort();
+    }));
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

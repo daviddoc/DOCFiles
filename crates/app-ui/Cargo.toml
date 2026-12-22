@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 core-vfs = { path = "../core-vfs" }
 core-ops = { path = "../core-ops" }
+core-preview = { path = "../core-preview" }
 core-search = { path = "../core-search" }
 platform = { path = "../platform" }
 eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }

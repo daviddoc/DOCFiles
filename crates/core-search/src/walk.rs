@@ -31,7 +31,7 @@ impl Dir {
 pub struct Hit {
     pub path: PathBuf,
     pub dir: bool,
-    rank: (u8, usize, usize),
+    rank: (bool, u8, usize, usize),
 }
 
 #[derive(Clone, Default)]
@@ -60,6 +60,7 @@ struct Tree {
 struct Shared {
     root: PathBuf,
     hidden: bool,
+    dirs_first: bool,
     stop: AtomicBool,
     seen: AtomicUsize,
     /// Carpetas por leer y cuantas se estan leyendo.
@@ -82,9 +83,9 @@ impl Drop for Search {
 }
 
 impl Search {
-    pub fn new(root: &Path, hidden: bool, wake: impl Fn() + Send + 'static) -> Self {
+    pub fn new(root: &Path, hidden: bool, dirs_first: bool, wake: impl Fn() + Send + 'static) -> Self {
         let s = Arc::new(Shared {
-            root: root.into(), hidden, stop: AtomicBool::new(false), seen: AtomicUsize::new(0), todo: Mutex::new((VecDeque::from([root.to_path_buf()]), 0)),
+            root: root.into(), hidden, dirs_first, stop: AtomicBool::new(false), seen: AtomicUsize::new(0), todo: Mutex::new((VecDeque::from([root.to_path_buf()]), 0)),
             more: Condvar::new(), tree: Mutex::default(), news: Condvar::new(), out: Mutex::default(),
         });
         for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 8) {
@@ -246,7 +247,7 @@ impl Shared {
             let folded = plain(&name.to_string_lossy());
             if let Some(r) = f.rank(&dir, &folded) {
                 *found += 1;
-                hits.push(Hit { path: d.path.join(name), dir: is, rank: (r, depth, folded.len()) });
+                hits.push(Hit { path: d.path.join(name), dir: is, rank: (self.dirs_first && !is, r, depth, folded.len()) });
                 if hits.len() > MAX * 8 {
                     best(hits);
                 }
@@ -300,7 +301,7 @@ mod tests {
         }
         #[cfg(unix)]
         std::os::unix::fs::symlink(&d, d.join("vacia/bucle")).unwrap();
-        let s = Search::new(&d, false, || {});
+        let s = Search::new(&d, false, false, || {});
         let rel = |r: &Results| r.hits.iter().map(|h| h.path.strip_prefix(&d).unwrap().to_string_lossy().replace('\\', "/")).collect::<Vec<_>>();
         let mut want = vec!["acta.md", "CFIE/2026/enero/acta.md", "acta final.md"];
         let r = wait(&s, "acta");
@@ -313,10 +314,32 @@ mod tests {
         assert_eq!(rel(&wait(&s, "acta cfie")), ["CFIE/2026/enero/acta.md"]);
         let r = wait(&s, "2026");
         assert!(r.hits.len() == 1 && r.hits[0].dir);
+        // «enero» es una carpeta mas honda que «acta.md»: con las carpetas delante, sale primero.
+        assert_eq!(rel(&wait(&s, "e"))[0], "CFIE/2026/enero");
+        assert_eq!(rel(&wait(&s, "a"))[0], "acta.md");
+        assert_eq!(rel(&wait(&Search::new(&d, false, true, || {}), "a"))[0], "vacia");
         assert!(wait(&s, "nada de nada").hits.is_empty());
         assert!(wait(&s, "").hits.is_empty());
-        assert!(rel(&wait(&Search::new(&d, true, || {}), "acta")).contains(&".oculta/acta.md".to_string()));
+        assert!(rel(&wait(&Search::new(&d, true, false, || {}), "acta")).contains(&".oculta/acta.md".to_string()));
         std::fs::remove_dir_all(d).unwrap();
+    }
+    /// No es una prueba: mide un disco entero. `DOCFILES_MEDIR=C:\\ cargo test --release -p core-search medir -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn medir() {
+        let root = std::env::var("DOCFILES_MEDIR").unwrap();
+        for n in 1..=2 {
+            let s = Search::new(Path::new(&root), true, false, || {});
+            for q in ["notepad", "*.rs", "a"] {
+                let t = Instant::now();
+                s.query(q);
+                while s.results().query != q || s.results().busy {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                let r = s.results();
+                println!("MEDIDA {n} {root} {q}: {} de {} en {:.2} s", r.found, r.seen, t.elapsed().as_secs_f32());
+            }
+        }
     }
     #[test]
     fn muchos_y_cerrar_a_medias() {
@@ -328,11 +351,11 @@ mod tests {
                 std::fs::write(s.join(format!("f{j}.txt")), "").unwrap();
             }
         }
-        let s = Search::new(&d, false, || {});
+        let s = Search::new(&d, false, false, || {});
         let r = wait(&s, "f txt");
         assert_eq!((r.found, r.hits.len(), r.seen), (3_000, MAX, 3_060));
         for _ in 0..50 {
-            let s = Search::new(&d, false, || {});
+            let s = Search::new(&d, false, false, || {});
             s.query("f");
             let w = Arc::downgrade(&s.0);
             drop(s);

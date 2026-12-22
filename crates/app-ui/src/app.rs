@@ -117,6 +117,13 @@ pub struct App {
     /// La columna en la que se esta escribiendo el filtro.
     pub typing: Option<u64>,
     pub finder: Option<Finder>,
+    pub found_dirs_first: bool,
+    /// Si el buscador enseña lo elegido; se recuerda de una vez a otra.
+    pub preview: bool,
+    /// Donde caen los archivos que se pegan desde el buscador.
+    pub paste_found: Option<PathBuf>,
+    /// La linea elegida en los ajustes, si estan abiertos.
+    pub settings: Option<usize>,
     pub frequent: Frecency,
     /// La carpeta en la que se esta, desde cuando, y si ya se ha contado como visita.
     dwell: (PathBuf, Instant, bool),
@@ -176,7 +183,7 @@ impl App {
             "fecha" => SortBy::Date,
             _ => SortBy::Name,
         };
-        let loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos }, wake.clone());
+        let loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero }, wake.clone());
         let mut panes: Vec<TabGroup> = s
             .paneles
             .iter()
@@ -255,7 +262,7 @@ impl App {
             gpu = format!("{} (DirectX)", r.adapter.get_info().name);
         }
         let mut a = Self {
-            typing: None, finder: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
+            typing: None, finder: None, found_dirs_first: s.buscador_carpetas_primero, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
             places: Vec::new(), drives: Vec::new(), col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
@@ -281,7 +288,7 @@ impl App {
         self.layout.group(self.focus).tab()
     }
 
-    fn reload_all(&mut self) {
+    pub fn reload_all(&mut self) {
         for t in self.layout.tabs_mut() {
             t.cols.iter_mut().for_each(|c| c.reload(&self.loader));
         }
@@ -411,7 +418,7 @@ impl App {
         }
     }
 
-    fn to_shelf(&mut self, files: Vec<PathBuf>) {
+    pub fn to_shelf(&mut self, files: Vec<PathBuf>) {
         if files.is_empty() {
             return self.note("No hay nada elegido");
         }
@@ -424,7 +431,8 @@ impl App {
     }
 
     fn pasted(&mut self, mime: &str, data: Vec<u8>, cut: bool) {
-        let Some(dest) = self.paste_to.take() else {
+        let found = self.paste_found.take();
+        let Some(dest) = self.paste_to.take().or(found.filter(|_| mime == dnd::URI)) else {
             // Se pego en un cuadro de texto.
             if !mime.starts_with("image/") {
                 let s = String::from_utf8_lossy(&data);
@@ -439,6 +447,9 @@ impl App {
                 self.dnd.forget();
                 self.cut.clear();
                 self.clip = None;
+            }
+            if let Some(f) = &mut self.finder {
+                f.said = Some(format!("{} {} en {}", if cut { "Moviendo" } else { "Copiando" }, plural(files.len(), "elemento", "elementos"), dest.display()));
             }
             self.queue.add(Task::Transfer { kind: if cut { Kind::Move } else { Kind::Copy }, items: files, dest });
             return;
@@ -517,6 +528,9 @@ impl App {
             self.log.push(format!("           {e}"));
         }
         self.clashes.extend(clashes);
+        if !d.steps.is_empty() {
+            self.search_again();
+        }
         if let Some((dir, name)) = d.select.as_ref().and_then(|p| Some((p.parent()?, p.file_name()?))) {
             let l = &self.loader;
             let t = self.layout.group(self.focus).tab();
@@ -535,7 +549,7 @@ impl App {
     fn keyboard(&mut self) {
         let keys = std::mem::take(&mut self.keys);
         // La letra que contesta a una pregunta no es tambien el principio de un filtro.
-        let asked = self.drop_menu.is_some() || self.confirm.is_some();
+        let asked = self.drop_menu.is_some() || self.confirm.is_some() || self.settings.is_some();
         let mut used = false;
         let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some();
         let before = boxed(self);
@@ -579,6 +593,10 @@ impl App {
                     Key::Escape => self.run(Cmd::Drop(None)),
                     _ => {}
                 }
+                continue;
+            }
+            if self.settings.is_some() && self.cfg.action(m, k) != Some(Action::Settings) {
+                self.settings_key(k);
                 continue;
             }
             if self.confirm.is_some() && matches!(k, Key::Enter | Key::Escape) {
@@ -660,6 +678,23 @@ impl App {
                 _ => {}
             }
         }
+    }
+
+    pub fn clip_files(&mut self, paths: Vec<PathBuf>, cut: bool) {
+        let what = if let [p] = &paths[..] { format!("«{}»", crate::tab::name_of(p)) } else { plural(paths.len(), "elemento", "elementos") };
+        self.note(format!("{} {what}", if cut { "Para mover:" } else { "Para copiar:" }));
+        self.cut = if cut { paths.iter().cloned().collect() } else { HashSet::new() };
+        let c = Clip::Files { paths, cut };
+        self.dnd.copy(c.clone());
+        self.clip = Some(c);
+    }
+
+    pub fn clip_paths(&mut self, paths: &[PathBuf]) {
+        let s = paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
+        self.note(format!("Ruta copiada: {}", s.replace('\n', "  ")));
+        self.cut.clear();
+        self.clip = Some(Clip::Text(s.clone()));
+        self.dnd.copy(Clip::Text(s));
     }
 
     /// Se esta escribiendo el filtro de la columna activa.
@@ -779,23 +814,14 @@ impl App {
                 if paths.is_empty() {
                     return self.note("No hay nada elegido");
                 }
-                let cut = a == Action::Cut;
-                self.note(format!("{} {}", if cut { "Para mover:" } else { "Para copiar:" }, plural(paths.len(), "elemento", "elementos")));
-                self.cut = if cut { paths.iter().cloned().collect() } else { HashSet::new() };
-                let c = Clip::Files { paths, cut };
-                self.dnd.copy(c.clone());
-                self.clip = Some(c);
+                self.clip_files(paths, a == Action::Cut);
             }
             Action::CopyPath => {
                 let mut paths = self.tab().col().selected();
                 if paths.is_empty() {
                     paths.push(self.tab().dir().to_path_buf());
                 }
-                let s = paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
-                self.note(format!("Ruta copiada: {}", s.replace('\n', "  ")));
-                self.cut.clear();
-                self.clip = Some(Clip::Text(s.clone()));
-                self.dnd.copy(Clip::Text(s));
+                self.clip_paths(&paths);
             }
             Action::Paste => {
                 self.paste_to = Some(self.tab().dir().to_path_buf());
@@ -842,6 +868,7 @@ impl App {
             Action::Jump => self.find(Mode::Jump),
             Action::Search => self.find(Mode::Search),
             Action::Commands => self.find(Mode::Commands),
+            Action::Settings => self.settings = if self.settings.is_some() { None } else { Some(0) },
             Action::Shelf => self.shelf_open ^= true,
             Action::ToShelf => {
                 let v = self.tab().col().selected();
@@ -1083,6 +1110,8 @@ impl App {
             }
             .into(),
             descendente: v.desc,
+            carpetas_primero: v.dirs_first,
+            buscador_carpetas_primero: self.found_dirs_first,
             ancho_columna: self.col_w,
             proporcion: if let PaneLayout::Split { ratio, .. } = self.layout { ratio } else { self.saved.proporcion },
             foco: self.focus,
@@ -1184,7 +1213,12 @@ impl App {
         }
         if paste {
             self.paste_to = None;
-            self.dnd.paste();
+            self.paste_found = self.found_dir();
+            if !self.dnd.paste() {
+                if let (Some(c @ Clip::Files { cut, .. }), true) = (self.clip.clone(), self.paste_found.is_some()) {
+                    self.pasted(dnd::URI, c.data(dnd::URI).into_bytes(), cut);
+                }
+            }
         }
     }
 }
@@ -1220,7 +1254,7 @@ impl eframe::App for App {
                     egui::Event::Key { key, pressed, modifiers, .. } if self.finder_wants(modifiers, key) => {
                         if pressed {
                             // Estas cierran o cambian el cuadro: lo que venga detras, para el fotograma siguiente.
-                            later = !matches!(key, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Tab);
+                            later = matches!(key, Key::Enter | Key::Escape) || matches!(self.cfg.action(modifiers, key), Some(Action::Jump | Action::Search | Action::Commands));
                             self.keys.push(Press::Key(modifiers, key));
                         }
                     }

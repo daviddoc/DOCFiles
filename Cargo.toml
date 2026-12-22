@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["prototipos"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/daviddoc/DOCFiles"
@@ -13,5 +13,6 @@ repository = "https://github.com/daviddoc/DOCFiles"
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+# Un archivo estropeado puede hacer fallar al que lo dibuja: se recoge ahi y el programa sigue. Cualquier otro fallo si lo cierra.
+panic = "unwind"
 strip = true

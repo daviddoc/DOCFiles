@@ -491,7 +491,7 @@ mod tests {
             }
             std::fs::write(dir.join("a/f.txt"), "1").unwrap();
             std::fs::write(dir.join("m.txt"), "1").unwrap();
-            Self { dir, l: Loader::new(View { by: SortBy::Name, desc: false, hidden: false }, || {}) }
+            Self { dir, l: Loader::new(View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true }, || {}) }
         }
         fn settle(&self, t: &mut Tab) {
             while t.cols.iter().any(|c| c.reading) {

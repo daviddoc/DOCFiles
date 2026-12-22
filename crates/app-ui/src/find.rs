@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use core_preview::Previewer;
 use core_search::{fuzzy, Results, Search};
 use core_vfs::{plain, SortBy};
 use eframe::egui::scroll_area::ScrollSource;
@@ -11,6 +12,7 @@ use eframe::egui::{self, pos2, vec2, Align2, FontId, Key, Modifiers, Rect, Scrol
 use crate::app::{plural, App, Cmd};
 use crate::config::{Action, ACTIONS};
 use crate::tab::name_of;
+use crate::preview::{pane, Shot};
 use crate::view::{icon, line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -47,6 +49,12 @@ pub struct Finder {
     /// Se pulso Intro (con Ctrl o sin el) antes de tener la respuesta a lo escrito.
     enter: Option<bool>,
     search: Option<Search>,
+    /// Algo ha cambiado en el disco y se esta volviendo a leer: hasta que acabe se deja lo que habia.
+    stale: bool,
+    /// Lo que se acaba de hacer con lo elegido, en lugar de la ayuda.
+    pub said: Option<String>,
+    look: Option<Previewer>,
+    shot: Shot,
     /// Lo ultimo recibido, sin la lista.
     state: Results,
 }
@@ -72,11 +80,33 @@ impl App {
         let search = (mode == Mode::Search).then(|| {
             let ctx = self.ctx.clone();
             let dir = self.tab().dir().to_path_buf();
-            Search::new(&dir, self.loader.view.hidden, move || ctx.request_repaint())
+            Search::new(&dir, self.loader.view.hidden, self.found_dirs_first, move || ctx.request_repaint())
         });
         self.edit = None;
         self.input = None;
-        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, state: Results::default() });
+        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, stale: false, said: None, look: None, shot: None, state: Results::default() });
+    }
+
+    /// Lo elegido en el buscador, si la lista responde a lo escrito.
+    fn found(&self) -> Option<(PathBuf, bool)> {
+        let f = self.finder.as_ref().filter(|f| f.answered())?;
+        if let Item::Path { path, dir } = f.items.get(f.sel)? { Some((path.clone(), *dir)) } else { None }
+    }
+
+    /// La carpeta elegida o, si es un archivo, la suya.
+    pub fn found_dir(&self) -> Option<PathBuf> {
+        let (p, dir) = self.found()?;
+        if dir { Some(p) } else { p.parent().map(PathBuf::from) }
+    }
+
+    pub fn search_again(&mut self) {
+        let (hidden, first, ctx) = (self.loader.view.hidden, self.found_dirs_first, self.ctx.clone());
+        if let Some(f) = &mut self.finder {
+            if let Some(s) = &f.search {
+                f.search = Some(Search::new(s.root(), hidden, first, move || ctx.request_repaint()));
+                f.stale = true;
+            }
+        }
     }
 
     fn fill_finder(&mut self) {
@@ -89,12 +119,19 @@ impl App {
             if r.query != f.text.trim() || (r.busy && r.hits.is_empty() && !f.items.is_empty() && f.made.as_deref() != Some(&r.query)) {
                 return;
             }
+            if f.stale {
+                if r.busy && f.made.as_deref() == Some(&r.query) {
+                    return;
+                }
+                f.stale = false;
+                f.state.found = usize::MAX;
+            }
             if f.made.as_deref() == Some(&r.query) && r.found == f.state.found && r.busy == f.state.busy {
                 f.state.seen = r.seen;
                 return;
             }
             let new = f.made.as_deref() != Some(&r.query);
-            let keep = if f.moved && !new { f.items.get(f.sel).and_then(|i| if let Item::Path { path, .. } = i { Some(path.clone()) } else { None }) } else { None };
+            let keep = if !new && f.moved { f.items.get(f.sel).and_then(|i| if let Item::Path { path, .. } = i { Some(path.clone()) } else { None }) } else { None };
             f.sel = keep.and_then(|k| r.hits.iter().position(|h| h.path == k)).unwrap_or(0);
             f.moved &= !new;
             f.reveal |= new;
@@ -109,7 +146,7 @@ impl App {
         f.items = if f.mode == Mode::Jump {
             let more: Vec<PathBuf> = self.favorites.iter().cloned().chain(self.places.iter().map(|p| p.path.clone())).chain(self.drives.iter().map(|d| d.path.clone())).collect();
             // Donde ya se esta no hace falta saltar.
-            self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir }).collect()
+            self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir }).collect::<Vec<_>>()
         } else {
             let q = plain(&f.text);
             let sorts = [(SortBy::Name, "Ordenar por nombre"), (SortBy::Size, "Ordenar por tamaño"), (SortBy::Date, "Ordenar por fecha")];
@@ -119,6 +156,9 @@ impl App {
             v.sort_by_key(|x| -x.0);
             v.into_iter().map(|x| x.1).collect()
         };
+        if f.mode == Mode::Jump && self.found_dirs_first {
+            f.items.sort_by_key(|i| !matches!(i, Item::Path { dir: true, .. }));
+        }
         f.made = Some(f.text.clone());
         (f.sel, f.reveal, f.moved) = (0, true, false);
     }
@@ -129,10 +169,31 @@ impl App {
             Some(Action::Jump) => return self.find(Mode::Jump),
             Some(Action::Search) => return self.find(Mode::Search),
             Some(Action::Commands) => return self.find(Mode::Commands),
+            Some(a @ (Action::Copy | Action::Cut | Action::ToShelf | Action::CopyPath)) => {
+                let Some((p, _)) = self.found() else { return };
+                match a {
+                    Action::ToShelf => {
+                        self.note(format!("En la bandeja: «{}»", name_of(&p)));
+                        self.to_shelf(vec![p]);
+                    }
+                    Action::CopyPath => self.clip_paths(&[p]),
+                    _ => self.clip_files(vec![p], a == Action::Cut),
+                }
+                let s = self.status.clone();
+                self.finder.as_mut().unwrap().said = Some(s);
+                return;
+            }
             _ => {}
         }
         let Some(f) = &mut self.finder else { return };
         f.enter = None;
+        f.said = None;
+        // Al pasar a la lista, lo que estuviera marcado en el texto deja de estarlo: Ctrl+C es ya para lo elegido.
+        if let Some(mut st) = egui::TextEdit::load_state(&self.ctx, egui::Id::unique("buscar")) {
+            let end = egui::text::CCursor::new(f.text.chars().count());
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+            st.store(&self.ctx, egui::Id::unique("buscar"));
+        }
         let last = f.items.len().saturating_sub(1);
         f.sel = match k {
             Key::ArrowDown => (f.sel + 1).min(last),
@@ -147,6 +208,12 @@ impl App {
                 self.finder = None;
                 return;
             }
+            Key::Tab => {
+                if f.mode != Mode::Commands {
+                    self.preview ^= true;
+                }
+                return;
+            }
             _ => return,
         };
         (f.moved, f.reveal) = (true, true);
@@ -154,6 +221,14 @@ impl App {
 
     /// Si una tecla es de la lista, o cambia de modo, y no del texto que se escribe.
     pub fn finder_wants(&self, m: Modifiers, k: Key) -> bool {
+        let files = self.finder.as_ref().is_some_and(|f| f.mode != Mode::Commands);
+        let marked = || egui::TextEdit::load_state(&self.ctx, egui::Id::unique("buscar")).and_then(|s| s.cursor.char_range()).is_some_and(|r| !r.is_empty());
+        match self.cfg.action(m, k) {
+            // Con texto marcado, copiar y cortar son del texto.
+            Some(Action::Copy | Action::Cut) => return files && !marked(),
+            Some(Action::ToShelf | Action::CopyPath) => return files,
+            _ => {}
+        }
         matches!(k, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Enter | Key::Escape | Key::Tab)
             || matches!(self.cfg.action(m, k), Some(Action::Jump | Action::Search | Action::Commands))
     }
@@ -181,8 +256,9 @@ impl App {
         self.fill_finder();
         let Some(mut f) = self.finder.take() else { return };
         let accent = self.cfg.accent;
-        let w = (main.width() - 40.0).min(680.0);
-        let rows = f.items.len().min(ROWS).min(((main.height() - 130.0) / ROW) as usize).max(1);
+        let show = self.preview && f.mode != Mode::Commands;
+        let w = (main.width() - 40.0).min(if show { 1080.0 } else { 680.0 });
+        let rows = if show { 18 } else { f.items.len().min(ROWS) }.min(((main.height() - 130.0) / ROW) as usize).max(1);
         let r = Rect::from_min_size(pos2((main.center().x - w / 2.0).round(), main.top() + 40.0), vec2(w, 38.0 + rows as f32 * ROW + 27.0));
         let mut chosen = None;
         // Un Intro de antes, que aun espera respuesta.
@@ -201,7 +277,7 @@ impl App {
             let tr = Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(w - 12.0, 26.0));
             let resp = ui.put(tr, egui::TextEdit::singleline(&mut f.text).font(sans(14.0)).hint_text(hint).margin(egui::Margin::symmetric(6, 4)).background_color(BG).id(egui::Id::unique("buscar")));
             if resp.changed() {
-                f.enter = None;
+                (f.enter, f.said) = (None, None);
                 waited = false;
             }
             // Siempre con el teclado: no hay otra cosa que hacer aqui.
@@ -214,7 +290,21 @@ impl App {
                 st.cursor.set_char_range(Some(all));
                 st.store(ui.ctx(), resp.id);
             }
-            let list = Rect::from_min_size(pos2(r.left(), r.top() + 38.0), vec2(w, rows as f32 * ROW));
+            let mut list = Rect::from_min_size(pos2(r.left(), r.top() + 38.0), vec2(w, rows as f32 * ROW));
+            if show {
+                let right = list.with_min_x((list.left() + w * 0.44).round());
+                list.max.x = right.left();
+                if let Some(Item::Path { path, .. }) = f.items.get(f.sel) {
+                    let ctx = ui.ctx().clone();
+                    let look = f.look.get_or_insert_with(|| Previewer::new(move || ctx.request_repaint()));
+                    look.ask(path, self.loader.view);
+                    // Hasta que llegue la nueva se deja la anterior: un hueco parpadearia al bajar por la lista.
+                    if let Some(v) = look.get() {
+                        pane(ui, right.with_min_x(right.left() + 1.0), &v, &mut f.shot, accent);
+                    }
+                }
+                p.vline(right.left() + 0.5, right.y_range(), Stroke::new(1.0, LINE));
+            }
             if f.items.is_empty() {
                 let msg = match f.mode {
                     Mode::Search if f.text.trim().is_empty() => "Escribe parte del nombre. Vale *.pdf, y varias palabras en cualquier orden.",
@@ -222,7 +312,7 @@ impl App {
                     Mode::Jump if f.text.is_empty() => "Aquí irán apareciendo las carpetas y los archivos que más uses.",
                     _ => "Nada coincide",
                 };
-                line(&p, pos2(list.left() + 14.0, list.center().y), msg, sans(13.0), DIM, w - 28.0);
+                line(&p, pos2(list.left() + 14.0, list.top() + 13.0), msg, sans(13.0), DIM, list.width() - 28.0);
             }
             ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
                 ui.set_clip_rect(list);
@@ -262,8 +352,12 @@ impl App {
                                 p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, key, FontId::monospace(11.5), DIM);
                             }
                         }
-                        if resp.clicked() {
+                        // Una orden se da con un toque; un archivo se elige con uno y se abre con dos.
+                        let orders = f.mode == Mode::Commands;
+                        if resp.double_clicked() || orders && resp.clicked() {
                             chosen = Some((i, ui.input(|i| i.modifiers.command)));
+                        } else if resp.clicked() {
+                            (f.sel, f.moved, f.said) = (i, true, None);
                         }
                     }
                 });
@@ -284,7 +378,8 @@ impl App {
                 }
                 right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), DIM).left() - 14.0;
             }
-            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else { "Intro: abrir   Ctrl+Intro: ver en su carpeta" };
+            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else { "Intro: abrir   Ctrl+Intro: en su carpeta   Tab: vista previa" };
+            let help = f.said.as_deref().unwrap_or(help);
             line(&p, pos2(foot.left() + 14.0, foot.center().y), help, sans(12.0), DIM, right - foot.left() - 14.0);
         });
         // Pulsar fuera lo cierra.
