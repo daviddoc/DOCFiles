@@ -1312,7 +1312,8 @@ impl eframe::App for App {
                     egui::Event::Text(_) if std::mem::take(&mut eat) => {}
                     e => {
                         // Escribir o borrar devuelve el teclado al texto.
-                        if matches!(e, egui::Event::Text(_) | egui::Event::Key { key: Key::Backspace, pressed: true, .. }) {
+                        let all = matches!(e, egui::Event::Key { key: Key::A, pressed: true, modifiers, .. } if modifiers.ctrl);
+                        if all || matches!(e, egui::Event::Text(_) | egui::Event::Key { key: Key::Backspace, pressed: true, .. }) {
                             empty = false;
                             if std::mem::take(&mut list) {
                                 self.ctx.memory_mut(|m| m.request_focus(egui::Id::unique("buscar")));

@@ -85,7 +85,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * Red (SMB/SFTP/FTP): *streaming* con buffers ajustables (256 KB – 1 MB) con soporte de pausa/reanudación cuando el servidor lo permite.
 
 
-* **Resolución diferida de conflictos:** Si ocurre una colisión de nombres en medio de una cola, **no se pausa el lote**. El conflicto se aparta al final y, al terminar el resto, se muestra una vista compacta lado a lado (tamaño y fecha; la miniatura llega con la fase 4) con acciones rápidas (*Renombrar*, *Sobrescribir si es más nuevo*, *Aplicar a todos*).
+* **Resolución diferida de conflictos:** Si ocurre una colisión de nombres en medio de una cola, **no se pausa el lote**. El conflicto se aparta al final y, al terminar el resto, se muestra una vista compacta lado a lado (tamaño, fecha y miniatura) con acciones rápidas (*Renombrar*, *Sobrescribir si es más nuevo*, *Aplicar a todos*).
 * **Verificación de integridad:** Opción en la cola para verificar copias críticas mediante hash **BLAKE3**.
 * **Seguridad de los datos (no negociable):**
 * Se copia a un archivo temporal en la carpeta de destino y se renombra al terminar: nunca queda a la vista un archivo a medias con el nombre definitivo.
@@ -194,7 +194,7 @@ Cada archivo copiado conserva la referencia a su origen, y el aviso MIT de Özer
 |  | `Ctrl+P` | Salto rápido por *frecency* (estilo `zoxide`) |
 |  | `Ctrl+F` | Búsqueda recursiva paralela en carpeta actual |
 |  | Escribir directo o `/` | Filtro en vivo en la carpeta actual (`Esc` lo borra) |
-|  | `Tab`, en el buscador | Vista previa de lo elegido |
+|  | `Tab`, en el buscador o con un filtro | Pasar del texto a la lista |
 |  | `Ctrl+K` | Paleta de comandos |
 |  | `Ctrl+,` | Ajustes |
 | **Pestañas y Paneles** | `Ctrl+T` / `Ctrl+W` | Nueva pestaña / Cerrar pestaña |
@@ -220,8 +220,8 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | **Fase 0** | prototipo | Arrastre real en Wayland en ambos sentidos y **drag-to-split** en `egui`. | **Superada**, también en el equipo real (KDE con Wayland, Intel UHD 770). |
 | **Fase 1** | `v0.1` | Workspace Rust + `egui`, **modo portable (`config.toml`)**, tema oscuro utilitario, *Miller columns* virtualizadas, pestañas, pestañas fijadas, **drag-to-split (Vivaldi)**, **Drag & Drop con el SO** (Wayland y Windows), **File Watcher en tiempo real** y barra lateral con lugares, discos y favoritos. Solo copia: todavía no mueve ni borra. | Abrir carpeta con 50.000 archivos a 60+ FPS, dividir/colapsar paneles arrastrando pestañas y arrastrar archivos hacia y desde Dolphin, el Explorador y el navegador. |
 | **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. **Superada**, también en el equipo real. |
-| **Fase 3** | `v0.3` | `core-search` (propio, sin librerías), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y modo Vim opcional. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. **Superada** en el entorno de desarrollo (`Ctrl+P`, `Intro`); falta el equipo real. |
-| **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. |
+| **Fase 3** | `v0.3` | `core-search` (propio, sin librerías), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y modo Vim opcional. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. **Superada** en el entorno de desarrollo (`Ctrl+P`, `Intro`) y en el equipo real. |
+| **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. **Superada** en el entorno de desarrollo; falta el equipo real. |
 | **Fase 5** | `v0.5` | `core-vfs` remoto: FTP/FTPS (`suppaftp`), SFTP (`russh`), SMB (`smb2`), archivos `.zip`/`.tar` como carpetas y verificación BLAKE3 en cola. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. |
 | **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 15 MB en Windows y Linux, probado en uso diario. |
 
@@ -339,12 +339,22 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 | Prueba | Windows Server, 4 núcleos |
 | --- | --- |
-| Primera lectura, con el disco en frío | 386 s (disco virtual lento; falta medirlo en el equipo real) |
+| Primera lectura, con el disco en frío | 386 s (disco virtual lento) |
+| **En el equipo real**, máquina virtual con Windows 11 y 138.395 elementos | 13,8 s la primera vez y 0,5 s la siguiente |
 | Lectura siguiente | 6,6 s |
 | Cambiar el texto | entre 0,5 y 1,1 s |
 | 32 hilos en lugar de 4 | No mejora en frío (409 s) y empeora después (15,5 s) |
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
+
+### Fase 4 (versión 0.4.0), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Recorrer 400 fotos de 12 Mpx a 30 por segundo | Memoria estable: 58 MB al empezar y al acabar |
+| Sumar una carpeta de 162.615 archivos | Correcto, contando a la vista |
+| CPU en reposo con todo abierto | 0 ms |
+| Tamaño del ejecutable de Linux | 7,9 MB |
 
 **Límites conocidos:** KWin 5 no comunica `Ctrl` ni `Mayús` cuando el arrastre viene de otro programa, así que ahí siempre sale el menú. El historial de deshacer se pierde al cerrar.
 
@@ -357,7 +367,10 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Con un filtro, `Enter` abre directamente | Una pulsación menos: filtrar e `Intro` basta para entrar |
 | Búsqueda propia en lugar de `jwalk`/`ignore` | Son unas 300 líneas, y evita sumar librerías al ejecutable |
 | `Ctrl+G` deja de ser otro atajo para saltar | Cada acción tiene un solo atajo, que se puede cambiar |
-| Se elimina la integración con *Everything* | Decisión del usuario: basta con la búsqueda propia |
+| `Espacio` es la vista previa en todas partes; al escribir, un espacio | Petición del usuario: una sola tecla para lo mismo. `Tab` pasa del texto a la lista |
+| Word, Excel, PowerPoint, LibreOffice y ZIP se ven sin programas externos | Son ZIP con XML: se lee su texto sin sumar librerías |
+| En Windows, los PDF y las miniaturas de vídeo las hace el propio sistema | Así no hace falta instalar Poppler ni FFmpeg |
+| Se elimina la integración con *Everything* | Decisión del usuario, confirmada con la medida en su equipo |
 | El buscador enseña, copia, corta, pega y manda a la bandeja | Petición del usuario: trabajar con lo encontrado sin salir de él |
 | Cuadro de ajustes (`Ctrl+,`) | Petición del usuario: elegir si las carpetas van primero, en las listas y en el buscador |
 | La vista previa de texto, imágenes y carpetas se adelanta en el buscador | La fase 4 la lleva a las columnas y a Quick Look |

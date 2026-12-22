@@ -2,9 +2,9 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.3.1 (fase 3). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.4 (fase 4). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
-## Qué hace la 0.3
+## Qué hace la 0.4
 
 - Navegación por columnas, con el ratón o con el teclado.
 - Pestañas normales y fijadas, que se recuerdan al cerrar.
@@ -13,6 +13,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Las carpetas se actualizan solas cuando algo cambia en el disco.
 - Barra lateral con favoritos, carpetas habituales y discos.
 
+- Vista previa de lo elegido en la última columna, y visor rápido con `Espacio`. Con una carpeta, dice cuánto ocupa.
 - Filtrar: escribe en cualquier lista y se queda lo que coincide. `Intro` abre lo primero y `Esc` quita el filtro.
 - Buscar en las subcarpetas, ir a las carpetas y archivos que más usas, y dar órdenes por su nombre.
 - Cortar, copiar y pegar, también con Dolphin y el Explorador. Un texto o una imagen del portapapeles se pega como archivo.
@@ -29,6 +30,21 @@ Al soltar archivos pregunta si copiar o mover; con `Ctrl` copia y con `Mayús` m
 
 Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigue, y al final decides. Lo que sobrescribes va a la papelera; en un disco sin papelera se pierde.
 
+## Vista previa
+
+| Tipo | Qué enseña | Qué necesita |
+| --- | --- | --- |
+| Texto y código | El principio, con colores | Nada |
+| PNG, JPG, WebP, GIF, BMP | La imagen | Nada |
+| Word, Excel, PowerPoint, LibreOffice | El texto, sin formato | Nada |
+| ZIP | Lo que hay dentro | Nada |
+| PDF | La primera página | En Windows, nada. En Linux, Poppler (`pdftoppm`) |
+| Vídeo | Un fotograma | FFmpeg. En Windows, sin él, usa la miniatura del Explorador |
+
+Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, entre los programas instalados. Los archivos que están solo en la nube no se descargan para enseñarlos.
+
+`Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. Mientras se escribe, es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
+
 ## Teclado
 
 | Tecla | Acción |
@@ -40,6 +56,7 @@ Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigu
 | `Ctrl+F` | Buscar en las subcarpetas |
 | `Ctrl+P` | Ir a una carpeta o archivo frecuente |
 | `Ctrl+K` | Buscar una orden por su nombre |
+| `Espacio` | Visor rápido |
 | `Ctrl+L` | Escribir una ruta |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar, cortar y pegar |
 | `Ctrl+Z` | Deshacer |
@@ -59,14 +76,15 @@ Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigu
 | `Alt+Inicio` | Carpeta personal |
 | `F5` | Actualizar |
 | `F12` | Medidas de rendimiento e informe |
-| `Ctrl+,` | Ajustes: carpetas primero o no, y archivos ocultos |
+| `Ctrl+,` | Ajustes: carpetas primero o no, archivos ocultos y vista previa en la última columna |
 
 En `Ctrl+F` y `Ctrl+P`, con lo elegido:
 
 | Tecla | Acción |
 | --- | --- |
 | `Intro` / `Ctrl+Intro` | Abrirlo / verlo en su carpeta |
-| `Tab` | Vista previa: textos, imágenes (PNG, JPG, WebP, GIF, BMP) y carpetas |
+| `Tab` | Pasar del texto a la lista, y al revés |
+| `Espacio`, en la lista | Vista previa |
 | `Ctrl+C` / `Ctrl+X` | Copiarlo o cortarlo |
 | `Ctrl+V` | Pegar archivos en la carpeta elegida o, si es un archivo, en la suya |
 | `Ctrl+Mayús+B` | A la bandeja |
