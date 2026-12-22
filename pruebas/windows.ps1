@@ -105,6 +105,8 @@ Teclas '^z'; Start-Sleep 3
 Comprobar 'Deshacer la papelera' (Test-Path "$a\cambiada.txt")
 Teclas '^n'; Teclas 'nueva/dentro.md{ENTER}'
 Comprobar 'Crear con carpeta' (Test-Path "$a\nueva\dentro.md")
+Teclas '^z'; Start-Sleep 3
+Comprobar 'Deshacer lo creado' (-not (Test-Path "$a\nueva"))
 # Portapapeles, con otros programas y dentro.
 [U]::Click((X 300), (Y 67)); Teclas '{RIGHT}{END}^c'
 Comprobar 'Copiar para otros programas' ([System.Windows.Forms.Clipboard]::GetFileDropList() -match 'notas.txt')

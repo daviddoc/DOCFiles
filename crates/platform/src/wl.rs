@@ -40,6 +40,8 @@ struct State {
     offer: Option<wl_data_offer::WlDataOffer>,
     mime: Option<String>,
     pos: (f32, f32),
+    /// Mayusculas y Control, si el teclado esta en esta ventana.
+    keys: (bool, bool),
     shared: Arc<Mutex<Shared>>,
     conn: Connection,
 }
@@ -114,6 +116,7 @@ impl Dnd {
             offer: None,
             mime: None,
             pos: (0.0, 0.0),
+            keys: (false, false),
             shared: shared.clone(),
             conn: conn.clone(),
         };
@@ -285,6 +288,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                 let ask = action == Some(DndAction::Ask);
                 // Solo si el origen sabe «preguntar» se distingue una tecla pulsada de su accion normal.
                 let mv = actions.filter(|a| a.contains(DndAction::Ask) && !ask).and(action).map(|a| a == DndAction::Move);
+                // KWin 5 no aplica las teclas al arrastre, pero si las cuenta a la ventana que tiene el teclado.
+                let mv = mv.or(match st.keys {
+                    (true, false) => Some(true),
+                    (false, true) => Some(false),
+                    _ => None,
+                });
                 // La lectura va aparte: si el arrastre es nuestro, este mismo hilo es el que tiene que mandar los datos.
                 let (tx, conn, wake) = (st.tx.clone(), st.conn.clone(), st.wake.clone());
                 std::thread::spawn(move || {
@@ -375,6 +384,11 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
     fn event(st: &mut Self, _: &wl_keyboard::WlKeyboard, ev: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let wl_keyboard::Event::Key { serial, .. } | wl_keyboard::Event::Enter { serial, .. } = ev {
             st.shared.lock().unwrap().input = serial;
+        }
+        match ev {
+            wl_keyboard::Event::Modifiers { mods_depressed: m, .. } => st.keys = (m & 1 != 0, m & 4 != 0),
+            wl_keyboard::Event::Leave { .. } => st.keys = (false, false),
+            _ => {}
         }
     }
 }
