@@ -281,11 +281,14 @@ impl App {
         let n = t.cols.len();
         let total = n as f32 * col_w + if info { INFO_W } else { 0.0 };
         if std::mem::take(&mut t.reveal) {
-            // La columna activa y, si la hay, la de su derecha.
+            // La columna activa y, si la hay, la de su derecha. La ficha de un archivo no: moveria la lista bajo el raton entre los dos
+            // toques de un doble clic.
             let left = t.active as f32 * col_w;
-            let right = (left + 2.0 * col_w).max(if info { total } else { 0.0 }).min(total);
+            let right = (left + 2.0 * col_w).min(n as f32 * col_w);
             t.off = t.off.max(right - area.width()).min(left).max(0.0);
         }
+        // Lo que se suelte fuera de las columnas va a la carpeta en la que se esta.
+        self.targets.push((area, t.dir().to_path_buf()));
         let (tab_id, active, off) = (t.id, t.active, t.off);
         let mut width = col_w;
         ui.scope_builder(UiBuilder::new().max_rect(area).id_salt(("panel", side)), |ui| {
