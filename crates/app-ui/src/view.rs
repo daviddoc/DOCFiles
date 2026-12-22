@@ -154,6 +154,7 @@ impl App {
                 ui.painter().rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.5, self.cfg.accent), StrokeKind::Inside);
             }
         }
+        self.quick_box(ui, main);
         self.drop_menu_box(ui);
         self.finder_box(ui, main);
         self.settings_box(ui, main);
@@ -295,9 +296,15 @@ impl App {
         let busy = self.over.is_some() || self.tab_drag.is_some();
         let typing = self.typing;
         let t = self.layout.group(side).tab();
+        let look = self.look.path().is_some_and(|p| {
+            let c = &t.cols[t.active];
+            self.last_col && c.sel.len() == 1 && c.sel.first().and_then(|i| c.path(*i)).as_deref() == Some(p) && c.sel.first().is_some_and(|i| !c.entries[*i].dir)
+        });
         let info = !t.cols[t.active].sel.is_empty() && t.active + 1 == t.cols.len();
         let n = t.cols.len();
-        let total = n as f32 * col_w + if info { INFO_W } else { 0.0 };
+        // La vista previa aprovecha el hueco que dejan las columnas.
+        let info_w = if look { (area.width() - n as f32 * col_w).clamp(INFO_W, 900.0) } else { INFO_W };
+        let total = n as f32 * col_w + if info { info_w } else { 0.0 };
         if std::mem::take(&mut t.reveal) {
             // La columna activa y, si la hay, la de su derecha. La ficha de un archivo no: moveria la lista bajo el raton entre los dos
             // toques de un doble clic.
@@ -508,7 +515,16 @@ impl App {
                         }
                     }
                     if info {
-                        let r = Rect::from_min_size(pos2(origin.x + n as f32 * col_w, area.top()), vec2(INFO_W, area.height()));
+                        let r = Rect::from_min_size(pos2(origin.x + n as f32 * col_w, area.top()), vec2(info_w, area.height()));
+                        if look && focused {
+                            if r.left() < area.right() {
+                                ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("vista"), |ui| {
+                                    ui.set_clip_rect(r.intersect(area));
+                                    self.look.draw(ui, r, "columna", accent);
+                                });
+                            }
+                            return;
+                        }
                         let col = &t.cols[active];
                         let sel: Vec<&Entry> = col.sel.iter().filter_map(|i| col.entries.get(*i)).collect();
                         info_card(ui, r, area, &sel, accent);
@@ -677,6 +693,33 @@ impl App {
         let (_, cut) = line(&p, pos2(r.left() + 12.0, y), &self.status, sans(12.5), DIM, right - r.left() - 12.0);
         if cut {
             ui.interact(r.with_max_x(right), ui.scope_id().with("estado"), Sense::hover()).on_hover_text(&self.status);
+        }
+    }
+
+    /// El visor rapido, encima de todo. Las flechas siguen moviendo la lista de debajo.
+    fn quick_box(&mut self, ui: &mut egui::Ui, main: Rect) {
+        if !self.quick || self.finder.is_some() {
+            return;
+        }
+        let accent = self.cfg.accent;
+        let r = Rect::from_center_size(main.center(), vec2((main.width() - 60.0).min(1200.0), main.height() - 50.0)).round();
+        egui::Area::new(egui::Id::unique("visor")).order(egui::Order::Foreground).fixed_pos(r.min).show(ui.ctx(), |ui| {
+            ui.set_clip_rect(r.expand(1.0));
+            ui.allocate_rect(r, Sense::click_and_drag());
+            let p = ui.painter().clone();
+            p.rect_filled(r, 0.0, BG);
+            let foot = r.with_min_y(r.bottom() - 26.0);
+            if self.look.path().is_some() {
+                self.look.draw(ui, r.with_max_y(foot.top()), "visor", accent);
+            } else {
+                p.text(r.center(), Align2::CENTER_CENTER, "No hay nada elegido", sans(13.0), DIM);
+            }
+            p.rect_filled(foot, 0.0, BG2);
+            line(&p, pos2(foot.left() + 12.0, foot.center().y), "Espacio: cerrar   Flechas: otro archivo   Intro: abrir", sans(12.0), DIM, foot.width() - 24.0);
+            p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
+        });
+        if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p))) {
+            self.quick = false;
         }
     }
 

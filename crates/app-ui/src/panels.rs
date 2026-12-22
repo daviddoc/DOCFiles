@@ -9,6 +9,7 @@ use core_ops::{Choice, Conflict, Kind};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, UiBuilder};
 
 use crate::app::{plural, App, Cmd};
+use crate::preview::Look;
 use crate::tab::name_of;
 use crate::view::{date, line, sans, size, BG, BG2, DIM, HOVER, LINE, TEXT};
 
@@ -41,6 +42,8 @@ pub struct DropMenu {
 }
 
 const CLASH_H: f32 = 132.0;
+/// Lo que crece ese panel con las miniaturas.
+const PIC_H: f32 = 74.0;
 const SHELF_H: f32 = 70.0;
 const JOB_H: f32 = 28.0;
 
@@ -65,8 +68,11 @@ impl App {
             self.job_list(ui, r, &jobs);
         }
         if !self.clashes.is_empty() {
-            let r = take(CLASH_H);
-            self.clash_panel(ui, r);
+            let pic = self.clash_pics();
+            let r = take(CLASH_H + if pic { PIC_H } else { 0.0 });
+            self.clash_panel(ui, r, pic);
+        } else {
+            self.clash_look = None;
         }
         self.shelf_rect = None;
         if self.shelf_open {
@@ -141,7 +147,24 @@ impl App {
         }
     }
 
-    fn clash_panel(&mut self, ui: &mut egui::Ui, r: Rect) {
+    /// Prepara las miniaturas del primer nombre repetido, si son imagenes.
+    fn clash_pics(&mut self) -> bool {
+        let c = &self.clashes[0];
+        let ext = c.c.dst.extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
+        if c.src.dir || c.dst.dir || !["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&ext.as_str()) {
+            self.clash_look = None;
+            return false;
+        }
+        let both = [c.c.dst.clone(), c.c.src.clone()];
+        let (ctx, dir, view) = (&self.ctx, self.cfg.dir.as_ref(), self.loader.view);
+        let l = self.clash_look.get_or_insert_with(|| [Look::new(ctx, dir), Look::new(ctx, dir)]);
+        for (l, p) in l.iter_mut().zip(both) {
+            l.want(Some((p, false)), view);
+        }
+        true
+    }
+
+    fn clash_panel(&mut self, ui: &mut egui::Ui, r: Rect, pic: bool) {
         let n = self.clashes.len();
         let c = &self.clashes[0];
         let (kind, name, dir) = (c.c.kind, name_of(&c.c.dst), c.c.dst.parent().map_or(String::new(), |d| d.display().to_string()));
@@ -159,7 +182,16 @@ impl App {
             }
             let half = (w / 2.0).min(420.0);
             for (i, (title, me, other)) in [("Ya estaba", dst, src), (if kind == Kind::Copy { "El que se copia" } else { "El que se mueve" }, src, dst)].into_iter().enumerate() {
-                let x = o.x + i as f32 * half;
+                let mut x = o.x + i as f32 * half;
+                if pic {
+                    let b = Rect::from_min_size(pos2(x, o.y + 24.0), vec2(130.0, PIC_H + 30.0));
+                    if let Some((t, s)) = self.clash_look.as_mut().and_then(|l| l[i].image(ui.ctx())) {
+                        let s = s * (b.width() / s.x).min(b.height() / s.y).min(1.0);
+                        p.image(t, Rect::from_center_size(b.center(), s), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    }
+                    x += 142.0;
+                }
+                let half = if pic { half - 142.0 } else { half };
                 line(&p, pos2(x, o.y + 32.0), title, sans(12.0), DIM, half - 12.0);
                 let s = if me.dir { "Carpeta".into() } else { size(me.size) };
                 let (w1, _) = line(&p, pos2(x, o.y + 51.0), &format!("{s:>9}   {}", date(me.modified)), FontId::monospace(12.0), TEXT, half - 12.0);
@@ -167,7 +199,7 @@ impl App {
                     line(&p, pos2(x + w1 + 10.0, o.y + 51.0), "más nuevo", sans(12.0), self.cfg.accent, 80.0);
                 }
             }
-            ui.add_space(70.0);
+            ui.add_space(if pic { 70.0 + PIC_H } else { 70.0 });
             ui.horizontal(|ui| {
                 for (t, h) in [("Conservar los dos", Choice::KeepBoth), ("Sobrescribir si es más nuevo", Choice::Newer), ("Sobrescribir", Choice::Replace), ("Omitir", Choice::Skip)] {
                     if ui.button(t).clicked() {

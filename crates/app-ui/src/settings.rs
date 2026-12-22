@@ -6,7 +6,7 @@ use crate::app::{App, Cmd};
 use crate::view::{line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 const ROW: f32 = 30.0;
-const N: usize = 4;
+const N: usize = 5;
 
 impl App {
     fn setting(&mut self, i: usize) {
@@ -14,6 +14,7 @@ impl App {
             0 => self.loader.view.dirs_first ^= true,
             1 => self.found_dirs_first ^= true,
             2 => self.loader.view.hidden ^= true,
+            3 => self.last_col ^= true,
             _ => {
                 self.settings = None;
                 match self.cfg.dir.as_ref().map(|d| d.join("config.toml")) {
@@ -23,7 +24,7 @@ impl App {
                 return;
             }
         }
-        if i != 1 {
+        if i == 0 || i == 2 {
             self.reload_all();
         }
     }
@@ -46,6 +47,7 @@ impl App {
             ("Carpetas primero en las listas", Some(v.dirs_first)),
             ("Carpetas primero en el buscador (Ctrl+F y Ctrl+P)", Some(self.found_dirs_first)),
             ("Mostrar archivos ocultos", Some(v.hidden)),
+            ("Vista previa en la última columna", Some(self.last_col)),
             ("Color, atajos y lo demás: abrir config.toml", None),
         ];
         let w = (main.width() - 40.0).min(460.0);

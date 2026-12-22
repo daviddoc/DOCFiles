@@ -15,6 +15,7 @@ use platform::{Drive, Place};
 
 use crate::config::{Action, Config, PaneSession, Session, TabSession};
 use crate::find::{Finder, Mode};
+use crate::preview::Look;
 use crate::panels::{Clash, DropMenu, Meta};
 use crate::tab::{Loader, PaneLayout, Tab, TabGroup};
 
@@ -118,6 +119,13 @@ pub struct App {
     pub typing: Option<u64>,
     pub finder: Option<Finder>,
     pub found_dirs_first: bool,
+    pub look: Look,
+    /// El visor rapido esta abierto.
+    pub quick: bool,
+    /// Vista previa en la ultima columna.
+    pub last_col: bool,
+    /// Los dos lados del primer nombre repetido.
+    pub clash_look: Option<[Look; 2]>,
     /// Si el buscador enseña lo elegido; se recuerda de una vez a otra.
     pub preview: bool,
     /// Donde caen los archivos que se pegan desde el buscador.
@@ -262,7 +270,7 @@ impl App {
             gpu = format!("{} (DirectX)", r.adapter.get_info().name);
         }
         let mut a = Self {
-            typing: None, finder: None, found_dirs_first: s.buscador_carpetas_primero, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
+            typing: None, finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
             places: Vec::new(), drives: Vec::new(), col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
@@ -336,6 +344,7 @@ impl App {
             if wait.is_zero() {
                 let dirty = std::mem::take(&mut self.dirty);
                 self.flushed = Instant::now();
+                dirty.iter().for_each(|d| self.look.changed(d));
                 for t in self.layout.tabs_mut() {
                     t.cols.iter_mut().filter(|c| dirty.contains(&c.dir)).for_each(|c| c.reload(&self.loader));
                 }
@@ -529,6 +538,7 @@ impl App {
         }
         self.clashes.extend(clashes);
         if !d.steps.is_empty() {
+            self.look.again();
             self.search_again();
         }
         if let Some((dir, name)) = d.select.as_ref().and_then(|p| Some((p.parent()?, p.file_name()?))) {
@@ -605,7 +615,7 @@ impl App {
             }
             let typing = self.typing();
             // Una letra suelta con un filtro a medias es del filtro, aunque sea un atajo.
-            if let Some(a) = self.cfg.action(m, k).filter(|_| !typing || m.ctrl || m.alt || k.name().chars().count() > 1) {
+            if let Some(a) = self.cfg.action(m, k).filter(|_| !typing || m.ctrl || m.alt || k.name().chars().count() > 1 && !matches!(k, Key::Space | Key::Tab)) {
                 self.act(a);
                 used = true;
                 continue;
@@ -632,6 +642,11 @@ impl App {
                         if t.col().cursor.and_then(|i| t.col().entries.get(i)).is_some_and(|e| e.dir) {
                             self.set_filter(String::new());
                         }
+                    }
+                    // Como en el buscador: del texto a la lista.
+                    Key::Tab => {
+                        self.typing = None;
+                        continue;
                     }
                     Key::ArrowDown | Key::ArrowUp | Key::ArrowLeft | Key::ArrowRight | Key::PageDown | Key::PageUp | Key::Home | Key::End => self.typing = None,
                     _ => continue,
@@ -667,6 +682,7 @@ impl App {
                         self.cmds.extend(files.into_iter().take(10).map(Cmd::Open));
                     }
                 }
+                Key::Escape if self.quick => self.quick = false,
                 Key::Escape => {
                     if !t.col().filter.is_empty() {
                         t.filter(String::new(), l);
@@ -724,7 +740,27 @@ impl App {
         self.set_filter(s);
     }
 
+    /// Lo que enseña el visor rapido: donde esta el cursor.
+    fn under_cursor(&mut self) -> Option<PathBuf> {
+        let c = self.tab().col();
+        c.cursor.filter(|i| c.sel.contains(i)).and_then(|i| c.path(i))
+    }
+
+    /// Lo que hay que ir leyendo para enseñarlo en este fotograma.
+    fn choose_look(&mut self) {
+        let mut w = self.found_look().map(|p| (p, true));
+        if w.is_none() && self.quick {
+            w = self.under_cursor().map(|p| (p, true));
+        }
+        if w.is_none() && self.last_col {
+            let c = self.tab().col();
+            w = c.sel.first().filter(|_| c.sel.len() == 1).and_then(|i| c.entries.get(*i)).filter(|e| !e.dir).map(|e| (c.dir.join(&e.name), false));
+        }
+        self.look.want(w, self.loader.view);
+    }
+
     fn open(&mut self, p: &Path) {
+        self.quick = false;
         match platform::open(p) {
             Ok(()) => {
                 self.frequent.visit(p, false);
@@ -868,6 +904,13 @@ impl App {
             Action::Jump => self.find(Mode::Jump),
             Action::Search => self.find(Mode::Search),
             Action::Commands => self.find(Mode::Commands),
+            Action::Look => {
+                if self.quick || self.under_cursor().is_some() {
+                    self.quick ^= true;
+                } else {
+                    self.note("No hay nada elegido");
+                }
+            }
             Action::Settings => self.settings = if self.settings.is_some() { None } else { Some(0) },
             Action::Shelf => self.shelf_open ^= true,
             Action::ToShelf => {
@@ -1112,6 +1155,7 @@ impl App {
             descendente: v.desc,
             carpetas_primero: v.dirs_first,
             buscador_carpetas_primero: self.found_dirs_first,
+            vista_previa: self.last_col,
             ancho_columna: self.col_w,
             proporcion: if let PaneLayout::Split { ratio, .. } = self.layout { ratio } else { self.saved.proporcion },
             foco: self.focus,
@@ -1245,23 +1289,43 @@ impl eframe::App for App {
         if self.finder.is_some() {
             let mut out = Vec::with_capacity(raw.events.len());
             let mut later = false;
+            let (mut list, mut empty) = self.finder.as_ref().map_or((false, true), |f| (f.list, f.text.is_empty()));
+            let was = list;
+            // La letra que escribe un atajo que ya se ha atendido.
+            let mut eat = false;
             for e in std::mem::take(&mut raw.events) {
                 if later && matches!(e, egui::Event::Text(_) | egui::Event::Key { .. }) {
                     self.inject.push(e);
                     continue;
                 }
                 match e {
-                    egui::Event::Key { key, pressed, modifiers, .. } if self.finder_wants(modifiers, key) => {
+                    egui::Event::Key { key, pressed, modifiers, .. } if self.finder_wants(modifiers, key, list, empty) => {
                         if pressed {
+                            eat = key == Key::Space;
+                            // Tambien vale si el espacio llega en este mismo fotograma.
+                            list |= matches!(key, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Tab);
                             // Estas cierran o cambian el cuadro: lo que venga detras, para el fotograma siguiente.
                             later = matches!(key, Key::Enter | Key::Escape) || matches!(self.cfg.action(modifiers, key), Some(Action::Jump | Action::Search | Action::Commands));
                             self.keys.push(Press::Key(modifiers, key));
                         }
                     }
-                    e => out.push(e),
+                    egui::Event::Text(_) if std::mem::take(&mut eat) => {}
+                    e => {
+                        // Escribir o borrar devuelve el teclado al texto.
+                        if matches!(e, egui::Event::Text(_) | egui::Event::Key { key: Key::Backspace, pressed: true, .. }) {
+                            empty = false;
+                            if std::mem::take(&mut list) {
+                                self.ctx.memory_mut(|m| m.request_focus(egui::Id::unique("buscar")));
+                            }
+                        }
+                        out.push(e);
+                    }
                 }
             }
             raw.events = out;
+            if let Some(f) = self.finder.as_mut().filter(|_| was && !list) {
+                f.list = false;
+            }
             if later {
                 self.ctx.request_repaint();
             }
@@ -1293,6 +1357,7 @@ impl eframe::App for App {
         self.messages();
         self.drops();
         self.keyboard();
+        self.choose_look();
         self.draw(ui);
         self.inner_drag();
         // Lo que copia un cuadro de texto va al portapapeles del sistema.

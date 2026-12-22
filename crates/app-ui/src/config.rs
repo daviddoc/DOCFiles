@@ -53,9 +53,10 @@ pub enum Action {
     Search,
     Commands,
     Settings,
+    Look,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 29] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 30] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -85,6 +86,7 @@ pub const ACTIONS: [(Action, &str, &str, &str); 29] = [
     (Action::Search, "buscar", "Ctrl+F", "Buscar en las subcarpetas"),
     (Action::Commands, "ordenes", "Ctrl+K", "Buscar una orden por su nombre"),
     (Action::Settings, "ajustes", "Ctrl+,", "Ajustes"),
+    (Action::Look, "vista_previa", "Espacio", "Vista previa"),
 ];
 
 pub type Shortcut = (Modifiers, Key);
@@ -267,6 +269,7 @@ pub struct Session {
     pub descendente: bool,
     pub carpetas_primero: bool,
     pub buscador_carpetas_primero: bool,
+    pub vista_previa: bool,
     pub ancho_columna: f32,
     pub proporcion: f32,
     pub foco: usize,
@@ -294,7 +297,7 @@ pub struct TabSession {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, vista_previa: true, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, paneles: Vec::new() }
     }
 }
 

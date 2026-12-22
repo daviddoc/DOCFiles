@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "core-ops"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libc",
  "trash",
@@ -350,22 +350,24 @@ dependencies = [
 
 [[package]]
 name = "core-preview"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "core-vfs",
  "image",
+ "miniz_oxide 0.8.9",
+ "windows",
 ]
 
 [[package]]
 name = "core-search"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "core-vfs",
 ]
 
 [[package]]
 name = "core-vfs"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "notify",
 ]
@@ -424,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "docfiles"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "core-ops",
@@ -1946,7 +1948,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libc",
  "png",

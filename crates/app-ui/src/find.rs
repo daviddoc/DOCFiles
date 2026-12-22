@@ -3,7 +3,6 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
-use core_preview::Previewer;
 use core_search::{fuzzy, Results, Search};
 use core_vfs::{plain, SortBy};
 use eframe::egui::scroll_area::ScrollSource;
@@ -12,7 +11,6 @@ use eframe::egui::{self, pos2, vec2, Align2, FontId, Key, Modifiers, Rect, Scrol
 use crate::app::{plural, App, Cmd};
 use crate::config::{Action, ACTIONS};
 use crate::tab::name_of;
-use crate::preview::{pane, Shot};
 use crate::view::{icon, line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -36,7 +34,7 @@ pub enum Order {
 
 pub struct Finder {
     pub mode: Mode,
-    text: String,
+    pub text: String,
     items: Vec<Item>,
     /// Con que texto se hizo `items`.
     made: Option<String>,
@@ -55,8 +53,8 @@ pub struct Finder {
     since: Option<std::time::Instant>,
     /// Lo que se acaba de hacer con lo elegido, en lugar de la ayuda.
     pub said: Option<String>,
-    look: Option<Previewer>,
-    shot: Shot,
+    /// El teclado esta en la lista, no en el texto: el espacio ya no escribe.
+    pub list: bool,
     /// Lo ultimo recibido, sin la lista.
     state: Results,
 }
@@ -86,13 +84,20 @@ impl App {
         });
         self.edit = None;
         self.input = None;
-        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, stale: false, since: Some(std::time::Instant::now()), said: None, look: None, shot: None, state: Results::default() });
+        self.quick = false;
+        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, stale: false, since: Some(std::time::Instant::now()), said: None, list: false, state: Results::default() });
     }
 
     /// Lo elegido en el buscador, si la lista responde a lo escrito.
     fn found(&self) -> Option<(PathBuf, bool)> {
         let f = self.finder.as_ref().filter(|f| f.answered())?;
         if let Item::Path { path, dir } = f.items.get(f.sel)? { Some((path.clone(), *dir)) } else { None }
+    }
+
+    /// Lo que hay que enseñar, si se esta enseñando.
+    pub fn found_look(&self) -> Option<PathBuf> {
+        let f = self.finder.as_ref().filter(|f| self.preview && f.mode != Mode::Commands)?;
+        if let Item::Path { path, .. } = f.items.get(f.sel)? { Some(path.clone()) } else { None }
     }
 
     /// La carpeta elegida o, si es un archivo, la suya.
@@ -102,14 +107,11 @@ impl App {
     }
 
     pub fn search_again(&mut self) {
+        self.look.again();
         let (hidden, first, ctx) = (self.loader.view.hidden, self.found_dirs_first, self.ctx.clone());
         if let Some(f) = &mut self.finder {
             if f.said.is_some() {
                 f.said = Some(self.status.clone());
-            }
-            f.shot = None;
-            if let Some(l) = &mut f.look {
-                l.again();
             }
             if let Some(s) = &f.search {
                 f.search = Some(Search::new(s.root(), hidden, first, move || ctx.request_repaint()));
@@ -183,6 +185,10 @@ impl App {
             Some(Action::Jump) => return self.find(Mode::Jump),
             Some(Action::Search) => return self.find(Mode::Search),
             Some(Action::Commands) => return self.find(Mode::Commands),
+            Some(Action::Look) => {
+                self.preview ^= true;
+                return;
+            }
             Some(a @ (Action::Copy | Action::Cut | Action::ToShelf | Action::CopyPath)) => {
                 let Some((p, _)) = self.found() else { return };
                 match a {
@@ -223,24 +229,25 @@ impl App {
                 return;
             }
             Key::Tab => {
-                if f.mode != Mode::Commands {
-                    self.preview ^= true;
-                }
+                f.list = !f.list && f.mode != Mode::Commands && !f.items.is_empty();
                 return;
             }
             _ => return,
         };
         (f.moved, f.reveal) = (true, true);
+        f.list = f.mode != Mode::Commands && !f.items.is_empty();
     }
 
     /// Si una tecla es de la lista, o cambia de modo, y no del texto que se escribe.
-    pub fn finder_wants(&self, m: Modifiers, k: Key) -> bool {
+    pub fn finder_wants(&self, m: Modifiers, k: Key, list: bool, empty: bool) -> bool {
         let files = self.finder.as_ref().is_some_and(|f| f.mode != Mode::Commands);
         let marked = || egui::TextEdit::load_state(&self.ctx, egui::Id::unique("buscar")).and_then(|s| s.cursor.char_range()).is_some_and(|r| !r.is_empty());
         match self.cfg.action(m, k) {
             // Con texto marcado, copiar y cortar son del texto.
             Some(Action::Copy | Action::Cut) => return files && !marked(),
             Some(Action::ToShelf | Action::CopyPath) => return files,
+            // Escribiendo, el espacio separa palabras. En la lista, o sin nada escrito, enseña.
+            Some(Action::Look) => return files && (list || empty || k != Key::Space),
             _ => {}
         }
         matches!(k, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Enter | Key::Escape | Key::Tab)
@@ -291,11 +298,13 @@ impl App {
             let tr = Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(w - 12.0, 26.0));
             let resp = ui.put(tr, egui::TextEdit::singleline(&mut f.text).font(sans(14.0)).hint_text(hint).margin(egui::Margin::symmetric(6, 4)).background_color(BG).id(egui::Id::unique("buscar")));
             if resp.changed() {
-                (f.enter, f.said) = (None, None);
+                (f.enter, f.said, f.list) = (None, None, false);
                 waited = false;
             }
             // Siempre con el teclado: no hay otra cosa que hacer aqui.
-            if !resp.has_focus() {
+            if f.list {
+                resp.surrender_focus();
+            } else if !resp.has_focus() {
                 resp.request_focus();
             }
             if std::mem::take(&mut f.fresh) {
@@ -308,14 +317,8 @@ impl App {
             if show {
                 let right = list.with_min_x((list.left() + w * 0.44).round());
                 list.max.x = right.left();
-                if let Some(Item::Path { path, .. }) = f.items.get(f.sel) {
-                    let ctx = ui.ctx().clone();
-                    let look = f.look.get_or_insert_with(|| Previewer::new(move || ctx.request_repaint()));
-                    look.ask(path, self.loader.view);
-                    // Hasta que llegue la nueva se deja la anterior: un hueco parpadearia al bajar por la lista.
-                    if let Some(v) = look.get() {
-                        pane(ui, right.with_min_x(right.left() + 1.0), &v, &mut f.shot, accent);
-                    }
+                if !f.items.is_empty() {
+                    self.look.draw(ui, right.with_min_x(right.left() + 1.0), "buscador", accent);
                 }
                 p.vline(right.left() + 0.5, right.y_range(), Stroke::new(1.0, LINE));
             }
@@ -346,7 +349,7 @@ impl App {
                         let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
                         let p = ui.painter();
                         if i == f.sel {
-                            p.rect_filled(rr, 0.0, accent.gamma_multiply(0.45));
+                            p.rect_filled(rr, 0.0, accent.gamma_multiply(if f.list || f.mode == Mode::Commands { 0.5 } else { 0.28 }));
                         } else if resp.hovered() {
                             p.rect_filled(rr, 0.0, HOVER);
                         }
@@ -371,7 +374,7 @@ impl App {
                         if resp.double_clicked() || orders && resp.clicked() {
                             chosen = Some((i, ui.input(|i| i.modifiers.command)));
                         } else if resp.clicked() {
-                            (f.sel, f.moved, f.said) = (i, true, None);
+                            (f.sel, f.moved, f.said, f.list) = (i, true, None, true);
                         }
                     }
                 });
@@ -392,7 +395,11 @@ impl App {
                 }
                 right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), DIM).left() - 14.0;
             }
-            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else { "Intro: abrir   Ctrl+Intro: en su carpeta   Tab: vista previa" };
+            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else { if f.list || f.text.is_empty() {
+                "Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
+            } else {
+                "Tab: a la lista   Intro: abrir   Ctrl+Intro: en su carpeta"
+            } };
             let help = f.said.as_deref().unwrap_or(help);
             line(&p, pos2(foot.left() + 14.0, foot.center().y), help, sans(12.0), DIM, right - foot.left() - 14.0);
         });

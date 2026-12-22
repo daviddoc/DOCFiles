@@ -1,29 +1,50 @@
 //! Lo que se enseña de un archivo sin abrirlo: el principio de un texto, una imagen reducida o lo que hay en una carpeta. Se lee en un
 //! hilo aparte, y pedir otro archivo deja a medias el anterior.
 
+mod color;
+mod office;
+mod tools;
+#[cfg(windows)]
+mod win;
+mod zip;
+
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use core_vfs::View;
+pub use color::Tint;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
 /// El hilo que lee. Si falla por un archivo estropeado, no es un fallo del programa.
 pub const THREAD: &str = "vista previa";
 /// Lado mayor de una imagen ya reducida.
-const SIDE: u32 = 1280;
+const SIDE: u32 = 1600;
 const HEAD: u64 = 64 * 1024;
 const LINES: usize = 500;
 const NAMES: usize = 300;
 
+/// Lo que ocupa una carpeta con todo lo de dentro.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Sum {
+    pub bytes: u64,
+    pub files: usize,
+    pub dirs: usize,
+    /// Aun se esta contando.
+    pub busy: bool,
+}
+
+#[derive(Clone)]
 pub enum What {
-    Text { text: String, cut: bool },
+    /// `prose`: un documento, para letra normal. Si no, letra de ancho fijo y los trozos con color.
+    Text { text: String, tint: Vec<(std::ops::Range<usize>, Tint)>, prose: bool, cut: bool },
     /// Con las medidas del original.
     Image { rgba: Vec<u8>, size: [usize; 2], real: (u32, u32) },
-    Folder { names: Vec<(String, bool)>, total: usize },
+    Folder { names: Vec<(String, bool)>, total: usize, sum: Option<Sum> },
     /// No se puede enseñar, y por que.
     Nothing(String),
 }
@@ -33,12 +54,14 @@ pub struct Preview {
     pub dir: bool,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// Paginas, duracion...
+    pub extra: String,
     pub what: What,
 }
 
 #[derive(Default)]
 struct Slot {
-    want: Option<(PathBuf, View)>,
+    want: Option<(PathBuf, View, bool)>,
     out: Option<Arc<Preview>>,
 }
 
@@ -49,11 +72,13 @@ struct Shared {
     /// Cambia con cada peticion: lo que se este leyendo de antes se corta.
     turn: AtomicU64,
     stop: AtomicBool,
+    /// Donde buscar la carpeta `tools`.
+    dirs: Vec<PathBuf>,
 }
 
 pub struct Previewer {
     s: Arc<Shared>,
-    asked: Option<PathBuf>,
+    asked: Option<(PathBuf, bool)>,
 }
 
 impl Drop for Previewer {
@@ -65,26 +90,37 @@ impl Drop for Previewer {
 }
 
 impl Previewer {
-    pub fn new(wake: impl Fn() + Send + 'static) -> Self {
-        let s = Arc::new(Shared::default());
+    /// `dirs`: donde puede haber una carpeta `tools`.
+    pub fn new(dirs: Vec<PathBuf>, wake: impl Fn() + Send + 'static) -> Self {
+        let s = Arc::new(Shared { dirs, ..Default::default() });
         let t = s.clone();
         let _ = std::thread::Builder::new().name(THREAD.into()).spawn(move || t.work(&wake));
         Self { s, asked: None }
     }
-    /// Lo que se quiere ver ahora. Repetirlo no cuesta nada.
-    pub fn ask(&mut self, p: &Path, view: View) {
-        if self.asked.as_deref() == Some(p) {
-            return;
+    /// Lo que se quiere ver ahora. Repetirlo no cuesta nada. Con `deep`, de una carpeta se suma todo lo que tiene dentro.
+    /// Devuelve si es una peticion nueva.
+    pub fn ask(&mut self, p: &Path, view: View, deep: bool) -> bool {
+        if self.asked.as_ref().is_some_and(|(a, d)| a == p && (*d || !deep)) {
+            return false;
         }
-        self.asked = Some(p.into());
+        self.asked = Some((p.into(), deep));
         let mut slot = self.s.slot.lock().unwrap();
         self.s.turn.fetch_add(1, Relaxed);
-        slot.want = Some((p.into(), view));
+        slot.want = Some((p.into(), view, deep));
         self.s.news.notify_all();
+        true
     }
     /// Ha cambiado algo en el disco: la proxima vez se lee de nuevo.
     pub fn again(&mut self) {
         self.asked = None;
+    }
+    /// Suelta la memoria de lo ultimo.
+    pub fn clear(&mut self) {
+        if self.asked.take().is_some() {
+            let mut slot = self.s.slot.lock().unwrap();
+            self.s.turn.fetch_add(1, Relaxed);
+            (slot.want, slot.out) = (None, None);
+        }
     }
     /// Lo ultimo que se ha podido leer; puede ser aun lo de la peticion anterior.
     pub fn get(&self) -> Option<Arc<Preview>> {
@@ -94,27 +130,39 @@ impl Previewer {
 
 impl Shared {
     fn work(&self, wake: &dyn Fn()) {
+        #[cfg(windows)]
+        win::start();
         loop {
-            let (path, view, turn) = {
+            let (path, view, deep, turn) = {
                 let mut s = self.slot.lock().unwrap();
                 loop {
                     if self.stop.load(Relaxed) {
                         return;
                     }
-                    if let Some((p, v)) = s.want.take() {
-                        break (p, v, self.turn.load(Relaxed));
+                    if let Some((p, v, d)) = s.want.take() {
+                        break (p, v, d, self.turn.load(Relaxed));
                     }
                     s = self.news.wait(s).unwrap();
                 }
             };
             let old = || self.turn.load(Relaxed) != turn;
-            let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&path, view, &old)));
-            let p = got.unwrap_or_else(|_| Preview { path: path.clone(), dir: false, size: 0, modified: None, what: What::Nothing("El archivo está dañado".into()) });
-            let mut s = self.slot.lock().unwrap();
-            if !old() {
-                s.out = Some(Arc::new(p));
-                drop(s);
-                wake();
+            let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&path, view, &self.dirs, &old)));
+            let p = got.unwrap_or_else(|_| Preview { path: path.clone(), dir: false, size: 0, modified: None, extra: String::new(), what: What::Nothing("El archivo está dañado".into()) });
+            let tell = |p: Preview| {
+                let mut s = self.slot.lock().unwrap();
+                if !old() {
+                    s.out = Some(Arc::new(p));
+                    drop(s);
+                    wake();
+                }
+            };
+            let count = if let (true, What::Folder { names, total, .. }) = (deep && p.dir, &p.what) { Some((names.clone(), *total)) } else { None };
+            let (size, modified) = (p.size, p.modified);
+            tell(p);
+            if let Some((names, total)) = count {
+                weigh(&path, &old, &mut |sum| {
+                    tell(Preview { path: path.clone(), dir: true, size, modified, extra: String::new(), what: What::Folder { names: names.clone(), total, sum: Some(sum) } });
+                });
             }
         }
     }
@@ -140,8 +188,41 @@ impl Seek for Guard<'_> {
     }
 }
 
-fn make(path: &Path, view: View, old: &dyn Fn() -> bool) -> Preview {
-    let mut p = Preview { path: path.into(), dir: false, size: 0, modified: None, what: What::Nothing(String::new()) };
+/// Suma lo que hay en una carpeta y va contando como lleva.
+fn weigh(root: &Path, old: &dyn Fn() -> bool, tell: &mut dyn FnMut(Sum)) {
+    let mut s = Sum { busy: true, ..Default::default() };
+    let mut todo = vec![root.to_path_buf()];
+    let mut told = Instant::now();
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            if old() {
+                return;
+            }
+            // De los enlaces cuenta el enlace, no aquello a lo que apuntan.
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_dir() {
+                s.dirs += 1;
+                let p = e.path();
+                // Los archivos inventados por el nucleo de Linux dicen medir terabytes.
+                if !(cfg!(target_os = "linux") && ["/proc", "/sys"].iter().any(|x| p == Path::new(x))) {
+                    todo.push(p);
+                }
+            } else {
+                s.files += 1;
+                s.bytes += m.len();
+            }
+            if told.elapsed() > Duration::from_millis(150) {
+                told = Instant::now();
+                tell(s);
+            }
+        }
+    }
+    s.busy = false;
+    tell(s);
+}
+
+fn make(path: &Path, view: View, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> Preview {
+    let mut p = Preview { path: path.into(), dir: false, size: 0, modified: None, extra: String::new(), what: What::Nothing(String::new()) };
     let m = match std::fs::metadata(path) {
         Ok(m) => m,
         Err(e) => {
@@ -152,7 +233,7 @@ fn make(path: &Path, view: View, old: &dyn Fn() -> bool) -> Preview {
     (p.dir, p.size, p.modified) = (m.is_dir(), m.len(), m.modified().ok());
     p.what = if m.is_dir() {
         match core_vfs::list_dir(path, view, &AtomicBool::new(false)) {
-            Ok(v) => What::Folder { total: v.len(), names: v.iter().take(NAMES).map(|e| (e.label().into_owned(), e.dir)).collect() },
+            Ok(v) => What::Folder { total: v.len(), names: v.iter().take(NAMES).map(|e| (e.label().into_owned(), e.dir)).collect(), sum: None },
             Err(e) => What::Nothing(why(&e)),
         }
     } else if !m.is_file() {
@@ -161,7 +242,13 @@ fn make(path: &Path, view: View, old: &dyn Fn() -> bool) -> Preview {
         // Leerlo lo descargaria entero sin que nadie lo haya pedido.
         What::Nothing("Está solo en la nube. Ábrelo para descargarlo.".into())
     } else {
-        file(path, m.len(), old).unwrap_or_else(|e| What::Nothing(why(&e)))
+        match file(path, m.len(), dirs, old) {
+            Ok((w, extra)) => {
+                p.extra = extra;
+                w
+            }
+            Err(e) => What::Nothing(why(&e)),
+        }
     };
     p
 }
@@ -185,9 +272,10 @@ fn in_the_cloud(_: &std::fs::Metadata) -> bool {
     false
 }
 
-fn file(path: &Path, len: u64, old: &dyn Fn() -> bool) -> io::Result<What> {
+fn file(path: &Path, len: u64, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> io::Result<(What, String)> {
+    let plain = |w: What| (w, String::new());
     if len == 0 {
-        return Ok(What::Nothing("Archivo vacío".into()));
+        return Ok(plain(What::Nothing("Archivo vacío".into())));
     }
     let mut f = Guard { f: File::open(path)?, old };
     let mut head = Vec::new();
@@ -197,22 +285,102 @@ fn file(path: &Path, len: u64, old: &dyn Fn() -> bool) -> io::Result<What> {
         // Un texto que empiece por «BM» no es una imagen.
         Ok(k) if k.reading_enabled() && (k != ImageFormat::Bmp || zero) => {
             f.seek(SeekFrom::Start(0))?;
-            return Ok(picture(f, k).unwrap_or_else(|e| What::Nothing(format!("No se puede ver la imagen: {e}"))));
+            return Ok(plain(picture(BufReader::new(f), k).unwrap_or_else(|e| What::Nothing(format!("No se puede ver la imagen: {e}")))));
         }
         _ => {}
     }
-    Ok(match text(&head) {
-        Some(t) => {
-            let short: String = t.lines().take(LINES).collect::<Vec<_>>().join("\n");
-            let cut = len > HEAD || t.lines().count() > LINES;
-            What::Text { text: short, cut }
+    let ext = path.extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
+    if head.starts_with(b"%PDF") {
+        return Ok(pdf(path, dirs, old));
+    }
+    if head.starts_with(b"PK\x03\x04") {
+        if let Ok(items) = zip::list(&mut f) {
+            if let Some(t) = office::text(&mut f, &items, &ext) {
+                return Ok(plain(match t {
+                    Ok(t) if t.trim().is_empty() => What::Nothing("El documento no tiene texto".into()),
+                    Ok(t) => page(&t, true, false, ""),
+                    Err(e) => What::Nothing(why(&e)),
+                }));
+            }
+            let mut names: Vec<(String, bool)> = items.iter().take(NAMES).map(|i| (i.name.trim_end_matches('/').to_string(), i.name.ends_with('/'))).collect();
+            names.sort();
+            return Ok(plain(What::Folder { names, total: items.len(), sum: None }));
         }
-        None => What::Nothing("Este tipo de archivo no tiene vista previa".into()),
+    }
+    if ["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ogv", "3gp"].contains(&ext.as_str()) {
+        return Ok(video(path, dirs, old));
+    }
+    Ok(match text(&head) {
+        Some(t) => plain(page(&t, false, len > HEAD, &ext)),
+        None => plain(system(path).unwrap_or_else(|| What::Nothing("Este tipo de archivo no tiene vista previa".into()))),
     })
 }
 
-fn picture(f: Guard<'_>, k: ImageFormat) -> image::ImageResult<What> {
-    let mut r = ImageReader::with_format(BufReader::new(f), k);
+fn page(t: &str, prose: bool, more: bool, ext: &str) -> What {
+    let short: String = t.lines().take(LINES).collect::<Vec<_>>().join("\n");
+    let cut = more || t.lines().nth(LINES).is_some();
+    What::Text { tint: color::tint(ext, &short), text: short, prose, cut }
+}
+
+/// Lo que sepa dibujar el sistema, si es que sabe.
+fn system(_path: &Path) -> Option<What> {
+    #[cfg(windows)]
+    if let Ok((rgba, size)) = win::thumb(_path, 1024) {
+        return Some(What::Image { rgba, size, real: (size[0] as u32, size[1] as u32) });
+    }
+    None
+}
+
+fn pdf(path: &Path, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> (What, String) {
+    let pages = |n: u32| if n == 1 { "1 página".into() } else { format!("{n} páginas") };
+    let no = |s: String| (What::Nothing(s), String::new());
+    let show = |b: Vec<u8>| picture(io::Cursor::new(b), ImageFormat::Png).ok();
+    #[cfg(windows)]
+    if let Ok((b, n)) = win::pdf(path, SIDE) {
+        if let Some(w) = show(b) {
+            return (w, pages(n));
+        }
+    }
+    let Some(exe) = tools::find("pdftoppm", dirs) else {
+        return no("Para ver los PDF hace falta Poppler (pdftoppm)".into());
+    };
+    let side = SIDE.to_string();
+    let args = ["-png", "-f", "1", "-singlefile", "-scale-to", &side].map(OsStr::new);
+    let (b, said) = match tools::run(&exe, &[&args[..], &[path.as_os_str()]].concat(), old) {
+        Ok(r) => r,
+        Err(e) => return no(format!("No se puede ver el PDF: {e}")),
+    };
+    let Some(w) = show(b) else {
+        return no(if said.contains("password") { "El PDF tiene contraseña".into() } else { "El PDF está dañado".into() });
+    };
+    let info = tools::find("pdfinfo", dirs).and_then(|i| tools::run(&i, &[path.as_os_str()], old).ok());
+    let n = info.and_then(|(o, _)| String::from_utf8_lossy(&o).lines().find_map(|l| l.strip_prefix("Pages:")?.trim().parse().ok()));
+    (w, n.map_or(String::new(), pages))
+}
+
+fn video(path: &Path, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> (What, String) {
+    let mut long = String::new();
+    if let Some(exe) = tools::find("ffmpeg", dirs) {
+        // Al principio suele haber un fundido en negro. Si dura menos de tres segundos, el primer fotograma.
+        for at in ["3", "0"] {
+            let scale = format!("scale='min({SIDE},iw)':-2");
+            let a = ["-hide_banner", "-protocol_whitelist", "file", "-ss", at, "-i"].map(OsStr::new);
+            let z = ["-frames:v", "1", "-an", "-vf", &scale, "-c:v", "png", "-f", "image2pipe", "-"].map(OsStr::new);
+            let Ok((b, said)) = tools::run(&exe, &[&a[..], &[path.as_os_str()], &z[..]].concat(), old) else { break };
+            if let Some(d) = said.split("Duration: ").nth(1).and_then(|s| s.split(['.', ',']).next()).filter(|d| d.starts_with(|c: char| c.is_ascii_digit())) {
+                long = d.strip_prefix("00:").unwrap_or(d).into();
+            }
+            if let Ok(w) = picture(io::Cursor::new(b), ImageFormat::Png) {
+                return (w, long);
+            }
+        }
+        return (system(path).unwrap_or_else(|| What::Nothing("No se puede ver el vídeo".into())), long);
+    }
+    (system(path).unwrap_or_else(|| What::Nothing("Para ver los vídeos hace falta FFmpeg".into())), long)
+}
+
+fn picture(f: impl io::BufRead + Seek, k: ImageFormat) -> image::ImageResult<What> {
+    let mut r = ImageReader::with_format(f, k);
     let mut l = Limits::default();
     l.max_alloc = Some(400 << 20);
     r.limits(l);
@@ -278,7 +446,7 @@ mod tests {
     const V: View = View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true };
 
     fn see(p: &Path) -> What {
-        make(p, V, &|| false).what
+        make(p, V, &[], &|| false).what
     }
     fn dir(n: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("prev-{n}-{}", std::process::id()));
@@ -311,7 +479,7 @@ mod tests {
         let img = DynamicImage::new_rgb8(3000, 1500);
         for (n, k) in [("f.png", ImageFormat::Png), ("f.jpg", ImageFormat::Jpeg), ("f.bmp", ImageFormat::Bmp), ("f.gif", ImageFormat::Gif), ("f.webp", ImageFormat::WebP)] {
             img.save_with_format(d.join(n), k).unwrap();
-            assert!(matches!(see(&d.join(n)), What::Image { size: [1280, 640], real: (3000, 1500), .. }), "{n}");
+            assert!(matches!(see(&d.join(n)), What::Image { size: [1600, 800], real: (3000, 1500), .. }), "{n}");
         }
         assert!(matches!(see(&d), What::Folder { total: 10, .. }));
         assert!(matches!(see(&d.join("no")), What::Nothing(m) if m == "Ya no existe"));
@@ -323,17 +491,51 @@ mod tests {
         for i in 0..50 {
             std::fs::write(d.join(format!("{i}")), format!("texto {i}")).unwrap();
         }
-        let mut p = Previewer::new(|| {});
+        let mut p = Previewer::new(Vec::new(), || {});
         for i in 0..50 {
-            p.ask(&d.join(format!("{i}")), V);
+            p.ask(&d.join(format!("{i}")), V, false);
         }
         let t = Instant::now();
         while p.get().is_none_or(|x| x.path != d.join("49")) {
             assert!(t.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert!(make(&d.join("1"), V, &|| true).what.is_nothing());
+        assert!(make(&d.join("1"), V, &[], &|| true).what.is_nothing());
         std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn cuanto_ocupa_una_carpeta() {
+        let d = dir("c");
+        std::fs::create_dir_all(d.join("x/y")).unwrap();
+        for (n, l) in [("a", 10), ("x/b", 20), ("x/y/c", 30)] {
+            std::fs::write(d.join(n), vec![0; l]).unwrap();
+        }
+        let mut last = Sum::default();
+        weigh(&d, &|| false, &mut |s| last = s);
+        assert_eq!(last, Sum { bytes: 60, files: 3, dirs: 2, busy: false });
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    /// Con los archivos de ejemplo de `pruebas/muestras`, si el sistema tiene con que verlos.
+    #[test]
+    fn documentos() {
+        let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pruebas/muestras");
+        let see = |n: &str| make(&d.join(n), V, &[], &|| false);
+        for n in ["carta.docx", "carta.odt", "charla.pptx", "notas.xlsx"] {
+            let What::Text { text, prose: true, .. } = see(n).what else { panic!("{n}") };
+            assert!(text.contains("Reunión del año"), "{n}: {text}");
+        }
+        assert!(matches!(see("cosas.zip").what, What::Folder { total: 2, .. }));
+        let p = see("hoja.pdf");
+        if cfg!(windows) || tools::find("pdftoppm", &[]).is_some() {
+            let What::Image { size, .. } = &p.what else { panic!("{}", if let What::Nothing(s) = &p.what { s } else { "?" }) };
+            assert_eq!((size[1], p.extra.as_str()), (1600, "2 páginas"));
+        }
+        if tools::find("ffmpeg", &[]).is_some() {
+            let p = see("clip.mp4");
+            assert!(matches!(p.what, What::Image { .. }) && p.extra == "00:01", "{}", p.extra);
+        }
+        #[cfg(windows)]
+        assert!(win::thumb(&d.canonicalize().unwrap().join("foto.png").to_string_lossy().trim_start_matches(r"\\?\").as_ref(), 256).is_ok());
     }
     impl What {
         fn is_nothing(&self) -> bool {
