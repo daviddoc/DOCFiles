@@ -1,4 +1,4 @@
-//! Arrastrar y soltar con otras aplicaciones, igual para la interfaz en todos los sistemas.
+//! Arrastrar, soltar, copiar y pegar con otras aplicaciones, igual para la interfaz en todos los sistemas.
 
 use std::path::{Path, PathBuf};
 
@@ -9,8 +9,13 @@ pub enum Ev {
     Enter { mimes: Vec<String>, x: f32, y: f32 },
     Motion { x: f32, y: f32 },
     Leave,
-    /// Se solto algo: en que formato llego y sus bytes.
-    Drop { x: f32, y: f32, mime: String, data: Vec<u8>, own: bool },
+    /// Se solto algo: en que formato llego y sus bytes. `mv`: el usuario ha elegido con Mayus (mover) o Ctrl (copiar).
+    Drop { x: f32, y: f32, mime: String, data: Vec<u8>, mv: Option<bool> },
+    /// Lo que habia en el portapapeles. `cut`: se corto, asi que hay que moverlo.
+    Paste { mime: String, data: Vec<u8>, cut: bool },
+    PasteEmpty,
+    /// Otro programa ha puesto lo suyo en el portapapeles.
+    ClipLost,
     DropFailed(String),
     /// Nuestro arrastre termino; `true` si alguien lo acepto.
     SourceEnd(bool),
@@ -70,6 +75,71 @@ pub fn choose(m: &[String]) -> Option<String> {
         .or_else(|| has("text/plain"))
 }
 
+/// Lo mismo para el portapapeles, donde el texto va antes que la imagen: las hojas de calculo ofrecen las dos cosas.
+pub fn choose_paste(m: &[String]) -> Option<String> {
+    let has = |w: &str| m.iter().find(|x| x.as_str() == w).cloned();
+    has(URI).or_else(|| has("text/plain;charset=utf-8")).or_else(|| has("text/plain")).or_else(|| has("UTF8_STRING")).or_else(|| choose(m))
+}
+
+/// Lo que se ofrece en el portapapeles.
+#[derive(Clone)]
+pub enum Clip {
+    Files { paths: Vec<PathBuf>, cut: bool },
+    Text(String),
+}
+
+impl Clip {
+    /// Los formatos, del mas concreto al mas general. Los de KDE y GNOME son los que distinguen cortar de copiar.
+    pub fn mimes(&self) -> &'static [&'static str] {
+        match self {
+            Self::Files { .. } => &[URI, KDE, GNOME, "text/plain;charset=utf-8", "text/plain"],
+            Self::Text(_) => &["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"],
+        }
+    }
+    pub fn data(&self, mime: &str) -> String {
+        match self {
+            Self::Text(s) => s.clone(),
+            Self::Files { paths, cut } => match mime {
+                URI => paths.iter().map(|p| to_uri(p) + "\r\n").collect(),
+                KDE => if *cut { "1" } else { "0" }.into(),
+                GNOME => paths.iter().fold(if *cut { "cut" } else { "copy" }.to_string(), |s, p| s + "\n" + &to_uri(p)),
+                _ => paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"),
+            },
+        }
+    }
+}
+
+pub const KDE: &str = "application/x-kde-cutselection";
+pub const GNOME: &str = "x-special/gnome-copied-files";
+
+/// Un mapa de bits del portapapeles de Windows, como PNG.
+#[cfg(any(windows, test))]
+pub fn dib_to_png(d: &[u8]) -> Option<Vec<u8>> {
+    let u = |at: usize| d.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let (head, w, h) = (u(0)? as usize, u(4)? as i32, u(8)? as i32);
+    let (bpp, packing) = (u(12)? >> 16, u(16)?);
+    // Los demas formatos no se ven desde los años noventa.
+    if !matches!((bpp, packing), (24, 0) | (32, 0) | (32, 3)) || w <= 0 || h == 0 || w > 32_768 || h.unsigned_abs() > 32_768 {
+        return None;
+    }
+    let (w, rows) = (w as usize, h.unsigned_abs() as usize);
+    let from = head + if packing == 3 && head == 40 { 12 } else { 0 };
+    let n = bpp as usize / 8;
+    let stride = (w * n).div_ceil(4) * 4;
+    let px = d.get(from..from + stride * rows)?;
+    let mut rgb = Vec::with_capacity(w * rows * 3);
+    for y in 0..rows {
+        // Con alto positivo, la primera fila es la de abajo.
+        let line = &px[stride * if h > 0 { rows - 1 - y } else { y }..][..w * n];
+        rgb.extend(line.chunks_exact(n).flat_map(|p| [p[2], p[1], p[0]]));
+    }
+    let mut out = Vec::new();
+    let mut e = png::Encoder::new(&mut out, w as u32, rows as u32);
+    e.set_color(png::ColorType::Rgb);
+    e.write_header().ok()?.write_image_data(&rgb).ok()?;
+    Some(out)
+}
+
 /// El nombre de `application/octet-stream;name="foto.png"`.
 pub fn file_name(mime: &str) -> Option<&str> {
     let n = mime.strip_prefix("application/octet-stream;name=")?.trim_matches('"');
@@ -87,7 +157,7 @@ enum Back {
 pub struct Dnd(Back);
 
 impl Dnd {
-    pub fn new(w: &(impl raw_window_handle::HasDisplayHandle + raw_window_handle::HasWindowHandle), wake: impl Fn() + Send + 'static) -> Self {
+    pub fn new(w: &(impl raw_window_handle::HasDisplayHandle + raw_window_handle::HasWindowHandle), wake: impl Fn() + Send + Sync + 'static) -> Self {
         #[cfg(target_os = "linux")]
         let b = crate::wl::Dnd::new(w, wake).map_or_else(Back::None, Back::Wayland);
         #[cfg(windows)]
@@ -122,6 +192,45 @@ impl Dnd {
             Back::None(_) => {}
         }
     }
+    /// Pone algo en el portapapeles del sistema. `false` si aqui no se puede (X11).
+    pub fn copy(&self, c: Clip) -> bool {
+        match &self.0 {
+            #[cfg(target_os = "linux")]
+            Back::Wayland(d) => d.copy(Some(c)),
+            #[cfg(windows)]
+            Back::Windows(d) => d.copy(c),
+            Back::None(_) => return false,
+        }
+        true
+    }
+    /// Vacia el portapapeles, si lo que tiene es nuestro.
+    pub fn forget(&self) {
+        match &self.0 {
+            #[cfg(target_os = "linux")]
+            Back::Wayland(d) => d.copy(None),
+            #[cfg(windows)]
+            Back::Windows(d) => d.forget(),
+            Back::None(_) => {}
+        }
+    }
+    /// Pide lo que haya en el portapapeles: llega como `Ev::Paste`. `false` si aqui no se puede.
+    pub fn paste(&self) -> bool {
+        match &self.0 {
+            #[cfg(target_os = "linux")]
+            Back::Wayland(d) => d.paste(),
+            #[cfg(windows)]
+            Back::Windows(d) => d.paste(),
+            Back::None(_) => return false,
+        }
+        true
+    }
+    /// Al salir del programa.
+    pub fn close(&self) {
+        #[cfg(windows)]
+        if let Back::Windows(d) = &self.0 {
+            d.close();
+        }
+    }
     pub fn events(&self) -> Vec<Ev> {
         match &self.0 {
             #[cfg(target_os = "linux")]
@@ -149,5 +258,29 @@ mod tests {
         assert_eq!(choose(&m).as_deref(), Some(URI));
         assert_eq!(file_name("application/octet-stream;name=\"web.png\""), Some("web.png"));
         assert_eq!(file_name("text/plain"), None);
+        // Una hoja de calculo ofrece texto e imagen; una captura, solo imagen.
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(choose_paste(&v(&["image/png", "text/plain"])).as_deref(), Some("text/plain"));
+        assert_eq!(choose_paste(&v(&["image/bmp", "image/png"])).as_deref(), Some("image/png"));
+    }
+    #[test]
+    fn cortar_se_distingue_de_copiar() {
+        let c = Clip::Files { paths: vec!["/a b".into(), "/c".into()], cut: true };
+        assert_eq!(c.data(KDE), "1");
+        assert_eq!(c.data(GNOME).lines().next(), Some("cut"));
+        assert!(!c.data(GNOME).ends_with('\n') && c.data(URI).ends_with("\r\n"));
+    }
+    #[test]
+    fn mapa_de_bits_a_png() {
+        // 2x2 de 24 bits, de abajo arriba: rojo y verde arriba, azul y blanco abajo.
+        let mut d = vec![0u8; 40];
+        (d[0], d[4], d[8], d[12], d[14]) = (40, 2, 2, 1, 24);
+        d.extend([255, 0, 0, 255, 255, 255, 0, 0, 0, 0, 255, 0, 255, 0, 0, 0]);
+        let p = dib_to_png(&d).unwrap();
+        let mut r = png::Decoder::new(std::io::Cursor::new(p)).read_info().unwrap();
+        let mut b = vec![0; r.output_buffer_size().unwrap()];
+        r.next_frame(&mut b).unwrap();
+        assert_eq!(b, [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
+        assert!(dib_to_png(&d[..50]).is_none());
     }
 }

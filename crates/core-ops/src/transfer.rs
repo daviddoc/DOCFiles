@@ -1,0 +1,424 @@
+//! Copiar y mover, con los choques de nombre apartados para el final.
+
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File, Metadata};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::Mutex;
+
+use crate::journal::Journal;
+use crate::sys::{self, rename_new};
+use crate::undo::{to_trash, Step};
+use crate::{disk, explain, Choice, Conflict, Kind, Progress};
+
+/// Todo lo que un trabajo va acumulando.
+pub struct Cx<'a> {
+    pub p: &'a Progress,
+    pub j: &'a Journal,
+    pub errors: Vec<String>,
+    pub conflicts: Vec<Conflict>,
+    pub steps: Vec<Step>,
+}
+
+fn cut(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::Interrupted
+}
+
+impl<'a> Cx<'a> {
+    pub fn new(p: &'a Progress, j: &'a Journal) -> Self {
+        Self { p, j, errors: Vec::new(), conflicts: Vec::new(), steps: Vec::new() }
+    }
+
+    pub fn fail(&mut self, p: &Path, e: &io::Error) {
+        if !cut(e) {
+            self.errors.push(format!("{}: {}", p.display(), explain(e)));
+        }
+    }
+
+    /// Lleva `items` a `dest`. Devuelve cuantos de los pedidos han llegado enteros.
+    pub fn transfer_all(&mut self, kind: Kind, items: &[PathBuf], dest: &Path) -> usize {
+        // Mover dentro del mismo disco es instantaneo: solo se mide lo que hay que copiar.
+        let here = disk::id(dest);
+        let bytes = items.iter().filter(|i| kind == Kind::Copy || i.parent().map(disk::id) != Some(here)).map(|i| tree_size(i, self.p)).sum();
+        self.p.total.fetch_add(bytes, Relaxed);
+        let mut ok = 0;
+        for i in items {
+            if self.p.check().is_err() {
+                break;
+            }
+            let before = (self.errors.len(), self.conflicts.len());
+            let r = check(i, dest).and_then(|name| self.transfer(kind, i, dest, &name));
+            match r {
+                Ok(()) => ok += usize::from((self.errors.len(), self.conflicts.len()) == before),
+                Err(e) if cut(&e) => break,
+                Err(e) => self.fail(i, &e),
+            }
+        }
+        ok
+    }
+
+    fn transfer(&mut self, kind: Kind, src: &Path, dir: &Path, name: &OsStr) -> io::Result<()> {
+        self.p.check()?;
+        let m = fs::symlink_metadata(src)?;
+        let dst = dir.join(name);
+        let Ok(d) = fs::symlink_metadata(&dst) else {
+            return match self.fresh(kind, src, &m, &dst) {
+                // Alguien lo ha creado justo ahora: es un choque como los demas.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    self.conflicts.push(Conflict { kind, src: src.into(), dst });
+                    Ok(())
+                }
+                r => r,
+            };
+        };
+        if sys::same_file(src, &dst) {
+            return if kind == Kind::Move { Ok(()) } else { self.keep_both(kind, src, &m, dir, name) };
+        }
+        if !(m.is_dir() && d.is_dir()) {
+            self.conflicts.push(Conflict { kind, src: src.into(), dst });
+            return Ok(());
+        }
+        // Dos carpetas con el mismo nombre se juntan; los choques, si los hay, seran de sus archivos.
+        let kids: Vec<_> = fs::read_dir(src)?.collect::<Result<_, _>>()?;
+        for k in kids {
+            match self.transfer(kind, &k.path(), &dst, &k.file_name()) {
+                Err(e) if cut(&e) => return Err(e),
+                Err(e) => self.fail(&k.path(), &e),
+                Ok(()) => {}
+            }
+        }
+        // `remove_dir` solo quita carpetas vacias: si algo se ha quedado, la carpeta se queda.
+        if kind == Kind::Move && fs::remove_dir(src).is_ok() {
+            self.steps.push(Step::RemovedDir(src.into()));
+        }
+        Ok(())
+    }
+
+    fn keep_both(&mut self, kind: Kind, src: &Path, m: &Metadata, dir: &Path, name: &OsStr) -> io::Result<()> {
+        for n in 2..10_000 {
+            let dst = dir.join(numbered(name, n, m.is_dir()));
+            if fs::symlink_metadata(&dst).is_ok() {
+                continue;
+            }
+            match self.fresh(kind, src, m, &dst) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                r => return r,
+            }
+        }
+        Err(io::Error::other("demasiadas copias con el mismo nombre"))
+    }
+
+    /// Lleva `src` a `dst`, que no existe.
+    pub fn fresh(&mut self, kind: Kind, src: &Path, m: &Metadata, dst: &Path) -> io::Result<()> {
+        if kind == Kind::Move {
+            match rename_new(src, dst) {
+                Ok(()) => {
+                    self.steps.push(Step::Moved { from: src.into(), to: dst.into() });
+                    return Ok(());
+                }
+                Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let plan = Plan::new(src, dst, m)?;
+        let errors = self.copy_plan(&plan)?;
+        if kind == Kind::Copy {
+            return Ok(());
+        }
+        if errors {
+            return Err(io::Error::other("no se ha copiado todo, así que el original se queda en su sitio"));
+        }
+        self.remove_originals(&plan, dst)
+    }
+
+    /// Copia lo del plan. `true` si algun archivo ha fallado. Apunta lo creado aunque se corte a la mitad.
+    fn copy_plan(&mut self, plan: &Plan) -> io::Result<bool> {
+        for (i, d) in plan.dirs.iter().enumerate() {
+            fs::create_dir(&d.dst)?;
+            if i == 0 {
+                self.steps.push(Step::Created(d.dst.clone()));
+            }
+        }
+        let (next, errors) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+        let (p, j) = (self.p, self.j);
+        let work = || {
+            while let Some(f) = plan.files.get(next.fetch_add(1, Relaxed)) {
+                match copy_one(f, p, j) {
+                    Err(e) if cut(&e) => break,
+                    Err(e) => errors.lock().unwrap().push((f.src.clone(), e)),
+                    Ok(()) => {}
+                }
+            }
+        };
+        let n = if plan.files.len() < 8 { 1 } else { disk::threads(&plan.files[0].src, &plan.files[0].dst) };
+        std::thread::scope(|s| {
+            (1..n).for_each(|_| drop(s.spawn(work)));
+            work();
+        });
+        let errors = errors.into_inner().unwrap();
+        // De dentro afuera y al final: escribir en una carpeta cambia su fecha, y en una de solo lectura no se podria escribir.
+        for d in plan.dirs.iter().rev() {
+            #[cfg(unix)]
+            if let (Ok(t), Ok(f)) = (d.meta.modified(), File::open(&d.dst)) {
+                let _ = f.set_modified(t);
+            }
+            let _ = fs::set_permissions(&d.dst, d.meta.permissions());
+        }
+        self.p.check()?;
+        if plan.dirs.is_empty() {
+            // Un archivo suelto: su error es el del trabajo.
+            if let Some((_, e)) = errors.into_iter().next() {
+                return Err(e);
+            }
+            self.steps.push(Step::Created(plan.files[0].dst.clone()));
+            return Ok(false);
+        }
+        for (f, e) in &errors {
+            self.fail(f, e);
+        }
+        Ok(!errors.is_empty())
+    }
+
+    /// Tras copiar a otro disco: comprueba y borra solo lo que se copio, y solo si sigue igual.
+    fn remove_originals(&mut self, plan: &Plan, dst: &Path) -> io::Result<()> {
+        sys::flush(&plan.files.iter().map(|f| f.dst.clone()).collect::<Vec<_>>())?;
+        for f in &plan.files {
+            if f.meta.is_file() && fs::symlink_metadata(&f.dst)?.len() != f.meta.len() {
+                return Err(io::Error::other("la copia no coincide, así que el original se queda en su sitio"));
+            }
+        }
+        let mut left = false;
+        for f in &plan.files {
+            let same = fs::symlink_metadata(&f.src).is_ok_and(|m| m.len() == f.meta.len() && m.modified().ok() == f.meta.modified().ok());
+            if !same {
+                left = true;
+                self.errors.push(format!("{}: cambió mientras se copiaba y no se ha borrado", f.src.display()));
+                continue;
+            }
+            sys::writable(&f.src);
+            if let Err(e) = fs::remove_file(&f.src) {
+                left = true;
+                self.fail(&f.src, &e);
+            }
+        }
+        for d in plan.dirs.iter().rev() {
+            sys::writable(&d.src);
+            // Si ha aparecido algo nuevo dentro, no esta vacia y se queda.
+            left |= fs::remove_dir(&d.src).is_err();
+        }
+        if !left {
+            self.steps.pop();
+            self.steps.push(Step::Moved { from: plan.root.clone(), to: dst.into() });
+        }
+        Ok(())
+    }
+
+    pub fn resolve(&mut self, list: &[(Conflict, Choice)]) -> usize {
+        let size = |c: &Conflict| if c.kind == Kind::Copy || c.src.parent().map(disk::id) != c.dst.parent().map(disk::id) { tree_size(&c.src, self.p) } else { 0 };
+        self.p.total.fetch_add(list.iter().filter(|(_, h)| *h != Choice::Skip).map(|(c, _)| size(c)).sum(), Relaxed);
+        let mut ok = 0;
+        for (c, h) in list {
+            if self.p.check().is_err() {
+                break;
+            }
+            match self.resolve_one(c, *h) {
+                Ok(done) => ok += usize::from(done),
+                Err(e) if cut(&e) => break,
+                Err(e) => self.fail(&c.src, &e),
+            }
+        }
+        ok
+    }
+
+    fn resolve_one(&mut self, c: &Conflict, h: Choice) -> io::Result<bool> {
+        let (dir, name) = (c.dst.parent().unwrap_or(Path::new("/")), c.dst.file_name().unwrap_or_default());
+        if h == Choice::Skip {
+            return Ok(false);
+        }
+        let m = fs::symlink_metadata(&c.src)?;
+        let Ok(d) = fs::symlink_metadata(&c.dst) else {
+            // El que estorbaba ya no esta.
+            return self.fresh(c.kind, &c.src, &m, &c.dst).map(|()| true);
+        };
+        if h == Choice::KeepBoth {
+            return self.keep_both(c.kind, &c.src, &m, dir, name).map(|()| true);
+        }
+        if h == Choice::Newer && m.modified()? <= d.modified()? {
+            return Ok(false);
+        }
+        if c.src.starts_with(&c.dst) || c.dst.starts_with(&c.src) || sys::same_file(&c.src, &c.dst) {
+            return Err(io::Error::other("uno está dentro del otro y no se puede sobrescribir"));
+        }
+        let kind = c.kind;
+        if !m.is_file() {
+            self.steps.push(to_trash(&c.dst)?);
+            return self.fresh(kind, &c.src, &m, &c.dst).map(|()| true);
+        }
+        // Primero la copia completa al lado; el viejo solo se toca cuando el nuevo ya esta entero.
+        let f = Item { src: c.src.clone(), dst: c.dst.clone(), meta: m };
+        let tmp = if kind == Kind::Move && disk::id(&c.src) == disk::id(dir) { None } else { Some(copy_temp(&f, self.p, self.j)?) };
+        let from = tmp.as_deref().unwrap_or(&c.src);
+        let put = match to_trash(&c.dst) {
+            Ok(s) => {
+                self.steps.push(s);
+                rename_new(from, &c.dst)
+            }
+            // Un disco sin papelera: el usuario ha pedido sobrescribir. Para una carpeta entera no se da por bueno.
+            Err(_) if d.is_file() => {
+                sys::writable(&c.dst);
+                fs::rename(from, &c.dst)
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = put {
+            if let Some(t) = &tmp {
+                remove_own(t);
+            }
+            return Err(e);
+        }
+        if tmp.is_none() {
+            self.steps.push(Step::Moved { from: c.src.clone(), to: c.dst.clone() });
+            return Ok(true);
+        }
+        self.steps.push(Step::Created(c.dst.clone()));
+        if kind == Kind::Move {
+            let plan = Plan { root: c.src.clone(), dirs: Vec::new(), files: vec![f] };
+            self.remove_originals(&plan, &c.dst)?;
+        }
+        Ok(true)
+    }
+}
+
+struct Item {
+    src: PathBuf,
+    dst: PathBuf,
+    meta: Metadata,
+}
+
+/// Todo lo que hay que copiar, decidido antes de empezar: lo que se cree dentro despues no entra, ni se borra.
+struct Plan {
+    root: PathBuf,
+    /// Cada carpeta va antes que las que contiene.
+    dirs: Vec<Item>,
+    files: Vec<Item>,
+}
+
+impl Plan {
+    fn new(src: &Path, dst: &Path, m: &Metadata) -> io::Result<Self> {
+        let mut p = Self { root: src.into(), dirs: Vec::new(), files: Vec::new() };
+        p.add(src, dst, m.clone())?;
+        Ok(p)
+    }
+    fn add(&mut self, src: &Path, dst: &Path, meta: Metadata) -> io::Result<()> {
+        let dir = meta.is_dir();
+        let item = Item { src: src.into(), dst: dst.into(), meta };
+        if !dir {
+            self.files.push(item);
+            return Ok(());
+        }
+        self.dirs.push(item);
+        // Una subcarpeta ilegible corta todo el elemento antes de haber tocado nada.
+        let named = |e: io::Error| io::Error::new(e.kind(), format!("{}: {}", src.display(), explain(&e)));
+        for e in fs::read_dir(src).map_err(named)? {
+            let e = e.map_err(named)?;
+            self.add(&e.path(), &dst.join(e.file_name()), e.metadata()?)?;
+        }
+        Ok(())
+    }
+}
+
+fn copy_one(f: &Item, p: &Progress, j: &Journal) -> io::Result<()> {
+    p.check()?;
+    if f.meta.file_type().is_symlink() {
+        return sys::symlink(&fs::read_link(&f.src)?, &f.dst, &f.src);
+    }
+    let tmp = copy_temp(f, p, j)?;
+    rename_new(&tmp, &f.dst).inspect_err(|_| remove_own(&tmp))
+}
+
+/// Copia a un temporal junto al destino y devuelve su ruta.
+fn copy_temp(f: &Item, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
+    if !f.meta.is_file() {
+        return Err(io::Error::other("no es un archivo normal"));
+    }
+    let tmp = temp_in(f.dst.parent().unwrap_or(Path::new("/")));
+    j.temp(&tmp, f.meta.len());
+    sys::copy_file(&f.src, &tmp, p).inspect_err(|_| remove_own(&tmp))?;
+    Ok(tmp)
+}
+
+static N: AtomicU64 = AtomicU64::new(0);
+
+fn temp_in(dir: &Path) -> PathBuf {
+    dir.join(format!(".docfiles-{}-{}.part", std::process::id(), N.fetch_add(1, Relaxed)))
+}
+
+fn remove_own(tmp: &Path) {
+    sys::writable(tmp);
+    let _ = fs::remove_file(tmp);
+}
+
+/// El nombre de `src`, si tiene sentido llevarlo a `dir`.
+fn check(src: &Path, dir: &Path) -> io::Result<OsString> {
+    let name = src.file_name().ok_or_else(|| io::Error::other("no se puede copiar un disco entero"))?;
+    // Con las rutas reales, para que un enlace simbolico no esconda la recursion.
+    if let (Ok(s), Ok(d)) = (src.canonicalize(), dir.canonicalize()) {
+        if fs::symlink_metadata(src)?.is_dir() && d.starts_with(&s) {
+            return Err(io::Error::other("una carpeta no cabe dentro de sí misma"));
+        }
+    }
+    Ok(name.to_owned())
+}
+
+fn tree_size(p: &Path, prog: &Progress) -> u64 {
+    if prog.cancel.load(Relaxed) {
+        return 0;
+    }
+    match fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => fs::read_dir(p).map_or(0, |d| d.flatten().map(|e| tree_size(&e.path(), prog)).sum()),
+        Ok(m) if m.is_file() => m.len(),
+        _ => 0,
+    }
+}
+
+/// «acta.md» → «acta (2).md». En una carpeta, el punto no es una extension.
+pub fn numbered(name: &OsStr, n: usize, dir: bool) -> OsString {
+    let p = Path::new(name);
+    let ext = p.extension().filter(|_| !dir);
+    let mut s = if ext.is_some() { p.file_stem().unwrap_or(name) } else { name }.to_owned();
+    s.push(format!(" ({n})"));
+    if let Some(x) = ext {
+        s.push(".");
+        s.push(x);
+    }
+    s
+}
+
+/// Guarda unos datos recibidos (la imagen de un navegador, un texto) con un nombre libre.
+pub fn save_bytes(dir: &Path, name: &str, data: &[u8]) -> io::Result<PathBuf> {
+    let name = OsString::from(clean_name(name));
+    let tmp = temp_in(dir);
+    let r = File::options().write(true).create_new(true).open(&tmp).and_then(|mut f| f.write_all(data)).and_then(|()| {
+        for n in 1..10_000 {
+            let to = dir.join(if n == 1 { name.clone() } else { numbered(&name, n, false) });
+            match rename_new(&tmp, &to) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                r => return r.map(|()| to),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    });
+    if r.is_err() {
+        remove_own(&tmp);
+    }
+    r
+}
+
+/// Un nombre valido en Windows y en Linux, que no puede salir de su carpeta.
+pub fn clean_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let s: String = base.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).take(120).collect();
+    let s = s.trim().trim_end_matches('.');
+    if s.is_empty() { "sin nombre".into() } else { s.into() }
+}

@@ -12,6 +12,9 @@ const TEMPLATE: &str = r##"# Configuración de DOCFiles. Los cambios se aplican 
 # Color de la selección y del foco.
 acento = "#3B82F6"
 
+# Al soltar archivos en una carpeta: "preguntar", "copiar" o "mover". Con Ctrl siempre copia y con Mayús siempre mueve.
+al_soltar = "preguntar"
+
 # Atajos: quita la almohadilla de una línea para cambiarla.
 [atajos]
 "##;
@@ -31,9 +34,20 @@ pub enum Action {
     SelectAll,
     Home,
     Diagnostics,
+    Cut,
+    Copy,
+    Paste,
+    Undo,
+    Rename,
+    New,
+    Trash,
+    Delete,
+    CopyPath,
+    Shelf,
+    ToShelf,
 }
 
-const ACTIONS: [(Action, &str, &str, &str); 13] = [
+const ACTIONS: [(Action, &str, &str, &str); 24] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -47,6 +61,17 @@ const ACTIONS: [(Action, &str, &str, &str); 13] = [
     (Action::SelectAll, "seleccionar_todo", "Ctrl+A", "Seleccionar todo"),
     (Action::Home, "carpeta_personal", "Alt+Home", "Ir a la carpeta personal"),
     (Action::Diagnostics, "diagnostico", "F12", "Medidas de rendimiento"),
+    (Action::Cut, "cortar", "Ctrl+X", "Cortar"),
+    (Action::Copy, "copiar", "Ctrl+C", "Copiar"),
+    (Action::Paste, "pegar", "Ctrl+V", "Pegar"),
+    (Action::Undo, "deshacer", "Ctrl+Z", "Deshacer"),
+    (Action::Rename, "renombrar", "F2", "Renombrar"),
+    (Action::New, "crear", "Ctrl+N", "Crear archivo o carpeta"),
+    (Action::Trash, "papelera", "Delete", "Llevar a la papelera"),
+    (Action::Delete, "borrar", "Shift+Delete", "Borrar para siempre"),
+    (Action::CopyPath, "copiar_ruta", "Ctrl+Shift+C", "Copiar la ruta"),
+    (Action::Shelf, "bandeja", "Ctrl+B", "Mostrar u ocultar la bandeja"),
+    (Action::ToShelf, "a_la_bandeja", "Ctrl+Shift+B", "Añadir lo elegido a la bandeja"),
 ];
 
 pub type Shortcut = (Modifiers, Key);
@@ -55,11 +80,14 @@ pub type Shortcut = (Modifiers, Key);
 #[serde(default)]
 struct Raw {
     acento: Option<String>,
+    al_soltar: Option<String>,
     atajos: BTreeMap<String, String>,
 }
 
 pub struct Config {
     pub accent: Color32,
+    /// `None`: preguntar. `Some(true)`: mover.
+    pub on_drop: Option<bool>,
     keys: Vec<(Shortcut, Action)>,
     /// Donde se guarda todo. `None`: no se puede escribir y no se guarda nada.
     pub dir: Option<PathBuf>,
@@ -74,7 +102,7 @@ impl Config {
     }
 
     pub fn from_dir(dir: Option<PathBuf>, portable: bool) -> Self {
-        let mut c = Self { accent: Color32::from_rgb(0x3B, 0x82, 0xF6), keys: Vec::new(), dir: None, portable, notices: Vec::new() };
+        let mut c = Self { accent: Color32::from_rgb(0x3B, 0x82, 0xF6), on_drop: None, keys: Vec::new(), dir: None, portable, notices: Vec::new() };
         let mut raw = Raw::default();
         if let Some(d) = dir {
             let _ = std::fs::create_dir_all(&d);
@@ -106,6 +134,12 @@ impl Config {
                 Ok(v) => c.accent = v,
                 Err(_) => c.notices.push(format!("config.toml: «{a}» no es un color")),
             }
+        }
+        match raw.al_soltar.as_deref() {
+            None | Some("preguntar") => {}
+            Some("copiar") => c.on_drop = Some(false),
+            Some("mover") => c.on_drop = Some(true),
+            Some(x) => c.notices.push(format!("config.toml: al_soltar no puede ser «{x}»")),
         }
         for id in raw.atajos.keys().filter(|k| !ACTIONS.iter().any(|a| a.1 == k.as_str())) {
             c.notices.push(format!("config.toml: no existe el atajo «{id}»"));
@@ -182,6 +216,12 @@ fn parse_key(s: &str) -> Option<Shortcut> {
             _ => return None,
         }
     }
+    let k = match k.to_lowercase().as_str() {
+        "supr" => "Delete",
+        "intro" => "Enter",
+        "espacio" => "Space",
+        _ => k,
+    };
     let up = k.to_uppercase();
     Some((m, Key::from_name(k).or_else(|| Key::from_name(&up)).or_else(|| Key::ALL.iter().copied().find(|x| x.name().eq_ignore_ascii_case(k)))?))
 }
@@ -196,6 +236,8 @@ pub struct Session {
     pub proporcion: f32,
     pub foco: usize,
     pub favoritos: Vec<PathBuf>,
+    pub bandeja: Vec<PathBuf>,
+    pub bandeja_abierta: bool,
     /// Uno o dos.
     pub paneles: Vec<PaneSession>,
 }
@@ -217,7 +259,7 @@ pub struct TabSession {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, paneles: Vec::new() }
     }
 }
 

@@ -1,0 +1,171 @@
+//! Papelera, borrado, y dar marcha atras a lo hecho.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::transfer::Cx;
+use crate::{sys, Kind};
+
+/// Una cosa hecha en el disco y que se puede deshacer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    Moved { from: PathBuf, to: PathBuf },
+    /// Un archivo o una carpeta entera que no existia. Deshacerlo lo lleva a la papelera, no lo borra.
+    Created(PathBuf),
+    MadeDir(PathBuf),
+    /// Una carpeta que se quedo vacia al mover su contenido.
+    RemovedDir(PathBuf),
+    Trashed { path: PathBuf, at: i64 },
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Ni un disco, ni la carpeta personal, ni nada que la contenga.
+fn protected(p: &Path) -> bool {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let real = p.canonicalize().unwrap_or_else(|_| p.into());
+    // Un enlace hacia esas carpetas si se puede quitar: se quita el enlace.
+    let link = fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
+    p.file_name().is_none() || (!link && home.is_some_and(|h| h.canonicalize().unwrap_or(h).starts_with(&real)))
+}
+
+fn refuse() -> io::Error {
+    io::Error::other("es una carpeta principal del sistema y DOCFiles no la borra")
+}
+
+fn to_io(e: trash::Error) -> io::Error {
+    #[cfg(target_os = "linux")]
+    if let trash::Error::FileSystem { source, .. } = e {
+        return source;
+    }
+    match e {
+        trash::Error::CouldNotAccess { .. } => io::ErrorKind::PermissionDenied.into(),
+        trash::Error::RestoreCollision { path, .. } => io::Error::new(io::ErrorKind::AlreadyExists, format!("{} ya existe", path.display())),
+        e => io::Error::other(format!("no se puede usar la papelera ({e})")),
+    }
+}
+
+/// Lleva una cosa a la papelera del sistema.
+pub fn to_trash(p: &Path) -> io::Result<Step> {
+    if protected(p) {
+        return Err(refuse());
+    }
+    let at = now();
+    trash::delete(p).map_err(to_io)?;
+    if fs::symlink_metadata(p).is_ok() {
+        return Err(io::Error::other("el sistema no lo ha llevado a la papelera"));
+    }
+    Ok(Step::Trashed { path: p.into(), at })
+}
+
+/// Saca de la papelera lo que se tiro desde `path` en el momento `at`.
+fn restore(path: &Path, at: i64) -> io::Result<()> {
+    if fs::symlink_metadata(path).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let real = |p: &Path| {
+        let q = p.parent().and_then(|d| d.canonicalize().ok()).zip(p.file_name()).map_or_else(|| p.to_path_buf(), |(d, n)| d.join(n));
+        let s = q.to_string_lossy().into_owned();
+        if cfg!(windows) { s.trim_start_matches(r"\\?\").to_lowercase() } else { s }
+    };
+    let want = real(path);
+    let item = trash::os_limited::list()
+        .map_err(to_io)?
+        .into_iter()
+        .filter(|i| real(&i.original_path()) == want)
+        // Pudo tirarse varias veces algo con ese nombre: el primero desde ese momento, con un margen por el redondeo.
+        .filter(|i| i.time_deleted >= at - 2)
+        .min_by_key(|i| if i.time_deleted >= at { i.time_deleted - at } else { i64::MAX - i.time_deleted })
+        .ok_or_else(|| io::Error::other("ya no está en la papelera"))?;
+    trash::os_limited::restore_all([item]).map_err(to_io)
+}
+
+impl Cx<'_> {
+    pub fn trash_all(&mut self, items: &[PathBuf]) -> usize {
+        self.each(items, |cx, p| {
+            let s = to_trash(p)?;
+            cx.steps.push(s);
+            Ok(())
+        })
+    }
+
+    pub fn delete_all(&mut self, items: &[PathBuf]) -> usize {
+        self.each(items, |_, p| {
+            if protected(p) {
+                return Err(refuse());
+            }
+            remove_tree(p)
+        })
+    }
+
+    fn each(&mut self, items: &[PathBuf], mut f: impl FnMut(&mut Self, &Path) -> io::Result<()>) -> usize {
+        self.p.total.fetch_add(items.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        let mut ok = 0;
+        for i in items {
+            if self.p.check().is_err() {
+                break;
+            }
+            match f(self, i) {
+                Ok(()) => ok += 1,
+                Err(e) => self.fail(i, &e),
+            }
+            self.p.done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        ok
+    }
+
+    /// Deshace del ultimo paso al primero. Lo que no se puede se cuenta y se sigue con lo demas.
+    pub fn undo(&mut self, steps: Vec<Step>) -> usize {
+        let mut ok = 0;
+        for s in steps.into_iter().rev() {
+            let (p, r) = match &s {
+                Step::Moved { from, to } => (to, self.back(from, to)),
+                Step::Created(p) => (p, if fs::symlink_metadata(p).is_ok() { to_trash(p).map(|_| ()) } else { Ok(()) }),
+                Step::MadeDir(p) => {
+                    // Si ya tiene algo dentro, no es solo nuestra.
+                    let _ = fs::remove_dir(p);
+                    (p, Ok(()))
+                }
+                Step::RemovedDir(p) => (p, fs::create_dir(p).or_else(|e| if p.is_dir() { Ok(()) } else { Err(e) })),
+                Step::Trashed { path, at } => (path, restore(path, *at)),
+            };
+            match r {
+                Ok(()) => ok += 1,
+                Err(e) => self.fail(p, &e),
+            }
+        }
+        // Deshacer no se puede deshacer.
+        self.steps.clear();
+        ok
+    }
+
+    fn back(&mut self, from: &Path, to: &Path) -> io::Result<()> {
+        let m = fs::symlink_metadata(to)?;
+        if fs::symlink_metadata(from).is_ok() && !sys::same_file(from, to) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "en su sitio de antes hay otra cosa"));
+        }
+        self.fresh(Kind::Move, to, &m, from)
+    }
+}
+
+fn remove_tree(p: &Path) -> io::Result<()> {
+    let m = fs::symlink_metadata(p)?;
+    let go = || if m.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p).or_else(|e| fs::remove_dir(p).map_err(|_| e)) };
+    match go() {
+        Err(e) if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied => {
+            fn unlock(p: &Path) {
+                sys::writable(p);
+                if fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) {
+                    fs::read_dir(p).into_iter().flatten().flatten().for_each(|e| unlock(&e.path()));
+                }
+            }
+            unlock(p);
+            go()
+        }
+        r => r,
+    }
+}

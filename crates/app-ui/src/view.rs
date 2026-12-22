@@ -15,13 +15,13 @@ use crate::app::{plural, App, Cmd};
 use crate::config::Action;
 use crate::tab::{name_of, PaneLayout, TabGroup};
 
-const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
-const BG2: Color32 = Color32::from_rgb(0x18, 0x18, 0x1B);
-const LINE: Color32 = Color32::from_rgb(0x27, 0x27, 0x2A);
-const HOVER: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x22);
+pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
+pub const BG2: Color32 = Color32::from_rgb(0x18, 0x18, 0x1B);
+pub const LINE: Color32 = Color32::from_rgb(0x27, 0x27, 0x2A);
+pub const HOVER: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x22);
 const TRAIL: Color32 = Color32::from_rgb(0x2C, 0x2C, 0x31);
-const TEXT: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
-const DIM: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
+pub const TEXT: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
+pub const DIM: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
 const TAB_H: f32 = 30.0;
 const BAR_H: f32 = 26.0;
 const ROW_H: f32 = 22.0;
@@ -42,12 +42,12 @@ pub fn style(ctx: &egui::Context, accent: Color32) {
     ctx.all_styles_mut(|s| s.animation_time = 0.0);
 }
 
-fn sans(n: f32) -> FontId {
+pub fn sans(n: f32) -> FontId {
     FontId::proportional(n)
 }
 
 /// Una linea centrada en vertical en `at`, con puntos suspensivos si no cabe. Devuelve si se ha cortado.
-fn line(p: &Painter, at: Pos2, s: &str, font: FontId, color: Color32, max: f32) -> (f32, bool) {
+pub fn line(p: &Painter, at: Pos2, s: &str, font: FontId, color: Color32, max: f32) -> (f32, bool) {
     let mut job = LayoutJob::simple_singleline(s.into(), font, color);
     job.wrap = TextWrapping { max_width: max.max(0.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     let g = p.layout_job(job);
@@ -76,7 +76,7 @@ pub fn size(n: u64) -> String {
     if u == 0 { format!("{n} B") } else { format!("{v:.1} {}", U[u]).replace('.', ",") }
 }
 
-fn date(t: Option<SystemTime>) -> String {
+pub fn date(t: Option<SystemTime>) -> String {
     t.map_or("—".into(), |t| chrono::DateTime::<chrono::Local>::from(t).format("%d/%m/%Y %H:%M").to_string())
 }
 
@@ -102,7 +102,8 @@ impl App {
         ui.painter().rect_filled(full, 0.0, BG);
         self.targets.clear();
         let status = full.with_min_y(full.bottom() - BAR_H);
-        let body = full.with_max_y(status.top());
+        let top = self.panels(ui, full.with_max_y(status.top()));
+        let body = full.with_max_y(top);
         let side = body.with_max_x(body.left() + SIDE_W);
         let main = body.with_min_x(side.right());
 
@@ -140,6 +141,12 @@ impl App {
                 }
             }
         }
+        if let (Some(o), Some(r)) = (self.over, self.shelf_rect) {
+            if r.contains(o) {
+                ui.painter().rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.5, self.cfg.accent), StrokeKind::Inside);
+            }
+        }
+        self.drop_menu_box(ui);
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }
@@ -307,7 +314,13 @@ impl App {
                             continue;
                         }
                         let col = &mut t.cols[c];
-                        let list = r.with_max_x(r.right() - 1.0);
+                        let mut list = r.with_max_x(r.right() - 1.0);
+                        // Crear: el cuadro va encima de la lista.
+                        if self.input.as_ref().is_some_and(|i| i.col == col.id && i.from.is_none()) {
+                            let r = Rect::from_min_size(list.min, vec2(list.width(), ROW_H + 4.0));
+                            list.min.y = r.bottom();
+                            input_box(ui, r.shrink2(vec2(6.0, 1.0)), &mut self.input, &mut self.cmds, "archivo, o carpeta/");
+                        }
                         let clip = list.intersect(area);
                         self.targets.push((clip, col.dir.clone()));
                         let bg = ui.interact(clip, ui.scope_id().with(("fondo", col.id)), Sense::click());
@@ -326,6 +339,14 @@ impl App {
                             if ui.selectable_label(view.hidden, "Mostrar archivos ocultos").clicked() {
                                 self.cmds.push(Cmd::Do(Action::Hidden));
                                 ui.close();
+                            }
+                            if ui.button("Pegar").clicked() {
+                                self.cmds.push(Cmd::Column(side, c));
+                                self.cmds.push(Cmd::Do(Action::Paste));
+                            }
+                            if ui.button("Crear…").clicked() {
+                                self.cmds.push(Cmd::Column(side, c));
+                                self.cmds.push(Cmd::Do(Action::New));
                             }
                             if ui.button("Actualizar").clicked() {
                                 self.cmds.push(Cmd::Do(Action::Reload));
@@ -397,8 +418,14 @@ impl App {
                                         right -= 130.0;
                                     }
                                     let label = e.label();
-                                    let (_, cut) = line(&p, pos2(rr.left() + 32.0, rr.center().y), &label, sans(13.0), TEXT, right - rr.left() - 36.0);
                                     let path = || dir.join(&e.name);
+                                    if self.input.as_ref().is_some_and(|x| x.col == col_id && x.from.as_ref() == Some(&e.name)) {
+                                        p.rect_filled(rr, 0.0, BG);
+                                        input_box(ui, rr.with_min_x(rr.left() + 27.0).shrink2(vec2(0.0, 1.0)), &mut self.input, &mut self.cmds, "");
+                                        continue;
+                                    }
+                                    let gone = !self.cut.is_empty() && self.cut.contains(&path());
+                                    let (_, cut) = line(&p, pos2(rr.left() + 32.0, rr.center().y), &label, sans(13.0), if gone { DIM.gamma_multiply(0.7) } else { TEXT }, right - rr.left() - 36.0);
                                     if e.dir {
                                         self.targets.push((vis, path()));
                                     }
@@ -436,6 +463,12 @@ impl App {
                                                 self.cmds.push(Cmd::Favorite(path()));
                                             }
                                         }
+                                        for (t, a) in [("Cortar", Action::Cut), ("Copiar", Action::Copy), ("Pegar", Action::Paste), ("Renombrar", Action::Rename), ("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf), ("Llevar a la papelera", Action::Trash)] {
+                                            if ui.button(t).clicked() {
+                                                self.cmds.push(Cmd::Do(a));
+                                            }
+                                        }
+                                        ui.separator();
                                         if ui.button(if e.dir { "Abrir con el programa del sistema" } else { "Abrir" }).clicked() {
                                             self.cmds.push(Cmd::Open(path()));
                                         }
@@ -594,24 +627,21 @@ impl App {
         p.hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, LINE));
         let y = r.center().y;
         let mut right = r.right() - 10.0;
-        if self.queue.pending() > 0 {
-            let q = &self.queue.progress;
-            let (done, total) = (q.done.load(Relaxed), q.total.load(Relaxed));
-            let br = Rect::from_min_size(pos2(right - 60.0, r.top() + 3.0), vec2(60.0, r.height() - 5.0));
-            let b = ui.interact(br, ui.scope_id().with("cancelar"), Sense::click());
-            p.text(br.center(), Align2::CENTER_CENTER, "Cancelar", sans(12.5), if b.hovered() { TEXT } else { DIM });
-            if b.clicked() {
-                self.cmds.push(Cmd::CancelCopy);
-            }
-            let bar = Rect::from_min_size(pos2(br.left() - 130.0, y - 2.0), vec2(120.0, 4.0));
+        let jobs = self.queue.jobs();
+        if !jobs.is_empty() {
+            let sum = |f: fn(&core_ops::Progress) -> u64| jobs.iter().map(|j| f(&j.progress)).sum::<u64>();
+            let (done, total) = (sum(|p| p.done.load(Relaxed)), sum(|p| p.total.load(Relaxed)));
+            let bar = Rect::from_min_size(pos2(right - 120.0, y - 2.0), vec2(120.0, 4.0));
             p.rect_filled(bar, 0.0, LINE);
             p.rect_filled(bar.with_max_x(bar.left() + bar.width() * (done as f32 / total.max(1) as f32).min(1.0)), 0.0, self.cfg.accent);
-            let mut s = format!("{} de {}", size(done), size(total));
-            if self.queue.pending() > 1 {
-                s += &format!(" (+{} en cola)", self.queue.pending() - 1);
-            }
-            let g = p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, s, FontId::monospace(11.5), DIM);
+            let paused = jobs.iter().any(|j| j.progress.pause.load(Relaxed));
+            let s = format!("{}{}", plural(jobs.len(), "trabajo", "trabajos"), if paused { ", en pausa" } else { "" });
+            let g = p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, s, sans(12.5), TEXT);
             right = g.left() - 14.0;
+            let b = ui.interact(r.with_min_x(right), ui.scope_id().with("trabajos"), Sense::click()).on_hover_text("Ver, pausar o cancelar");
+            if b.clicked() {
+                self.jobs_open ^= true;
+            }
         } else {
             let c = self.tab().col();
             let mut s = plural(c.entries.len(), "elemento", "elementos");
@@ -656,6 +686,30 @@ impl App {
                 });
             });
         });
+    }
+}
+
+/// El cuadro para renombrar o crear.
+fn input_box(ui: &mut egui::Ui, r: Rect, input: &mut Option<crate::app::Input>, cmds: &mut Vec<Cmd>, hint: &str) {
+    let Some(i) = input else { return };
+    let resp = ui.put(r, egui::TextEdit::singleline(&mut i.text).font(sans(13.0)).hint_text(hint).margin(egui::Margin::symmetric(4, 1)).id(egui::Id::unique("nombre")));
+    if std::mem::take(&mut i.fresh) {
+        resp.request_focus();
+        // Al renombrar se elige el nombre sin la extension.
+        let n = i.text.chars().count();
+        let end = if i.dir { n } else { i.text.rfind('.').filter(|p| *p > 0).map_or(n, |p| i.text[..p].chars().count()) };
+        let mut st = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(end))));
+        st.store(ui.ctx(), resp.id);
+        return;
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        cmds.push(Cmd::Name(false));
+    } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        cmds.push(Cmd::Name(true));
+    } else if resp.lost_focus() {
+        // Pulsar en otro sitio acepta el nombre nuevo; crear, en cambio, se deja.
+        cmds.push(Cmd::Name(i.from.is_some()));
     }
 }
 

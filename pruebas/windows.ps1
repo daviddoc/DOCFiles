@@ -71,6 +71,7 @@ $ex.Left = 700; $ex.Top = 0; $ex.Width = $s.Width - 700; $ex.Height = 600
 Start-Sleep 1
 $o = New-Object U+P; [U]::ClientToScreen($h, [ref]$o) | Out-Null
 "Origen de la ventana: $($o.X),$($o.Y)"
+function Teclas($t) { [U]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds 1500 }
 function X($x) { $o.X + $x }; function Y($y) { $o.Y + $y }
 
 # Barra lateral 200, pestanas 30, ruta 26, filas de 22.
@@ -81,7 +82,8 @@ Comprobar 'El original sigue en su sitio' (Test-Path "$a\Año 2026.txt")
 Foto '3-despues'
 # Dentro de la ventana: notas.txt a la carpeta B de la primera columna.
 [U]::SetForegroundWindow($h) | Out-Null
-[U]::Drag((X 500), (Y 89), (X 300), (Y 89)); Foto '4-dentro'; [U]::Up()
+[U]::Drag((X 500), (Y 89), (X 300), (Y 89)); Foto '4-dentro'; [U]::Up(); Foto '4-menu'
+Teclas 'c'
 Comprobar 'Arrastrar dentro de la ventana' (Test-Path "$b\notas.txt")
 # Del Explorador a la ventana, con un archivo nuevo.
 Remove-Item "$b\*"; Set-Content "$b\vuelta.txt" 'v'; Start-Sleep 2
@@ -91,7 +93,31 @@ $r = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$ex.HWND)
 if (-not $r) { $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'vuelta'; $r = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$ex.HWND).FindFirst('Descendants', $c) }
 $q = $r.Current.BoundingRectangle
 [U]::Drag([int]($q.X + 20), [int]($q.Y + $q.Height / 2), (X 500), (Y 400)); Foto '5-desde-el-explorador'; [U]::Up()
+Teclas 'c'
 Comprobar 'Recibir del Explorador' (Test-Path "$a\vuelta.txt")
+# Con el teclado, sobre vuelta.txt, el ultimo de la carpeta A.
+[U]::Click((X 300), (Y 67)); Teclas '{RIGHT}{END}'
+Teclas '{F2}'; Teclas 'cambiada{ENTER}'
+Comprobar 'Renombrar' ((Test-Path "$a\cambiada.txt") -and -not (Test-Path "$a\vuelta.txt"))
+Teclas '{DEL}'; Start-Sleep 2
+Comprobar 'Papelera' (-not (Test-Path "$a\cambiada.txt"))
+Teclas '^z'; Start-Sleep 3
+Comprobar 'Deshacer la papelera' (Test-Path "$a\cambiada.txt")
+Teclas '^n'; Teclas 'nueva/dentro.md{ENTER}'
+Comprobar 'Crear con carpeta' (Test-Path "$a\nueva\dentro.md")
+# Portapapeles, con otros programas y dentro.
+[U]::Click((X 300), (Y 67)); Teclas '{RIGHT}{END}^c'
+Comprobar 'Copiar para otros programas' ([System.Windows.Forms.Clipboard]::GetFileDropList() -match 'notas.txt')
+Teclas '{LEFT}{DOWN}'
+Teclas '{RIGHT}'
+$l = New-Object System.Collections.Specialized.StringCollection; $l.Add("$a\cambiada.txt") | Out-Null
+[System.Windows.Forms.Clipboard]::SetFileDropList($l); Teclas '^v'
+Comprobar 'Pegar lo de otro programa' ((Test-Path "$b\cambiada.txt") -and (Test-Path "$a\cambiada.txt"))
+[System.Windows.Forms.Clipboard]::SetImage((New-Object System.Drawing.Bitmap 40, 30)); Teclas '^v'
+$png = Get-ChildItem "$b\paste_*.png"
+Comprobar 'Pegar una imagen' ($png -and ([System.Drawing.Image]::FromFile($png[0].FullName)).Width -eq 40)
+[U]::Click((X 300), (Y 67)); Teclas '{RIGHT}{END}^x'; Teclas '{LEFT}{DOWN}'; Teclas '{RIGHT}^v'
+Comprobar 'Cortar y pegar' ((Test-Path "$b\notas.txt") -and -not (Test-Path "$a\notas.txt"))
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null

@@ -63,6 +63,8 @@ pub struct Column {
     pub anchor: usize,
     /// Lo que hay que seleccionar cuando termine la lectura.
     want: Option<OsString>,
+    /// `want` es algo recien creado o renombrado: hay que abrirlo como si se hubiera pulsado.
+    picked: bool,
     /// Llevar el cursor a la vista en el proximo fotograma.
     pub reveal: bool,
     /// Desplazamiento vertical.
@@ -82,7 +84,7 @@ impl Drop for Column {
 impl Column {
     pub fn new(dir: PathBuf, want: Option<OsString>, l: &Loader) -> Self {
         let mut c = Self {
-            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), loaded: false, error: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want,
+            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), loaded: false, error: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
             reveal: false, off: 0.0, cancel: Arc::new(AtomicBool::new(false)), reading: false, again: false,
         };
         c.reload(l);
@@ -102,7 +104,7 @@ impl Column {
         if std::mem::take(&mut self.again) {
             self.reload(l);
         }
-        let first = !self.loaded;
+        let first = !self.loaded || self.picked;
         self.loaded = true;
         let entries = match r {
             Ok(e) => {
@@ -115,7 +117,9 @@ impl Column {
             }
         };
         let names: HashSet<OsString> = self.sel.iter().filter_map(|i| self.entries.get(*i)).map(|e| e.name.clone()).collect();
-        let cur = self.want.take().or_else(|| self.cursor.and_then(|i| self.entries.get(i)).map(|e| e.name.clone()));
+        // Lo esperado puede llegar en la lectura siguiente: esta ya habia empezado.
+        let want = if self.picked && self.reading { self.want.clone() } else { self.want.take() };
+        let cur = want.or_else(|| self.cursor.and_then(|i| self.entries.get(i)).map(|e| e.name.clone()));
         self.entries = entries;
         self.sel = if names.is_empty() { BTreeSet::new() } else { self.entries.iter().enumerate().filter(|(_, e)| names.contains(&e.name)).map(|(i, _)| i).collect() };
         self.cursor = cur.and_then(|n| self.entries.iter().position(|e| e.name == n));
@@ -124,6 +128,14 @@ impl Column {
             self.sel.extend(self.cursor);
         }
         self.reveal |= first && self.cursor.is_some();
+    }
+    /// Elige `name` cuando aparezca en la carpeta.
+    pub fn pick(&mut self, name: OsString, l: &Loader) {
+        self.want = Some(name);
+        self.picked = true;
+        self.reveal = true;
+        self.sel.clear();
+        self.reload(l);
     }
     pub fn path(&self, i: usize) -> Option<PathBuf> {
         self.entries.get(i).map(|e| self.dir.join(&e.name))
@@ -274,6 +286,13 @@ impl Tab {
     pub fn fill(&mut self, id: u64, r: &mut Option<std::io::Result<Vec<Entry>>>, l: &Loader) -> bool {
         let Some(c) = self.cols.iter().position(|c| c.id == id) else { return false };
         self.cols[c].fill(r.take().unwrap(), l);
+        if self.cols[c].picked && !self.cols[c].reading {
+            self.cols[c].picked = false;
+            if self.cols[c].cursor.is_some() && c <= self.active {
+                self.active = c;
+                self.follow(c, l);
+            }
+        }
         // Si la carpeta que seguia a la derecha ya no esta, se cierran sus columnas.
         if let Some(n) = self.cols.get(c + 1) {
             let name = n.dir.file_name().map(OsString::from);
@@ -487,6 +506,18 @@ mod tests {
         tab.col().reload(&t.l);
         t.settle(&mut tab);
         assert!(tab.col().selected().is_empty());
+    }
+    #[test]
+    fn lo_recien_creado_queda_elegido_y_abierto() {
+        let t = T::new();
+        let mut tab = Tab::open(&t.dir, &t.l);
+        t.settle(&mut tab);
+        std::fs::create_dir(t.dir.join("nueva")).unwrap();
+        tab.col().reload(&t.l);
+        tab.col().pick("nueva".into(), &t.l);
+        t.settle(&mut tab);
+        assert_eq!(tab.cols[0].selected(), [t.dir.join("nueva")]);
+        assert_eq!((tab.active, t.dirs(&tab)), (0, vec![String::new(), "nueva".into()]));
     }
     #[test]
     fn una_carpeta_borrada_cierra_sus_columnas() {

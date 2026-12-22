@@ -15,24 +15,28 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, Raw
 use wayland_backend::client::{Backend, ObjectId};
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_pointer, wl_registry, wl_seat,
+    wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_keyboard, wl_pointer, wl_registry, wl_seat,
     wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{delegate_noop, event_created_child, Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wl_data_device_manager::DndAction;
 
-use crate::dnd::{choose, to_uri, Ev, URI};
+use crate::dnd::{choose, choose_paste, Clip, Ev, GNOME, KDE};
 
 struct Shared {
+    /// De la ultima pulsacion del raton: lo pide el arrastre.
     serial: u32,
-    own_drag: bool,
+    /// Del ultimo raton o teclado: lo pide el portapapeles.
+    input: u32,
+    selection: Option<wl_data_offer::WlDataOffer>,
 }
 
 struct State {
     tx: Sender<Ev>,
-    wake: Box<dyn Fn() + Send>,
+    wake: Arc<dyn Fn() + Send + Sync>,
     surface: ObjectId,
     seat_ptr: Option<wl_pointer::WlPointer>,
+    seat_key: Option<wl_keyboard::WlKeyboard>,
     offer: Option<wl_data_offer::WlDataOffer>,
     mime: Option<String>,
     pos: (f32, f32),
@@ -47,7 +51,19 @@ impl State {
     }
 }
 
-type Mimes = Arc<Mutex<Vec<String>>>;
+/// Lo que se sabe de algo ofrecido por otra aplicacion (o por esta).
+#[derive(Default)]
+struct Offer {
+    mimes: Vec<String>,
+    actions: Option<DndAction>,
+    action: Option<DndAction>,
+}
+type Offers = Arc<Mutex<Offer>>;
+
+struct Source {
+    clip: Clip,
+    drag: bool,
+}
 
 pub struct Dnd {
     conn: Connection,
@@ -58,12 +74,14 @@ pub struct Dnd {
     shm: wl_shm::WlShm,
     surface: wl_surface::WlSurface,
     shared: Arc<Mutex<Shared>>,
+    tx: Sender<Ev>,
+    wake: Arc<dyn Fn() + Send + Sync>,
     pub rx: Receiver<Ev>,
 }
 
 impl Dnd {
     /// `Err` explica por que no hay arrastre (por ejemplo, una sesion X11).
-    pub fn new(w: &(impl HasDisplayHandle + HasWindowHandle), wake: impl Fn() + Send + 'static) -> Result<Self, String> {
+    pub fn new(w: &(impl HasDisplayHandle + HasWindowHandle), wake: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
         let RawDisplayHandle::Wayland(d) = w.display_handle().map_err(|e| e.to_string())?.as_raw() else {
             return Err("la ventana no es de Wayland".into());
         };
@@ -85,12 +103,14 @@ impl Dnd {
         let device = manager.get_data_device(&seat, &qh, ());
 
         let (tx, rx) = std::sync::mpsc::channel();
-        let shared = Arc::new(Mutex::new(Shared { serial: 0, own_drag: false }));
+        let shared = Arc::new(Mutex::new(Shared { serial: 0, input: 0, selection: None }));
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         let mut state = State {
-            tx,
-            wake: Box::new(wake),
+            tx: tx.clone(),
+            wake: wake.clone(),
             surface: id,
             seat_ptr: None,
+            seat_key: None,
             offer: None,
             mime: None,
             pos: (0.0, 0.0),
@@ -102,25 +122,44 @@ impl Dnd {
             .spawn(move || while queue.blocking_dispatch(&mut state).is_ok() {})
             .map_err(|e| e.to_string())?;
         let _ = conn.flush();
-        Ok(Self { conn, qh, manager, device, compositor, shm, surface, shared, rx })
+        Ok(Self { conn, qh, manager, device, compositor, shm, surface, shared, tx, wake, rx })
     }
 
     /// Empieza a arrastrar `paths` desde la ventana. Hay que llamarlo con el boton del raton aun pulsado.
     pub fn start(&self, paths: &[PathBuf]) {
-        let serial = {
-            let mut s = self.shared.lock().unwrap();
-            s.own_drag = true;
-            s.serial
-        };
-        let list: String = paths.iter().map(|p| format!("{}\r\n", to_uri(p))).collect();
-        let source = self.manager.create_data_source(&self.qh, Arc::new(list));
-        source.offer(URI.into());
+        let serial = self.shared.lock().unwrap().serial;
+        let source = self.source(Clip::Files { paths: paths.to_vec(), cut: false }, true);
         // Se ofrece mover ademas de copiar: el gestor de destino hace la operacion. DOCFiles nunca borra el original.
-        source.set_actions(DndAction::Copy | DndAction::Move);
+        // «Preguntar» permite saber si el usuario fuerza una cosa u otra con Ctrl o Mayus.
+        source.set_actions(DndAction::Copy | DndAction::Move | DndAction::Ask);
         let icon = self.compositor.create_surface(&self.qh, ());
         self.device.start_drag(Some(&source), &self.surface, Some(&icon), serial);
         self.draw_icon(&icon, paths.len());
         let _ = self.conn.flush();
+    }
+
+    fn source(&self, clip: Clip, drag: bool) -> wl_data_source::WlDataSource {
+        // Al arrastrar solo se ofrece la lista de archivos: con texto, algunos editores pegarian la ruta en vez de abrirlos.
+        let mimes = if drag { &clip.mimes()[..1] } else { clip.mimes() };
+        let s = self.manager.create_data_source(&self.qh, Arc::new(Source { clip, drag }));
+        mimes.iter().for_each(|m| s.offer((*m).into()));
+        s
+    }
+
+    pub fn copy(&self, c: Option<Clip>) {
+        let serial = self.shared.lock().unwrap().input;
+        let s = c.map(|c| self.source(c, false));
+        self.device.set_selection(s.as_ref(), serial);
+        let _ = self.conn.flush();
+    }
+
+    pub fn paste(&self) {
+        let offer = self.shared.lock().unwrap().selection.clone();
+        let (tx, conn, wake) = (self.tx.clone(), self.conn.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(read_selection(offer.as_ref(), &conn).unwrap_or(Ev::PasteEmpty));
+            wake();
+        });
     }
 
     /// Una hoja (o tres, si son varios archivos) junto al cursor.
@@ -158,6 +197,30 @@ impl Dnd {
     }
 }
 
+/// Pide un formato y lo lee entero.
+fn receive(o: &wl_data_offer::WlDataOffer, conn: &Connection, mime: &str) -> Result<Vec<u8>, String> {
+    let mut fds = [0i32; 2];
+    // SAFETY: `fds` tiene sitio para los dos descriptores.
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+        return Err("sin descriptores".into());
+    }
+    let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    o.receive(mime.into(), w.as_fd());
+    let _ = conn.flush();
+    drop(w);
+    read_all(r)
+}
+
+fn read_selection(o: Option<&wl_data_offer::WlDataOffer>, conn: &Connection) -> Option<Ev> {
+    let o = o?;
+    let mimes = o.data::<Offers>()?.lock().unwrap().mimes.clone();
+    let mime = choose_paste(&mimes)?;
+    let data = receive(o, conn, &mime).ok().filter(|d| !d.is_empty())?;
+    let has = |m: &str| mimes.iter().any(|x| x == m).then(|| receive(o, conn, m).ok()).flatten();
+    let cut = has(KDE).map(|d| d.first() == Some(&b'1')).or_else(|| has(GNOME).map(|d| d.starts_with(b"cut"))).unwrap_or(false);
+    Some(Ev::Paste { mime, data, cut })
+}
+
 /// Lee lo que manda la otra aplicacion, sin quedarse esperando para siempre si no manda nada.
 fn read_all(fd: OwnedFd) -> Result<Vec<u8>, String> {
     let mut f = File::from(fd);
@@ -189,11 +252,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                     offer.destroy();
                     return;
                 }
-                let mimes = offer.data::<Mimes>().map(|m| m.lock().unwrap().clone()).unwrap_or_default();
+                let mimes = offer.data::<Offers>().map(|m| m.lock().unwrap().mimes.clone()).unwrap_or_default();
                 st.mime = choose(&mimes);
                 offer.accept(serial, st.mime.clone());
                 if st.mime.is_some() {
-                    offer.set_actions(DndAction::Copy, DndAction::Copy);
+                    offer.set_actions(DndAction::Copy | DndAction::Move | DndAction::Ask, DndAction::Ask);
                 }
                 st.pos = (x as f32, y as f32);
                 st.offer = Some(offer);
@@ -214,62 +277,72 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                     st.send(Ev::DropFailed("ningún formato conocido".into()));
                     return;
                 };
-                let mut fds = [0i32; 2];
-                // SAFETY: `fds` tiene sitio para los dos descriptores.
-                if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-                    st.send(Ev::DropFailed("sin descriptores".into()));
-                    return;
-                }
-                let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-                offer.receive(mime.clone(), w.as_fd());
-                let _ = st.conn.flush();
-                drop(w);
-                let ((x, y), own) = (st.pos, st.shared.lock().unwrap().own_drag);
+                let (x, y) = st.pos;
+                let (actions, action) = offer.data::<Offers>().map_or((None, None), |o| {
+                    let o = o.lock().unwrap();
+                    (o.actions, o.action)
+                });
+                let ask = action == Some(DndAction::Ask);
+                // Solo si el origen sabe «preguntar» se distingue una tecla pulsada de su accion normal.
+                let mv = actions.filter(|a| a.contains(DndAction::Ask) && !ask).and(action).map(|a| a == DndAction::Move);
                 // La lectura va aparte: si el arrastre es nuestro, este mismo hilo es el que tiene que mandar los datos.
-                let (tx, conn) = (st.tx.clone(), st.conn.clone());
+                let (tx, conn, wake) = (st.tx.clone(), st.conn.clone(), st.wake.clone());
                 std::thread::spawn(move || {
-                    let got = read_all(r);
+                    let got = receive(&offer, &conn, &mime);
                     if got.is_ok() {
+                        // La operacion la hace DOCFiles; al origen se le dice siempre «copiado», para que no borre nada.
+                        if ask {
+                            offer.set_actions(DndAction::Copy, DndAction::Copy);
+                        }
                         offer.finish();
                     }
                     offer.destroy();
                     let _ = conn.flush();
                     let _ = tx.send(match got {
-                        Ok(data) => Ev::Drop { x, y, mime, data, own },
+                        Ok(data) => Ev::Drop { x, y, mime, data, mv },
                         Err(e) => Ev::DropFailed(e),
                     });
+                    wake();
                 });
                 st.send(Ev::Leave);
             }
-            E::Selection { id: Some(o) } => o.destroy(),
+            E::Selection { id } => {
+                if let Some(o) = std::mem::replace(&mut st.shared.lock().unwrap().selection, id) {
+                    o.destroy();
+                }
+            }
             _ => {}
         }
     }
     event_created_child!(State, wl_data_device::WlDataDevice, [
-        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, Mimes::default()),
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, Offers::default()),
     ]);
 }
 
-impl Dispatch<wl_data_offer::WlDataOffer, Mimes> for State {
-    fn event(_: &mut Self, _: &wl_data_offer::WlDataOffer, ev: wl_data_offer::Event, m: &Mimes, _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_data_offer::Event::Offer { mime_type } = ev {
-            m.lock().unwrap().push(mime_type);
+impl Dispatch<wl_data_offer::WlDataOffer, Offers> for State {
+    fn event(_: &mut Self, _: &wl_data_offer::WlDataOffer, ev: wl_data_offer::Event, m: &Offers, _: &Connection, _: &QueueHandle<Self>) {
+        use wl_data_offer::Event as E;
+        let mut m = m.lock().unwrap();
+        match ev {
+            E::Offer { mime_type } => m.mimes.push(mime_type),
+            E::SourceActions { source_actions: WEnum::Value(a) } => m.actions = Some(a),
+            E::Action { dnd_action: WEnum::Value(a) } => m.action = Some(a),
+            _ => {}
         }
     }
 }
 
-impl Dispatch<wl_data_source::WlDataSource, Arc<String>> for State {
-    fn event(st: &mut Self, src: &wl_data_source::WlDataSource, ev: wl_data_source::Event, list: &Arc<String>, _: &Connection, _: &QueueHandle<Self>) {
+impl Dispatch<wl_data_source::WlDataSource, Arc<Source>> for State {
+    fn event(st: &mut Self, src: &wl_data_source::WlDataSource, ev: wl_data_source::Event, from: &Arc<Source>, _: &Connection, _: &QueueHandle<Self>) {
         use wl_data_source::Event as E;
         match ev {
-            E::Send { fd, .. } => {
-                let list = list.clone();
-                std::thread::spawn(move || File::from(fd).write_all(list.as_bytes()));
+            E::Send { mime_type, fd } => {
+                let from = from.clone();
+                std::thread::spawn(move || File::from(fd).write_all(from.clip.data(&mime_type).as_bytes()));
             }
             E::Cancelled | E::DndFinished => {
-                st.shared.lock().unwrap().own_drag = false;
                 src.destroy();
-                st.send(Ev::SourceEnd(matches!(ev, E::DndFinished)));
+                st.send(if from.drag { Ev::SourceEnd(matches!(ev, E::DndFinished)) } else { Ev::ClipLost });
             }
             _ => {}
         }
@@ -282,6 +355,9 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
             if c.contains(wl_seat::Capability::Pointer) && st.seat_ptr.is_none() {
                 st.seat_ptr = Some(seat.get_pointer(qh, ()));
             }
+            if c.contains(wl_seat::Capability::Keyboard) && st.seat_key.is_none() {
+                st.seat_key = Some(seat.get_keyboard(qh, ()));
+            }
         }
     }
 }
@@ -289,7 +365,16 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
 impl Dispatch<wl_pointer::WlPointer, ()> for State {
     fn event(st: &mut Self, _: &wl_pointer::WlPointer, ev: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let wl_pointer::Event::Button { serial, state: WEnum::Value(wl_pointer::ButtonState::Pressed), .. } = ev {
-            st.shared.lock().unwrap().serial = serial;
+            let mut s = st.shared.lock().unwrap();
+            (s.serial, s.input) = (serial, serial);
+        }
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
+    fn event(st: &mut Self, _: &wl_keyboard::WlKeyboard, ev: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_keyboard::Event::Key { serial, .. } | wl_keyboard::Event::Enter { serial, .. } = ev {
+            st.shared.lock().unwrap().input = serial;
         }
     }
 }

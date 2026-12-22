@@ -1,8 +1,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! DOCFiles 0.1: columnas, pestanas, uno o dos paneles y arrastre con el sistema. Copia; todavia no mueve ni borra.
+//! DOCFiles: columnas, pestanas, uno o dos paneles, y operaciones con cola, papelera y marcha atras.
 
 mod app;
 mod config;
+mod panels;
 mod start;
 mod tab;
 mod view;
@@ -21,6 +22,8 @@ fn main() {
             .with_min_inner_size([640.0, 400.0])
             // En Windows se registra un destino propio, que da la posicion y entiende las imagenes del navegador.
             .with_drag_and_drop(false),
+        // Copiar, cortar y pegar son de archivos: las teclas llegan tal cual y se reparten en `app.rs`.
+        clipboard_shortcuts: false,
         ..Default::default()
     };
     #[cfg(windows)]

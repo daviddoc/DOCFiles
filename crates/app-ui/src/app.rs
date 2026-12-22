@@ -1,23 +1,25 @@
 //! El estado del programa y lo que hace cada orden. El dibujo esta en `view.rs`.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use core_ops::{Queue, Report};
+use core_ops::{Choice, Done, Kind, Queue, Step, Task};
 use core_vfs::{SortBy, View, Watcher};
 use eframe::egui::{self, pos2, Key, Modifiers, Pos2, Rect};
-use platform::dnd::{self, Dnd, Ev};
+use platform::dnd::{self, Clip, Dnd, Ev};
 use platform::{Drive, Place};
 
 use crate::config::{Action, Config, PaneSession, Session, TabSession};
+use crate::panels::{Clash, DropMenu, Meta};
 use crate::tab::{Loader, PaneLayout, Tab, TabGroup};
 
 /// Lo que llega de los hilos de trabajo.
 pub enum Msg {
     Changed(PathBuf),
-    Copied(PathBuf, Report),
+    Done(Done, Vec<Clash>),
     Note(String),
     Places(Vec<Place>),
     Drives(Vec<Drive>),
@@ -40,13 +42,32 @@ pub enum Cmd {
     Favorite(PathBuf),
     Unfavorite(PathBuf),
     Drag(Vec<PathBuf>),
-    CancelCopy,
+    /// Soltar lo que espera en el menu: mover, copiar o nada.
+    Drop(Option<Kind>),
+    Resolve(Choice),
+    Confirm(bool),
+    /// Aceptar o dejar el nombre que se esta escribiendo.
+    Name(bool),
+    Unload(Kind),
+    Unshelve(Option<usize>),
     Measure,
     Report,
 }
 
 pub struct Edit {
     pub side: usize,
+    pub text: String,
+    pub fresh: bool,
+}
+
+/// Un nombre que se esta escribiendo en la lista.
+pub struct Input {
+    /// La columna donde esta.
+    pub col: u64,
+    pub place: PathBuf,
+    /// Lo que se renombra; `None` si se crea algo.
+    pub from: Option<OsString>,
+    pub dir: bool,
     pub text: String,
     pub fresh: bool,
 }
@@ -78,6 +99,23 @@ pub struct App {
     flushed: Instant,
     keys: Vec<(Modifiers, Key)>,
     pub edit: Option<Edit>,
+    pub input: Option<Input>,
+    /// Para el cuadro de texto: lo que se pega llega un fotograma despues.
+    inject: Vec<egui::Event>,
+    pub cut: HashSet<PathBuf>,
+    /// Lo copiado, para cuando no hay portapapeles del sistema (X11).
+    clip: Option<Clip>,
+    /// Donde se pidio pegar.
+    paste_to: Option<PathBuf>,
+    undo: Vec<(String, Vec<Step>)>,
+    pub confirm: Option<Vec<PathBuf>>,
+    pub clashes: Vec<Clash>,
+    pub clash_all: bool,
+    pub drop_menu: Option<DropMenu>,
+    pub jobs_open: bool,
+    pub shelf: Vec<PathBuf>,
+    pub shelf_open: bool,
+    pub shelf_rect: Option<Rect>,
     pub cmds: Vec<Cmd>,
     /// Donde se puede soltar en este fotograma; las ultimas mandan.
     pub targets: Vec<(Rect, PathBuf)>,
@@ -139,8 +177,20 @@ impl App {
         };
         let queue = {
             let (tx, w) = (tx.clone(), wake.clone());
-            Queue::new(move |d, r| {
-                let _ = tx.send(Msg::Copied(d, r));
+            let dir = cfg.dir.clone();
+            if let Some(d) = dir.clone() {
+                let (tx, w) = (tx.clone(), wake.clone());
+                std::thread::spawn(move || {
+                    for t in core_ops::orphans(&d) {
+                        let _ = tx.send(Msg::Note(format!("La última vez no terminó: {t}. Revisa el destino.")));
+                        w();
+                    }
+                });
+            }
+            Queue::new(dir, move |mut d| {
+                // Las fechas y los tamanos se leen aqui, no en la interfaz.
+                let c = std::mem::take(&mut d.conflicts).into_iter().map(|c| Clash { src: Meta::of(&c.src), dst: Meta::of(&c.dst), c }).collect();
+                let _ = tx.send(Msg::Done(d, c));
                 w();
             })
         };
@@ -185,7 +235,8 @@ impl App {
         let mut a = Self {
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
             places: Vec::new(), drives: Vec::new(), col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
-            flushed: Instant::now(), keys: Vec::new(), edit: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
+            flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
+            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
         };
@@ -241,17 +292,7 @@ impl App {
                         t.go(&path, &path, &self.loader);
                     }
                 }
-                Msg::Copied(d, r) => {
-                    self.dirty.insert(d.clone());
-                    let mut s = if r.cancelled { "Copia cancelada".to_string() } else { format!("{} en {}", plural(r.copied, "elemento copiado", "elementos copiados"), d.display()) };
-                    if let Some(e) = r.errors.first() {
-                        s += &format!(". {}: {e}", plural(r.errors.len(), "error", "errores"));
-                    }
-                    self.note(s);
-                    for e in r.errors.iter().skip(1).take(50) {
-                        self.log.push(format!("           {e}"));
-                    }
-                }
+                Msg::Done(d, c) => self.finished(d, c),
             }
         }
         // Los avisos llegan a rafagas: como mucho una lectura cada 200 ms.
@@ -282,14 +323,31 @@ impl App {
                 Ev::Leave => self.over = None,
                 Ev::DropFailed(e) => self.note(format!("No se pudo soltar: {e}")),
                 Ev::SourceEnd(ok) => self.log.push(format!("{:>7.1} s  arrastre {}", self.t0.elapsed().as_secs_f32(), if ok { "aceptado" } else { "cancelado" })),
-                Ev::Drop { x, y, mime, data, .. } => {
-                    let Some(dest) = self.target(at(x, y)) else {
+                Ev::ClipLost => {
+                    self.cut.clear();
+                    self.clip = None;
+                }
+                Ev::PasteEmpty => {
+                    if self.paste_to.take().is_some() {
+                        self.note("No hay nada que pegar");
+                    }
+                }
+                Ev::Paste { mime, data, cut } => self.pasted(&mime, data, cut),
+                Ev::Drop { x, y, mime, data, mv } => {
+                    let at = at(x, y);
+                    let shelf = self.shelf_rect.is_some_and(|r| r.contains(at));
+                    if shelf && mime == dnd::URI {
+                        let files = dnd::parse_uris(&data).0;
+                        self.to_shelf(files);
+                        continue;
+                    }
+                    let Some(dest) = self.target(at) else {
                         self.note("Suéltalo sobre una carpeta");
                         continue;
                     };
                     let (files, urls) = if mime == dnd::URI { dnd::parse_uris(&data) } else { Default::default() };
                     if !files.is_empty() {
-                        self.copy(files, dest);
+                        self.receive(files, dest, mv, at);
                         continue;
                     }
                     let (name, bytes) = match (dnd::file_name(&mime), mime.strip_prefix("image/")) {
@@ -298,15 +356,7 @@ impl App {
                         _ if !urls.is_empty() => ("enlace.txt".into(), urls.join("\n").into_bytes()),
                         _ => ("texto.txt".into(), data),
                     };
-                    let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-                    std::thread::spawn(move || {
-                        let _ = tx.send(Msg::Note(match core_ops::save_bytes(&dest, &name, &bytes) {
-                            Ok(p) => format!("Guardado {}", p.display()),
-                            Err(e) => format!("No se pudo guardar {name}: {}", core_ops::explain(&e)),
-                        }));
-                        let _ = tx.send(Msg::Changed(dest));
-                        ctx.request_repaint();
-                    });
+                    self.queue.add(Task::Save { dir: dest, name, data: bytes });
                 }
             }
         }
@@ -316,19 +366,160 @@ impl App {
         self.targets.iter().rev().find(|(r, _)| r.contains(at)).map(|(_, p)| p.clone())
     }
 
-    pub fn copy(&mut self, files: Vec<PathBuf>, dest: PathBuf) {
-        let n = files.len();
-        // Lo que ya esta en esa carpeta, o es esa carpeta, no se copia: casi siempre es un arrastre sin querer.
+    /// Algo soltado en `dest`. Si no se ha dicho con una tecla ni en la configuracion, se pregunta si copiar o mover.
+    pub fn receive(&mut self, files: Vec<PathBuf>, dest: PathBuf, mv: Option<bool>, at: Pos2) {
+        // Lo que ya esta en esa carpeta, o es esa carpeta, no se toca: casi siempre es un arrastre sin querer.
         let files: Vec<PathBuf> = files.into_iter().filter(|f| f.parent() != Some(&dest) && *f != dest).collect();
         if files.is_empty() {
             return self.note("Ya está en esa carpeta");
         }
-        self.note(format!("Copiando {} a {}", plural(n, "elemento", "elementos"), dest.display()));
-        self.queue.copy(files, dest);
+        match mv.or(self.cfg.on_drop) {
+            Some(m) => self.queue.add(Task::Transfer { kind: if m { Kind::Move } else { Kind::Copy }, items: files, dest }),
+            None => {
+                self.drop_menu = Some(DropMenu { at, files, dest });
+                // Para poder responder con el teclado, si el escritorio lo permite.
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
+    }
+
+    fn to_shelf(&mut self, files: Vec<PathBuf>) {
+        if files.is_empty() {
+            return self.note("No hay nada elegido");
+        }
+        for f in files {
+            if !self.shelf.contains(&f) {
+                self.shelf.push(f);
+            }
+        }
+        self.shelf_open = true;
+    }
+
+    fn pasted(&mut self, mime: &str, data: Vec<u8>, cut: bool) {
+        let Some(dest) = self.paste_to.take() else {
+            // Se pego en un cuadro de texto.
+            if !mime.starts_with("image/") {
+                let s = String::from_utf8_lossy(&data);
+                self.inject.push(egui::Event::Paste(s.trim_matches('\0').lines().next().unwrap_or("").to_string()));
+            }
+            return;
+        };
+        let (files, _) = if mime == dnd::URI { dnd::parse_uris(&data) } else { Default::default() };
+        if !files.is_empty() {
+            if cut {
+                // Solo se puede mover una vez.
+                self.dnd.forget();
+                self.cut.clear();
+                self.clip = None;
+            }
+            self.queue.add(Task::Transfer { kind: if cut { Kind::Move } else { Kind::Copy }, items: files, dest });
+            return;
+        }
+        let name = match (dnd::file_name(mime), mime.strip_prefix("image/")) {
+            (Some(n), _) => n.to_string(),
+            (_, ext) => format!("paste_{}.{}", chrono::Local::now().format("%Y-%m-%d_%H%M%S"), ext.map_or("txt", |e| e.split([';', '+']).next().unwrap_or("bin"))),
+        };
+        self.queue.add(Task::Save { dir: dest, name, data });
+    }
+
+    /// Lo elegido va a desaparecer: el cursor pasa al siguiente, o al anterior si era el ultimo.
+    fn leave_selection(&mut self) {
+        let l = &self.loader;
+        let t = self.layout.group(self.focus).tab();
+        let c = t.active;
+        let col = &mut t.cols[c];
+        let (first, last) = (col.sel.first().copied().unwrap_or(0), col.sel.last().copied().unwrap_or(0));
+        let next = (last + 1 < col.entries.len()).then_some(last + 1).or(first.checked_sub(1));
+        match next {
+            Some(i) => t.click(c, i, false, false, l),
+            None => {
+                col.sel.clear();
+                col.cursor = None;
+                t.follow(c, l);
+            }
+        }
+    }
+
+    fn named(&mut self, ok: bool) {
+        let Some(mut i) = self.input.take() else { return };
+        let same = i.from.as_ref().is_some_and(|f| f.to_string_lossy() == i.text);
+        if !ok || same || i.text.trim().is_empty() {
+            return;
+        }
+        let Some(from) = &i.from else {
+            return self.queue.add(Task::Create { dir: i.place, text: i.text });
+        };
+        // Un error que ya se ve venir no cierra el cuadro.
+        let taken = self.layout.tabs_mut().flat_map(|t| t.cols.iter()).find(|c| c.id == i.col).is_some_and(|c| c.entries.iter().any(|e| e.name.to_str() == Some(&i.text)));
+        let bad = core_ops::valid_name(&i.text).err().map(String::from).or(taken.then(|| format!("Ya hay algo que se llama «{}»", i.text)));
+        if let Some(e) = bad {
+            self.note(e);
+            i.fresh = true;
+            self.input = Some(i);
+            return;
+        }
+        self.queue.add(Task::Rename { from: i.place.join(from), name: i.text });
+    }
+
+    fn finished(&mut self, d: Done, clashes: Vec<Clash>) {
+        // Donde no hay avisos del sistema (red), se releen las carpetas tocadas.
+        let up = |p: &Path| p.parent().map(Path::to_path_buf);
+        for s in d.steps.iter().take(500) {
+            match s {
+                Step::Moved { from, to } => self.dirty.extend([up(from), up(to)].into_iter().flatten()),
+                Step::Created(p) | Step::MadeDir(p) | Step::RemovedDir(p) | Step::Trashed { path: p, .. } => self.dirty.extend(up(p)),
+            }
+        }
+        let name = d.title.strip_prefix("Deshacer: ").unwrap_or(&d.title);
+        let mut s = match (d.cancelled, d.undo, d.ok) {
+            (true, ..) => format!("Cancelado: {name}"),
+            (_, true, _) => format!("Deshecho: {name}"),
+            (_, _, 0) if d.errors.is_empty() && clashes.is_empty() => format!("Sin cambios: {name}"),
+            (_, _, 0) => name.to_string(),
+            _ => format!("Hecho: {name}"),
+        };
+        if !clashes.is_empty() {
+            s += &format!(". {} por decidir", plural(clashes.len(), "nombre repetido", "nombres repetidos"));
+        }
+        if let Some(e) = d.errors.first() {
+            s += &format!(". {}: {e}", plural(d.errors.len(), "error", "errores"));
+        }
+        self.note(s);
+        for e in d.errors.iter().skip(1).take(50) {
+            self.log.push(format!("           {e}"));
+        }
+        self.clashes.extend(clashes);
+        if let Some((dir, name)) = d.select.as_ref().and_then(|p| Some((p.parent()?, p.file_name()?))) {
+            let l = &self.loader;
+            let t = self.layout.group(self.focus).tab();
+            if let Some(c) = t.cols.iter_mut().find(|c| c.dir == dir) {
+                c.pick(name.to_owned(), l);
+            }
+        }
+        if !d.undo && !d.steps.is_empty() {
+            self.undo.push((d.title, d.steps));
+            if self.undo.len() > 50 {
+                self.undo.remove(0);
+            }
+        }
     }
 
     fn keyboard(&mut self) {
         for (m, k) in std::mem::take(&mut self.keys) {
+            // Con algo por decidir, el teclado es para decidirlo.
+            if self.drop_menu.is_some() {
+                match k {
+                    Key::M => self.run(Cmd::Drop(Some(Kind::Move))),
+                    Key::C => self.run(Cmd::Drop(Some(Kind::Copy))),
+                    Key::Escape => self.run(Cmd::Drop(None)),
+                    _ => {}
+                }
+                continue;
+            }
+            if self.confirm.is_some() && matches!(k, Key::Enter | Key::Escape) {
+                self.run(Cmd::Confirm(k == Key::Enter));
+                continue;
+            }
             if let Some(a) = self.cfg.action(m, k) {
                 self.act(a);
                 continue;
@@ -418,6 +609,72 @@ impl App {
                 t.follow(c, l);
             }
             Action::Home => self.run(Cmd::Go(f, home())),
+            Action::Copy | Action::Cut => {
+                let paths = self.tab().col().selected();
+                if paths.is_empty() {
+                    return self.note("No hay nada elegido");
+                }
+                let cut = a == Action::Cut;
+                self.note(format!("{} {}", if cut { "Para mover:" } else { "Para copiar:" }, plural(paths.len(), "elemento", "elementos")));
+                self.cut = if cut { paths.iter().cloned().collect() } else { HashSet::new() };
+                let c = Clip::Files { paths, cut };
+                self.dnd.copy(c.clone());
+                self.clip = Some(c);
+            }
+            Action::CopyPath => {
+                let mut paths = self.tab().col().selected();
+                if paths.is_empty() {
+                    paths.push(self.tab().dir().to_path_buf());
+                }
+                let s = paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
+                self.note(format!("Ruta copiada: {}", s.replace('\n', "  ")));
+                self.cut.clear();
+                self.clip = Some(Clip::Text(s.clone()));
+                self.dnd.copy(Clip::Text(s));
+            }
+            Action::Paste => {
+                self.paste_to = Some(self.tab().dir().to_path_buf());
+                if !self.dnd.paste() {
+                    match self.clip.clone() {
+                        Some(c @ Clip::Files { cut, .. }) => self.pasted(dnd::URI, c.data(dnd::URI).into_bytes(), cut),
+                        Some(Clip::Text(s)) => self.pasted("text/plain", s.into_bytes(), false),
+                        None => self.note("No hay nada que pegar"),
+                    }
+                }
+            }
+            Action::Undo => match self.undo.pop() {
+                Some((title, steps)) => self.queue.add(Task::Undo { title, steps }),
+                None => self.note("No hay nada que deshacer"),
+            },
+            Action::Rename => {
+                let c = self.tab().col();
+                let Some(e) = c.cursor.and_then(|i| c.entries.get(i)) else { return self.note("No hay nada elegido") };
+                let i = Input { col: c.id, place: c.dir.clone(), from: Some(e.name.clone()), dir: e.dir, text: e.label().into_owned(), fresh: true };
+                c.reveal = true;
+                self.input = Some(i);
+            }
+            Action::New => {
+                let c = self.tab().col();
+                self.input = Some(Input { col: c.id, place: c.dir.clone(), from: None, dir: false, text: String::new(), fresh: true });
+                self.tab().reveal = true;
+            }
+            Action::Trash | Action::Delete => {
+                let v = self.tab().col().selected();
+                if v.is_empty() {
+                    return self.note("No hay nada elegido");
+                }
+                if a == Action::Delete {
+                    self.confirm = Some(v);
+                } else {
+                    self.leave_selection();
+                    self.queue.add(Task::Trash(v));
+                }
+            }
+            Action::Shelf => self.shelf_open ^= true,
+            Action::ToShelf => {
+                let v = self.tab().col().selected();
+                self.to_shelf(v);
+            }
             Action::Diagnostics => {
                 self.diagnostics ^= true;
                 self.memory = platform::private_bytes();
@@ -516,7 +773,35 @@ impl App {
                     self.drag = Some(paths);
                 }
             }
-            Cmd::CancelCopy => self.queue.cancel(),
+            Cmd::Drop(k) => {
+                if let (Some(m), Some(kind)) = (self.drop_menu.take(), k) {
+                    self.queue.add(Task::Transfer { kind, items: m.files, dest: m.dest });
+                }
+            }
+            Cmd::Resolve(h) => {
+                let n = if self.clash_all { self.clashes.len() } else { 1 }.min(self.clashes.len());
+                let v: Vec<_> = self.clashes.drain(..n).map(|c| (c.c, h)).collect();
+                self.clash_all = false;
+                if h != Choice::Skip && !v.is_empty() {
+                    self.queue.add(Task::Resolve(v));
+                }
+            }
+            Cmd::Confirm(yes) => {
+                if let (Some(v), true) = (self.confirm.take(), yes) {
+                    self.leave_selection();
+                    self.queue.add(Task::Delete(v));
+                }
+            }
+            Cmd::Name(ok) => self.named(ok),
+            Cmd::Unload(kind) => {
+                let dest = self.tab().dir().to_path_buf();
+                let items = if kind == Kind::Move { std::mem::take(&mut self.shelf) } else { self.shelf.clone() };
+                self.queue.add(Task::Transfer { kind, items, dest });
+            }
+            Cmd::Unshelve(i) => match i {
+                Some(i) if i < self.shelf.len() => drop(self.shelf.remove(i)),
+                _ => self.shelf.clear(),
+            },
             Cmd::Measure => {
                 self.measured = None;
                 self.tab().col().off = 0.0;
@@ -539,7 +824,12 @@ impl App {
                 let files = self.drag.take().unwrap();
                 self.over = None;
                 match self.target(p) {
-                    Some(d) => self.copy(files, d),
+                    _ if self.shelf_rect.is_some_and(|r| r.contains(p)) => self.to_shelf(files),
+                    Some(d) => {
+                        let m = self.ctx.input(|i| i.modifiers);
+                        let mv = if m.shift { Some(true) } else if m.ctrl { Some(false) } else { None };
+                        self.receive(files, d, mv, p);
+                    }
                     None => self.note("Suéltalo sobre una carpeta"),
                 }
             }
@@ -600,6 +890,8 @@ impl App {
             proporcion: if let PaneLayout::Split { ratio, .. } = self.layout { ratio } else { self.saved.proporcion },
             foco: self.focus,
             favoritos: self.favorites.clone(),
+            bandeja: self.shelf.clone(),
+            bandeja_abierta: self.shelf_open,
             paneles,
         }
     }
@@ -686,7 +978,25 @@ impl eframe::App for App {
             raw.events.push(egui::Event::PointerGone);
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
-        if self.edit.is_some() {
+        if self.edit.is_some() || self.input.is_some() {
+            raw.events.append(&mut self.inject);
+            let mut paste = false;
+            for e in &mut raw.events {
+                let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { continue };
+                if !modifiers.ctrl || modifiers.alt || modifiers.shift {
+                    continue;
+                }
+                match key {
+                    Key::C => *e = egui::Event::Copy,
+                    Key::X => *e = egui::Event::Cut,
+                    Key::V => paste = true,
+                    _ => {}
+                }
+            }
+            if paste {
+                self.paste_to = None;
+                self.dnd.paste();
+            }
             return;
         }
         let keys = &mut self.keys;
@@ -712,6 +1022,12 @@ impl eframe::App for App {
         self.keyboard();
         self.draw(ui);
         self.inner_drag();
+        // Lo que copia un cuadro de texto va al portapapeles del sistema.
+        let texts: Vec<String> = self.ctx.output_mut(|o| o.commands.iter().filter_map(|c| if let egui::OutputCommand::CopyText(s) = c { Some(s.clone()) } else { None }).collect());
+        for s in texts {
+            self.cut.clear();
+            self.dnd.copy(Clip::Text(s));
+        }
         for c in std::mem::take(&mut self.cmds) {
             self.run(c);
             self.ctx.request_repaint();
@@ -723,15 +1039,16 @@ impl eframe::App for App {
         self.watcher.set(watch);
         self.save(false);
 
-        if self.queue.pending() > 0 {
+        let busy = !self.queue.jobs().is_empty();
+        if busy {
             self.ctx.request_repaint_after(Duration::from_millis(100));
         } else {
             self.closing = false;
         }
-        if ui.input(|i| i.viewport().close_requested()) && self.queue.pending() > 0 && !self.closing {
+        if ui.input(|i| i.viewport().close_requested()) && busy && !self.closing {
             self.closing = true;
             self.ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.note("Hay una copia en curso. Vuelve a cerrar para cancelarla y salir.");
+            self.note("Hay trabajos en curso. Vuelve a cerrar para cancelarlos y salir.");
         }
         if let Some(m) = &mut self.measure {
             m.frames += 1;
@@ -749,11 +1066,12 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.save(true);
-        self.queue.cancel();
+        self.queue.cancel_all();
         let t = Instant::now();
-        while self.queue.pending() > 0 && t.elapsed() < Duration::from_secs(3) {
+        while !self.queue.jobs().is_empty() && t.elapsed() < Duration::from_secs(3) {
             std::thread::sleep(Duration::from_millis(10));
         }
+        self.dnd.close();
         // El hilo del arrastre usa la conexion de la ventana: el proceso acaba antes de que se cierre.
         std::process::exit(0);
     }

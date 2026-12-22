@@ -10,27 +10,29 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 use windows::core::{implement, w, Ref, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
-use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED, TYMED_HGLOBAL, TYMED_ISTREAM};
-use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
-use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED, TYMED_HGLOBAL, TYMED_ISTREAM};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+use windows::Win32::System::Memory::{GlobalAlloc, GMEM_MOVEABLE, GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::{
-    IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_HDROP, CF_UNICODETEXT, DROPEFFECT,
-    DROPEFFECT_COPY, DROPEFFECT_NONE,
+    IDropTarget, IDropTarget_Impl, OleFlushClipboard, OleGetClipboard, OleInitialize, OleSetClipboard, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_DIB, CF_HDROP, CF_UNICODETEXT, DROPEFFECT,
+    DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE,
 };
-use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     BHID_DataObject, DragQueryFileW, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, FILEGROUPDESCRIPTORW, HDROP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_LBUTTONUP};
 
-use crate::dnd::{to_uri, Ev, URI};
+use crate::dnd::{dib_to_png, to_uri, Clip, Ev, URI};
 
 pub struct Dnd {
     hwnd: HWND,
-    own: Arc<AtomicBool>,
     tx: Sender<Ev>,
     wake: Arc<dyn Fn()>,
+    /// Lo ultimo que hemos puesto en el portapapeles.
+    clip: std::cell::Cell<Option<u32>>,
     pub rx: Receiver<Ev>,
 }
 
@@ -41,22 +43,19 @@ impl Dnd {
         };
         let hwnd = HWND(h.hwnd.get() as *mut _);
         let (tx, rx) = std::sync::mpsc::channel();
-        let own = Arc::new(AtomicBool::new(false));
         let wake: Arc<dyn Fn()> = Arc::new(wake);
-        let target: IDropTarget = Target { hwnd, own: own.clone(), tx: tx.clone(), wake: wake.clone(), ok: AtomicBool::new(false) }.into();
+        let target: IDropTarget = Target { hwnd, tx: tx.clone(), wake: wake.clone(), ok: AtomicBool::new(false) }.into();
         // SAFETY: se llama en el hilo de la ventana, que es el que atiende sus mensajes.
         unsafe {
             OleInitialize(None).map_err(|e| e.message())?;
             let _ = RevokeDragDrop(hwnd);
             RegisterDragDrop(hwnd, &target).map_err(|e| e.message())?;
         }
-        Ok(Self { hwnd, own, tx, wake, rx })
+        Ok(Self { hwnd, tx, wake, clip: Default::default(), rx })
     }
 
     pub fn start(&self, paths: &[PathBuf]) {
-        self.own.store(true, Relaxed);
         let r = unsafe { self.drag(paths) };
-        self.own.store(false, Relaxed);
         // OLE se queda con el «boton soltado»: sin el, winit cree que sigue pulsado y no libera el raton nunca mas.
         unsafe {
             let _ = PostMessageW(Some(self.hwnd), WM_LBUTTONUP, WPARAM(0), LPARAM(0));
@@ -68,25 +67,97 @@ impl Dnd {
         (self.wake)();
     }
 
-    unsafe fn drag(&self, paths: &[PathBuf]) -> Result<DROPEFFECT> {
-        let ids: Vec<*mut ITEMIDLIST> = paths.iter().map(|p| ILCreateFromPathW(&HSTRING::from(p.as_path()))).filter(|p| !p.is_null()).collect();
-        let list: Vec<*const ITEMIDLIST> = ids.iter().map(|p| p.cast_const()).collect();
-        let r = SHCreateShellItemArrayFromIDLists(&list)
-            .and_then(|a| a.BindToHandler::<_, IDataObject>(None, &BHID_DataObject))
-            // Solo copiar: con «mover» permitido, el Explorador mueve sin preguntar cuando el disco es el mismo.
-            // Sin origen propio, el Explorador pone el suyo y dibuja la imagen del arrastre.
-            .and_then(|d| SHDoDragDrop(Some(self.hwnd), &d, None, DROPEFFECT_COPY));
-        for i in ids {
-            ILFree(Some(i));
+    pub fn copy(&self, c: Clip) {
+        let r = match c {
+            Clip::Files { paths, cut } => unsafe {
+                files(&paths, if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY }).and_then(|d| {
+                    OleSetClipboard(&d)?;
+                    self.clip.set(Some(GetClipboardSequenceNumber()));
+                    Ok(())
+                })
+            },
+            Clip::Text(s) => unsafe { self.copy_text(&s) },
+        };
+        if let Err(e) = r {
+            let _ = self.tx.send(Ev::DropFailed(format!("portapapeles: {}", e.message())));
         }
-        r
+    }
+
+    unsafe fn copy_text(&self, s: &str) -> Result<()> {
+        let wide: Vec<u8> = s.encode_utf16().chain([0]).flat_map(u16::to_ne_bytes).collect();
+        let h = global(&wide)?;
+        OpenClipboard(Some(self.hwnd))?;
+        // Al ponerlo, la memoria pasa a ser del sistema.
+        let r = EmptyClipboard().and_then(|()| SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(h.0))));
+        let _ = CloseClipboard();
+        r.map(|_| ())
+    }
+
+    pub fn forget(&self) {
+        if let Some(d) = self.clip.take() {
+            unsafe {
+                // Solo si sigue siendo lo nuestro: vaciar lo que ha copiado otro programa seria perderlo.
+                if GetClipboardSequenceNumber() == d {
+                    let _ = OleSetClipboard(None);
+                }
+            }
+        }
+    }
+
+    pub fn paste(&self) {
+        let got = unsafe {
+            OleGetClipboard().and_then(|d| {
+                let cut = bytes(&d, format(custom(w!("Preferred DropEffect")), -1, TYMED_HGLOBAL)).is_ok_and(|b| b.first().is_some_and(|b| b & DROPEFFECT_MOVE.0 as u8 != 0));
+                read(&d, true).map(|v| (v, cut))
+            })
+        };
+        match got {
+            Ok((v, cut)) if !v.is_empty() => v.into_iter().for_each(|(mime, data)| drop(self.tx.send(Ev::Paste { mime, data, cut }))),
+            _ => drop(self.tx.send(Ev::PasteEmpty)),
+        }
+        (self.wake)();
+    }
+
+    unsafe fn drag(&self, paths: &[PathBuf]) -> Result<DROPEFFECT> {
+        // Se admite mover, pero se pide copiar: sin eso, el Explorador mueve sin preguntar cuando el disco es el mismo.
+        // Sin origen propio, el Explorador pone el suyo y dibuja la imagen del arrastre.
+        SHDoDragDrop(Some(self.hwnd), &files(paths, DROPEFFECT_COPY)?, None, DROPEFFECT_COPY | DROPEFFECT_MOVE)
     }
 }
 
-impl Drop for Dnd {
-    fn drop(&mut self) {
+/// Memoria del sistema con estos datos.
+unsafe fn global(b: &[u8]) -> Result<HGLOBAL> {
+    let h = GlobalAlloc(GMEM_MOVEABLE, b.len())?;
+    let p = GlobalLock(h);
+    if p.is_null() {
+        return Err(windows::core::Error::from_thread());
+    }
+    std::ptr::copy_nonoverlapping(b.as_ptr(), p.cast(), b.len());
+    let _ = GlobalUnlock(h);
+    Ok(h)
+}
+
+/// Un objeto del Explorador con estos archivos y la operacion preferida.
+unsafe fn files(paths: &[PathBuf], prefer: DROPEFFECT) -> Result<IDataObject> {
+    let ids: Vec<*mut ITEMIDLIST> = paths.iter().map(|p| ILCreateFromPathW(&HSTRING::from(p.as_path()))).filter(|p| !p.is_null()).collect();
+    let list: Vec<*const ITEMIDLIST> = ids.iter().map(|p| p.cast_const()).collect();
+    let r = SHCreateShellItemArrayFromIDLists(&list).and_then(|a| a.BindToHandler::<_, IDataObject>(None, &BHID_DataObject));
+    for i in ids {
+        ILFree(Some(i));
+    }
+    let d = r?;
+    let m = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: global(&prefer.0.to_ne_bytes())? }, pUnkForRelease: Default::default() };
+    // Con `true`, la memoria pasa a ser del objeto.
+    d.SetData(&format(custom(w!("Preferred DropEffect")), -1, TYMED_HGLOBAL), &m, true)?;
+    Ok(d)
+}
+
+impl Dnd {
+    pub fn close(&self) {
         unsafe {
             let _ = RevokeDragDrop(self.hwnd);
+            // Lo copiado sigue disponible al cerrar el programa.
+            let _ = OleFlushClipboard();
         }
     }
 }
@@ -94,7 +165,6 @@ impl Drop for Dnd {
 #[implement(IDropTarget)]
 struct Target {
     hwnd: HWND,
-    own: Arc<AtomicBool>,
     tx: Sender<Ev>,
     wake: Arc<dyn Fn()>,
     ok: AtomicBool,
@@ -137,15 +207,15 @@ impl IDropTarget_Impl for Target_Impl {
         self.send(Ev::Leave);
         Ok(())
     }
-    fn Drop(&self, d: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, p: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
+    fn Drop(&self, d: Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, p: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
         self.effect(e);
         let (x, y) = self.at(p);
         self.send(Ev::Leave);
-        let own = self.own.load(Relaxed);
-        match d.as_ref().map(|d| unsafe { read(d) }) {
+        let mv = if keys.contains(MK_SHIFT) { Some(true) } else if keys.contains(MK_CONTROL) { Some(false) } else { None };
+        match d.as_ref().map(|d| unsafe { read(d, false) }) {
             Some(Ok(v)) if !v.is_empty() => {
                 for (mime, data) in v {
-                    self.send(Ev::Drop { x, y, mime, data, own });
+                    self.send(Ev::Drop { x, y, mime, data, mv });
                 }
             }
             Some(Err(e)) => self.send(Ev::DropFailed(e.message())),
@@ -171,7 +241,7 @@ fn kinds(d: &IDataObject) -> Vec<String> {
 }
 
 /// Lo soltado: una lista de rutas, los archivos de una imagen de navegador, o un texto.
-unsafe fn read(d: &IDataObject) -> Result<Vec<(String, Vec<u8>)>> {
+unsafe fn read(d: &IDataObject, paste: bool) -> Result<Vec<(String, Vec<u8>)>> {
     if has(d, CF_HDROP.0) {
         let mut m = d.GetData(&format(CF_HDROP.0, -1, TYMED_HGLOBAL))?;
         let h = HDROP(m.u.hGlobal.0);
@@ -203,6 +273,15 @@ unsafe fn read(d: &IDataObject) -> Result<Vec<(String, Vec<u8>)>> {
             out.push((format!("application/octet-stream;name=\"{name}\""), data));
         }
         return Ok(out);
+    }
+    // En el portapapeles, una imagen cuenta solo si no hay texto: las hojas de calculo ofrecen las dos cosas.
+    if paste && !has(d, CF_UNICODETEXT.0) {
+        if let Ok(b) = bytes(d, format(custom(w!("PNG")), -1, TYMED_HGLOBAL)) {
+            return Ok(vec![("image/png".into(), b)]);
+        }
+        if let Some(b) = bytes(d, format(CF_DIB.0, -1, TYMED_HGLOBAL)).ok().and_then(|b| dib_to_png(&b)) {
+            return Ok(vec![("image/png".into(), b)]);
+        }
     }
     for cf in [custom(w!("UniformResourceLocatorW")), CF_UNICODETEXT.0] {
         if has(d, cf) {
