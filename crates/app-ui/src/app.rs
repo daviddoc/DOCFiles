@@ -122,7 +122,7 @@ pub struct App {
     dwell: (PathBuf, Instant, bool),
     pub edit: Option<Edit>,
     pub input: Option<Input>,
-    /// Para el cuadro de texto: lo que se pega llega un fotograma despues.
+    /// Para el fotograma siguiente: lo que se pega en un cuadro de texto, y lo tecleado justo despues de abrirlo o cerrarlo.
     inject: Vec<egui::Event>,
     pub cut: HashSet<PathBuf>,
     /// Lo copiado, para cuando no hay portapapeles del sistema (X11).
@@ -537,7 +537,25 @@ impl App {
         // La letra que contesta a una pregunta no es tambien el principio de un filtro.
         let asked = self.drop_menu.is_some() || self.confirm.is_some();
         let mut used = false;
+        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some();
+        let before = boxed(self);
         for p in keys {
+            if !before && boxed(self) {
+                // Una tecla de este mismo fotograma ha abierto un cuadro: lo demas ya es para el.
+                self.inject.push(match p {
+                    Press::Text(t) if std::mem::take(&mut used) => {
+                        drop(t);
+                        continue;
+                    }
+                    Press::Text(t) => egui::Event::Text(t),
+                    Press::Key(modifiers, key) => {
+                        used = false;
+                        egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }
+                    }
+                });
+                self.ctx.request_repaint();
+                continue;
+            }
             let (m, k) = match p {
                 Press::Text(t) => {
                     if !std::mem::take(&mut used) && !asked && self.finder.is_none() {
@@ -548,8 +566,9 @@ impl App {
                 Press::Key(m, k) => (m, k),
             };
             used = false;
-            if self.finder.is_some() {
-                self.finder_key(m, k);
+            if let Some(f) = &mut self.finder {
+                // Se atienden despues del cuadro de texto: un Intro no puede adelantarse a las letras que lleva delante.
+                f.keys.push((m, k));
                 continue;
             }
             // Con algo por decidir, el teclado es para decidirlo.
@@ -1178,19 +1197,30 @@ impl eframe::App for App {
             raw.events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
             raw.events.push(egui::Event::PointerGone);
         }
+        // Lo que quedo del fotograma anterior va primero.
+        if !self.inject.is_empty() {
+            let mut e = std::mem::take(&mut self.inject);
+            e.append(&mut raw.events);
+            raw.events = e;
+        }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
         if self.edit.is_some() || self.input.is_some() {
-            raw.events.append(&mut self.inject);
             self.edit_keys(raw);
             return;
         }
         if self.finder.is_some() {
-            raw.events.append(&mut self.inject);
             let mut out = Vec::with_capacity(raw.events.len());
+            let mut later = false;
             for e in std::mem::take(&mut raw.events) {
+                if later && matches!(e, egui::Event::Text(_) | egui::Event::Key { .. }) {
+                    self.inject.push(e);
+                    continue;
+                }
                 match e {
                     egui::Event::Key { key, pressed, modifiers, .. } if self.finder_wants(modifiers, key) => {
                         if pressed {
+                            // Estas cierran o cambian el cuadro: lo que venga detras, para el fotograma siguiente.
+                            later = !matches!(key, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Tab);
                             self.keys.push(Press::Key(modifiers, key));
                         }
                     }
@@ -1198,6 +1228,9 @@ impl eframe::App for App {
                 }
             }
             raw.events = out;
+            if later {
+                self.ctx.request_repaint();
+            }
             self.edit_keys(raw);
             return;
         }

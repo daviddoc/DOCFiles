@@ -109,11 +109,11 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * **Creación rápida con rutas anidadas:** Un único input *inline* (`Ctrl+N`) que crea carpetas intermedias y archivo de golpe (`docs/2026/notas.md`) o solo carpeta si termina en `/`.
 * **Pegar portapapeles como archivo (`Ctrl+V`):** Si el portapapeles contiene una imagen o texto plano, genera automáticamente `paste_YYYY-MM-DD_HHMMSS.png` o `.txt` en la carpeta activa.
 * **Filtro en vivo:** Empezar a escribir en cualquier lista filtra los elementos visibles al instante sin abrir diálogos. Por eso ninguna letra suelta es un atajo.
-* Con el filtro activo, `Espacio` escribe un espacio. `Enter` o una flecha devuelven el foco a la lista filtrada, donde `Espacio` vuelve a abrir Quick Look. `Esc` borra el filtro.
+* Con el filtro activo, `Espacio` escribe un espacio. `Enter` abre lo elegido (al principio, lo primero de la lista). Una flecha devuelve el foco a la lista filtrada, donde `Espacio` vuelve a abrir Quick Look. `Esc` borra el filtro.
 * **Modo Vim opcional** (desactivado por defecto): `H J K L` navegan y solo se filtra con `/`.
 
 
-* **Búsqueda paralela + Frecency:** Búsqueda recursiva multihilo (estilo `fd` / integración automática con *Everything* en Windows si está activo) y salto instantáneo a carpetas frecuentes (estilo `zoxide`).
+* **Búsqueda paralela + Frecency:** Búsqueda recursiva multihilo (estilo `fd`; la integración con *Everything* en Windows queda para la fase 6) y salto instantáneo a carpetas frecuentes (estilo `zoxide`).
 * **Spring-loaded folders/tabs:** Mantener un archivo arrastrado ~400 ms sobre una carpeta o pestaña la abre/activa automáticamente.
 * **Drag & Drop bidireccional con el SO:** Arrastrar archivos hacia y desde aplicaciones externas (navegadores, editores, chat). Una imagen arrastrada desde el navegador se guarda como archivo, con su nombre. Al enviar, el programa de destino decide si copia o mueve; DOCFiles nunca borra el original por su cuenta.
 * **Live Sync (File Watcher):** Actualización automática en tiempo real (`inotify` / `ReadDirectoryChangesW`) preservando scroll y selección.
@@ -191,7 +191,7 @@ Cada archivo copiado conserva la referencia a su origen, y el aviso MIT de Özer
 | **Navegación** | `Flechas` | Moverse por *Miller columns* (entrar/subir/seleccionar) |
 |  | `Espacio` | **Quick Look** (visor flotante para archivo / ficha de tamaño para carpeta) |
 |  | `Ctrl+L` | Editar ruta en *breadcrumbs* |
-|  | `Ctrl+P` / `Ctrl+G` | Salto rápido por *frecency* (estilo `zoxide`) |
+|  | `Ctrl+P` | Salto rápido por *frecency* (estilo `zoxide`) |
 |  | `Ctrl+F` | Búsqueda recursiva paralela en carpeta actual |
 |  | Escribir directo o `/` | Filtro en vivo en la carpeta actual (`Esc` lo borra) |
 |  | `Ctrl+K` | Paleta de comandos |
@@ -217,8 +217,8 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | --- | --- | --- | --- |
 | **Fase 0** | prototipo | Arrastre real en Wayland en ambos sentidos y **drag-to-split** en `egui`. | **Superada**, también en el equipo real (KDE con Wayland, Intel UHD 770). |
 | **Fase 1** | `v0.1` | Workspace Rust + `egui`, **modo portable (`config.toml`)**, tema oscuro utilitario, *Miller columns* virtualizadas, pestañas, pestañas fijadas, **drag-to-split (Vivaldi)**, **Drag & Drop con el SO** (Wayland y Windows), **File Watcher en tiempo real** y barra lateral con lugares, discos y favoritos. Solo copia: todavía no mueve ni borra. | Abrir carpeta con 50.000 archivos a 60+ FPS, dividir/colapsar paneles arrastrando pestañas y arrastrar archivos hacia y desde Dolphin, el Explorador y el navegador. |
-| **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. **Superada** en el entorno de desarrollo; falta el equipo real. |
-| **Fase 3** | `v0.3` | `core-search` (`jwalk`/`ignore`), *frecency*, Paleta de comandos (`Ctrl+K`) y filtro en vivo. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. |
+| **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. **Superada**, también en el equipo real. |
+| **Fase 3** | `v0.3` | `core-search` (propio, sin librerías), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y modo Vim opcional. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. **Superada** en el entorno de desarrollo (`Ctrl+P`, `Intro`); falta el equipo real. |
 | **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. |
 | **Fase 5** | `v0.5` | `core-vfs` remoto: FTP/FTPS (`suppaftp`), SFTP (`russh`), SMB (`smb2`), archivos `.zip`/`.tar` como carpetas y verificación BLAKE3 en cola. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. |
 | **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 15 MB en Windows y Linux, probado en uso diario. |
@@ -322,6 +322,16 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | Memoria privada, carpeta pequeña | 41 MB | 65 MB con OpenGL, 97 MB con DirectX por software |
 | Tamaño del ejecutable | 6,3 MB | 6,3 MB |
 
+### Fase 3 (versión 0.3.0), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Buscar en un disco entero de 806.552 elementos, con 2 núcleos | 6,3 s la primera lectura; entre 0,1 y 0,3 s cada cambio de texto |
+| Memoria del índice de esa búsqueda | 28 MB, que se liberan al cerrar el buscador |
+| Escribir un filtro de 6 letras en una carpeta de 100.000 archivos | 120 ms de CPU en total |
+| Escribir una orden e `Intro` sin pausa | Correcto: `Intro` espera a la respuesta de lo escrito |
+| Tamaño del ejecutable de Linux | 6,4 MB |
+
 **Límites conocidos:** KWin 5 no comunica `Ctrl` ni `Mayús` cuando el arrastre viene de otro programa, así que ahí siempre sale el menú. El historial de deshacer se pierde al cerrar.
 
 ---
@@ -330,6 +340,10 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 | Cambio | Motivo |
 | --- | --- |
+| Con un filtro, `Enter` abre directamente | Una pulsación menos: filtrar e `Intro` basta para entrar |
+| Búsqueda propia en lugar de `jwalk`/`ignore` | Son unas 300 líneas, y evita sumar librerías al ejecutable |
+| `Ctrl+G` deja de ser otro atajo para saltar | Cada acción tiene un solo atajo, que se puede cambiar |
+| Integración con *Everything*, a la fase 6 | La búsqueda propia ya es rápida, y depende de otro programa |
 | Lo que se sobrescribe va a la papelera | Así `Ctrl+Z` también deshace una sobrescritura |
 | En Windows se usa DirectX 12 si no hay OpenGL 2 | Sin controlador gráfico (máquinas virtuales, por ejemplo) el programa se cerraba sin avisar |
 | La vigilancia de carpetas pasa de la fase 3 a la 1 | En la fase 0, la lista mostraba un archivo que ya no estaba en la carpeta |

@@ -43,6 +43,9 @@ pub struct Finder {
     moved: bool,
     reveal: bool,
     fresh: bool,
+    pub keys: Vec<(Modifiers, Key)>,
+    /// Se pulso Intro (con Ctrl o sin el) antes de tener la respuesta a lo escrito.
+    enter: Option<bool>,
     search: Option<Search>,
     /// Lo ultimo recibido, sin la lista.
     state: Results,
@@ -50,6 +53,13 @@ pub struct Finder {
 
 const ROW: f32 = 26.0;
 const ROWS: usize = 12;
+
+impl Finder {
+    /// La lista responde a lo que hay escrito.
+    fn answered(&self) -> bool {
+        self.made.as_deref().map(str::trim) == Some(self.text.trim())
+    }
+}
 
 impl App {
     pub fn find(&mut self, mode: Mode) {
@@ -66,7 +76,7 @@ impl App {
         });
         self.edit = None;
         self.input = None;
-        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, search, state: Results::default() });
+        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, state: Results::default() });
     }
 
     fn fill_finder(&mut self) {
@@ -114,18 +124,15 @@ impl App {
     }
 
     /// Las teclas que no son del cuadro de texto.
-    pub fn finder_key(&mut self, m: Modifiers, k: Key) {
+    fn finder_key(&mut self, m: Modifiers, k: Key) {
         match self.cfg.action(m, k) {
             Some(Action::Jump) => return self.find(Mode::Jump),
             Some(Action::Search) => return self.find(Mode::Search),
             Some(Action::Commands) => return self.find(Mode::Commands),
             _ => {}
         }
-        if k == Key::Enter {
-            // Puede llegar en el mismo fotograma que la ultima letra.
-            self.fill_finder();
-        }
         let Some(f) = &mut self.finder else { return };
+        f.enter = None;
         let last = f.items.len().saturating_sub(1);
         f.sel = match k {
             Key::ArrowDown => (f.sel + 1).min(last),
@@ -133,8 +140,8 @@ impl App {
             Key::PageDown => (f.sel + ROWS - 1).min(last),
             Key::PageUp => f.sel.saturating_sub(ROWS - 1),
             Key::Enter => {
-                let i = f.sel;
-                return self.choose(i, m.ctrl || m.command);
+                f.enter = Some(m.ctrl || m.command);
+                return;
             }
             Key::Escape => {
                 self.finder = None;
@@ -155,7 +162,7 @@ impl App {
     fn choose(&mut self, i: usize, show: bool) {
         let Some(f) = &self.finder else { return };
         // Aun no ha llegado lo del texto escrito: abrir lo de antes seria abrir otra cosa.
-        if f.made.as_deref().map(str::trim) != Some(f.text.trim()) {
+        if !f.answered() {
             return;
         }
         let Some(item) = f.items.get(i) else { return };
@@ -178,6 +185,8 @@ impl App {
         let rows = f.items.len().min(ROWS).min(((main.height() - 130.0) / ROW) as usize).max(1);
         let r = Rect::from_min_size(pos2((main.center().x - w / 2.0).round(), main.top() + 40.0), vec2(w, 38.0 + rows as f32 * ROW + 27.0));
         let mut chosen = None;
+        // Un Intro de antes, que aun espera respuesta.
+        let mut waited = f.enter.is_some();
         egui::Area::new(egui::Id::unique("buscador")).order(egui::Order::Foreground).fixed_pos(r.min).show(ui.ctx(), |ui| {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
@@ -191,6 +200,10 @@ impl App {
             };
             let tr = Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(w - 12.0, 26.0));
             let resp = ui.put(tr, egui::TextEdit::singleline(&mut f.text).font(sans(14.0)).hint_text(hint).margin(egui::Margin::symmetric(6, 4)).background_color(BG).id(egui::Id::unique("buscar")));
+            if resp.changed() {
+                f.enter = None;
+                waited = false;
+            }
             // Siempre con el teclado: no hay otra cosa que hacer aqui.
             if !resp.has_focus() {
                 resp.request_focus();
@@ -238,8 +251,7 @@ impl App {
                             Item::Path { path, dir } => {
                                 icon(p, pos2(rr.left() + 20.0, y), *dir, accent);
                                 let (nw, _) = line(p, pos2(rr.left() + 36.0, y), &name_of(path), sans(13.0), TEXT, rr.width() * 0.6);
-                                let up = path.parent().unwrap_or(path);
-                                let up = root.as_ref().and_then(|r| up.strip_prefix(r).ok()).unwrap_or(up).display().to_string();
+                                let up = path.parent().map_or(String::new(), |u| root.as_ref().and_then(|r| u.strip_prefix(r).ok()).unwrap_or(u).display().to_string());
                                 tail(p, pos2(rr.left() + 48.0 + nw, y), &up, rr.width() - nw - 62.0);
                                 if resp.hovered() {
                                     resp.clone().on_hover_text(path.display().to_string());
@@ -277,8 +289,26 @@ impl App {
         });
         // Pulsar fuera lo cierra.
         let out = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p)));
-        if !out {
-            self.finder = Some(f);
+        if out {
+            return;
+        }
+        let keys = std::mem::take(&mut f.keys);
+        self.finder = Some(f);
+        // Con lo recien escrito ya en el cuadro.
+        self.fill_finder();
+        if !keys.is_empty() {
+            waited = false;
+        }
+        for (m, k) in keys {
+            self.finder_key(m, k);
+        }
+        if let Some((show, f)) = self.finder.as_ref().and_then(|f| Some((f.enter?, f))) {
+            // Lo que ya se veia se abre al momento. Si no, se espera al mejor resultado, no al primero que aparezca.
+            if f.answered() && (!f.state.busy || !waited && !f.items.is_empty()) {
+                let i = f.sel;
+                self.finder.as_mut().unwrap().enter = None;
+                self.choose(i, show);
+            }
         }
         if let Some((i, show)) = chosen {
             self.choose(i, show);

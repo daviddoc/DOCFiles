@@ -120,6 +120,17 @@ $png = Get-ChildItem "$b\paste_*.png"
 Comprobar 'Pegar una imagen' ($png -and ([System.Drawing.Image]::FromFile($png[0].FullName)).Width -eq 40)
 [U]::Click((X 300), (Y 67)); Teclas '{RIGHT}{END}^x'; Teclas '{LEFT}{DOWN}'; Teclas '{RIGHT}^v'
 Comprobar 'Cortar y pegar' ((Test-Path "$b\notas.txt") -and -not (Test-Path "$a\notas.txt"))
+# Filtro y paleta: en B quedan notas.txt, cambiada.txt y la imagen pegada.
+$antes = (Get-ChildItem $b).Count
+Teclas 'NOTAS'; Foto '6-filtro'
+Teclas '^k'; Teclas 'papelera'; Foto '6-paleta'; Teclas '{ENTER}'; Start-Sleep 2
+Comprobar 'Filtro y paleta de ordenes' (-not (Test-Path "$b\notas.txt") -and (Get-ChildItem $b).Count -eq $antes - 1)
+Teclas '{ESC}'; Teclas '^z'; Start-Sleep 3
+# Buscar desde C:\datos y ver el resultado en su carpeta: si ha ido, crear algo lo deja alli.
+New-Item -ItemType Directory "$a\hondo\mas" -Force | Out-Null; Set-Content "$a\hondo\mas\Reunión.md" 'x'
+Teclas '{LEFT}'; Teclas '^f'; Teclas 'reunion'; Start-Sleep 1; Foto '6-buscar'; Teclas '^{ENTER}'; Teclas '^n'; Teclas 'aqui.txt{ENTER}'
+Comprobar 'Buscar en subcarpetas' (Test-Path "$a\hondo\mas\aqui.txt")
+Comprobar 'Carpetas frecuentes' ((Test-Path "$dir\frecuentes.txt") -and (Select-String -Quiet 'hondo' "$dir\frecuentes.txt"))
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null

@@ -2,9 +2,9 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.2 (fase 2). Ya copia, mueve, renombra, crea y borra. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.3 (fase 3). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
-## Qué hace la 0.2
+## Qué hace la 0.3
 
 - Navegación por columnas, con el ratón o con el teclado.
 - Pestañas normales y fijadas, que se recuerdan al cerrar.
@@ -13,11 +13,17 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Las carpetas se actualizan solas cuando algo cambia en el disco.
 - Barra lateral con favoritos, carpetas habituales y discos.
 
+- Filtrar: escribe en cualquier lista y se queda lo que coincide. `Intro` abre lo primero y `Esc` quita el filtro.
+- Buscar en las subcarpetas, ir a las carpetas y archivos que más usas, y dar órdenes por su nombre.
 - Cortar, copiar y pegar, también con Dolphin y el Explorador. Un texto o una imagen del portapapeles se pega como archivo.
 - Crear carpetas y archivos de una vez: `docs/2026/notas.md`. Si termina en `/`, solo carpetas.
 - Papelera del sistema y deshacer (las últimas 50 operaciones, hasta cerrar el programa).
 - Bandeja para reunir archivos de varias carpetas y copiarlos o moverlos juntos.
 - Copias en cola por disco, que se pueden pausar y cancelar.
+
+Al filtrar y buscar no importan las mayúsculas ni las tildes, valen `*` y `?` (`*.pdf`), y varias palabras se buscan en cualquier orden. La búsqueda mira solo los nombres, no el contenido. Lo oculto se incluye si se está mostrando.
+
+Las carpetas y los archivos frecuentes se guardan en `frecuentes.txt`, junto a la configuración, y no salen de tu equipo. Para borrarlos: `Ctrl+K` y «Olvidar las carpetas y los archivos frecuentes».
 
 Al soltar archivos pregunta si copiar o mover; con `Ctrl` copia y con `Mayús` mueve. En Linux, si vienen de otro programa, puede preguntar aunque pulses la tecla.
 
@@ -30,6 +36,10 @@ Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigu
 | Flechas | Moverse por las columnas |
 | `Mayús` + flechas, `Ctrl+A` | Elegir varios |
 | `Intro` | Entrar en la carpeta o abrir el archivo |
+| Escribir, o `/` | Filtrar la carpeta |
+| `Ctrl+F` | Buscar en las subcarpetas |
+| `Ctrl+P` | Ir a una carpeta o archivo frecuente |
+| `Ctrl+K` | Buscar una orden por su nombre |
 | `Ctrl+L` | Escribir una ruta |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar, cortar y pegar |
 | `Ctrl+Z` | Deshacer |
@@ -50,7 +60,9 @@ Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigu
 | `F5` | Actualizar |
 | `F12` | Medidas de rendimiento e informe |
 
-Se cambian en `config.toml`, que se crea la primera vez que se abre el programa.
+En los resultados, `Intro` abre y `Ctrl+Intro` lo muestra en su carpeta.
+
+Se cambian en `config.toml`, que se crea la primera vez que se abre el programa. Con `modo_vim = true`, `H J K L` mueven como las flechas y el filtro empieza por `/`.
 
 ## Modo portable
 
