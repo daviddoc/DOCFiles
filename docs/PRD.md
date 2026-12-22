@@ -252,6 +252,7 @@ strip = true          # Elimina símbolos de depuración del ejecutable final
 
 | Riesgo | Impacto | Respuesta |
 | --- | --- | --- |
+| Equipos sin aceleración gráfica superan los 80 MB de memoria | Bajo | Se acepta: es el coste de dibujar por software. |
 | Pérdida de datos por un error propio al copiar, mover o borrar | Muy alto | Reglas y tests de la sección 3.3. Uso con archivos de prueba hasta superar la fase 2. |
 | El binario supera los 15 MB | Medio | Medir en cada fase. Primeros recortes: resaltado de sintaxis y formatos de imagen poco usados. |
 | Diferencias entre servidores SMB y NAS | Medio | Probar con los servidores que se vayan a usar de verdad al empezar la fase 5. |
@@ -302,7 +303,9 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | Memoria privada | 83 MB con 100.000 archivos abiertos | 63 MB con una carpeta pequeña |
 | Tamaño del ejecutable | 5,9 MB | 4 MB |
 
-Falta confirmarla en los equipos reales.
+**En el equipo real, Linux** (KDE con Wayland, Intel UHD 770, escala 1,1): primer fotograma en 30 ms, 25 MB de memoria privada y 60 FPS al desplazar 1150 elementos.
+
+**Windows sin tarjeta gráfica (0.1.1):** con DirectX por software, 96 MB de memoria privada. Falta confirmarla en un Windows real.
 
 ---
 
@@ -310,6 +313,7 @@ Falta confirmarla en los equipos reales.
 
 | Cambio | Motivo |
 | --- | --- |
+| En Windows se usa DirectX 12 si no hay OpenGL 2 | Sin controlador gráfico (máquinas virtuales, por ejemplo) el programa se cerraba sin avisar |
 | La vigilancia de carpetas pasa de la fase 3 a la 1 | En la fase 0, la lista mostraba un archivo que ya no estaba en la carpeta |
 | En Windows, arrastrar hacia fuera solo copia hasta la fase 2 | El Explorador mueve sin preguntar cuando el disco es el mismo |
 | Los favoritos y las pestañas se guardan en `sesion.toml` | Así el programa nunca reescribe `config.toml` ni pierde sus comentarios |
