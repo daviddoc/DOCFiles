@@ -92,7 +92,11 @@ impl Search {
             std::thread::spawn(move || s.walk());
         }
         let t = s.clone();
-        std::thread::spawn(move || t.compare(&wake));
+        std::thread::spawn(move || {
+            t.compare(&wake);
+            t.tree.lock().unwrap().dirs = Vec::new();
+            give_back();
+        });
         Self(s)
     }
     pub fn root(&self) -> &Path {
@@ -248,6 +252,18 @@ impl Shared {
                 }
             }
         }
+    }
+}
+
+/// Devuelve al sistema la memoria ya liberada: la libreria de C de Linux se la queda por si acaso.
+fn give_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: se puede llamar en cualquier momento y desde cualquier hilo.
+        unsafe { malloc_trim(0) };
     }
 }
 

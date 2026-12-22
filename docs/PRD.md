@@ -327,10 +327,11 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | Prueba | Resultado |
 | --- | --- |
 | Buscar en un disco entero de 806.552 elementos, con 2 núcleos | 6,3 s la primera lectura; entre 0,1 y 0,3 s cada cambio de texto |
-| Memoria del índice de esa búsqueda | 28 MB, que se liberan al cerrar el buscador |
+| Memoria del índice de esa búsqueda | 28 MB; al cerrar el buscador se devuelve al sistema la mayor parte |
 | Escribir un filtro de 6 letras en una carpeta de 100.000 archivos | 120 ms de CPU en total |
 | Escribir una orden e `Intro` sin pausa | Correcto: `Intro` espera a la respuesta de lo escrito |
-| Tamaño del ejecutable de Linux | 6,4 MB |
+| Filtro, paleta, búsqueda y frecuentes en Windows Server | Correctos, con DirectX y con OpenGL |
+| Tamaño del ejecutable | 6,4 MB |
 
 **Límites conocidos:** KWin 5 no comunica `Ctrl` ni `Mayús` cuando el arrastre viene de otro programa, así que ahí siempre sale el menú. El historial de deshacer se pierde al cerrar.
 
