@@ -88,7 +88,9 @@ impl Search {
             root: root.into(), hidden, dirs_first, stop: AtomicBool::new(false), seen: AtomicUsize::new(0), todo: Mutex::new((VecDeque::from([root.to_path_buf()]), 0)),
             more: Condvar::new(), tree: Mutex::default(), news: Condvar::new(), out: Mutex::default(),
         });
-        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 8) {
+        // Con el disco sin leer todavia, los hilos pasan casi todo el tiempo esperandolo: conviene tener bastantes mas que nucleos.
+        let threads = std::env::var("DOCFILES_HILOS").ok().and_then(|v| v.parse().ok()).unwrap_or(32);
+        for _ in 0..threads {
             let s = s.clone();
             std::thread::spawn(move || s.walk());
         }

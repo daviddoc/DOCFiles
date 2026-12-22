@@ -131,6 +131,12 @@ New-Item -ItemType Directory "$a\hondo\mas" -Force | Out-Null; Set-Content "$a\h
 Teclas '{LEFT}'; Teclas '^f'; Teclas 'reunion'; Start-Sleep 1; Foto '6-buscar'; Teclas '^{ENTER}'; Teclas '^n'; Teclas 'aqui.txt{ENTER}'
 Comprobar 'Buscar en subcarpetas' (Test-Path "$a\hondo\mas\aqui.txt")
 Comprobar 'Carpetas frecuentes' ((Test-Path "$dir\frecuentes.txt") -and (Select-String -Quiet 'hondo' "$dir\frecuentes.txt"))
+# Copiar y pegar sin salir del buscador, con la vista previa puesta.
+(New-Object System.Drawing.Bitmap 400, 300).Save("$a\hondo\foto.png")
+Teclas '^p'; Teclas 'datos'; Teclas '{ENTER}'; Teclas '^f'; Teclas 'foto.png'; Teclas '{TAB}'; Teclas '^c'; Foto '7-vista'
+Teclas '^a'; Teclas 'mas'; Teclas '^v'; Start-Sleep 2; Foto '7-pegado'
+Comprobar 'Copiar y pegar en el buscador' ((Test-Path "$a\hondo\mas\foto.png") -and (Test-Path "$a\hondo\foto.png"))
+Teclas '{ESC}'
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null

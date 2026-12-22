@@ -102,6 +102,13 @@ impl App {
     pub fn search_again(&mut self) {
         let (hidden, first, ctx) = (self.loader.view.hidden, self.found_dirs_first, self.ctx.clone());
         if let Some(f) = &mut self.finder {
+            if f.said.is_some() {
+                f.said = Some(self.status.clone());
+            }
+            f.shot = None;
+            if let Some(l) = &mut f.look {
+                l.again();
+            }
             if let Some(s) = &f.search {
                 f.search = Some(Search::new(s.root(), hidden, first, move || ctx.request_repaint()));
                 f.stale = true;

@@ -82,6 +82,10 @@ impl Previewer {
         slot.want = Some((p.into(), view));
         self.s.news.notify_all();
     }
+    /// Ha cambiado algo en el disco: la proxima vez se lee de nuevo.
+    pub fn again(&mut self) {
+        self.asked = None;
+    }
     /// Lo ultimo que se ha podido leer; puede ser aun lo de la peticion anterior.
     pub fn get(&self) -> Option<Arc<Preview>> {
         self.s.slot.lock().unwrap().out.clone()
