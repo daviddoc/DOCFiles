@@ -38,6 +38,14 @@ pub fn style(ctx: &egui::Context, accent: Color32) {
     v.override_text_color = Some(TEXT);
     v.selection.bg_fill = accent.gamma_multiply(0.6);
     v.extreme_bg_color = BG;
+    // Esquinas rectas y foco del color elegido, tambien en cuadros y botones.
+    v.selection.stroke = Stroke::new(1.0, accent);
+    v.menu_corner_radius = 0.into();
+    v.window_corner_radius = 0.into();
+    for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+        w.corner_radius = 0.into();
+        w.expansion = 0.0;
+    }
     ctx.set_visuals(v);
     ctx.all_styles_mut(|s| s.animation_time = 0.0);
 }
@@ -692,7 +700,7 @@ impl App {
 /// El cuadro para renombrar o crear.
 fn input_box(ui: &mut egui::Ui, r: Rect, input: &mut Option<crate::app::Input>, cmds: &mut Vec<Cmd>, hint: &str) {
     let Some(i) = input else { return };
-    let resp = ui.put(r, egui::TextEdit::singleline(&mut i.text).font(sans(13.0)).hint_text(hint).margin(egui::Margin::symmetric(4, 1)).id(egui::Id::unique("nombre")));
+    let resp = ui.put(r, egui::TextEdit::singleline(&mut i.text).font(sans(13.0)).hint_text(hint).margin(egui::Margin::symmetric(4, 3)).id(egui::Id::unique("nombre")));
     if std::mem::take(&mut i.fresh) {
         resp.request_focus();
         // Al renombrar se elige el nombre sin la extension.

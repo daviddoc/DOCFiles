@@ -1,5 +1,4 @@
 use std::fs::{self, File};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender};
@@ -389,7 +388,7 @@ fn enlaces_permisos_y_carpetas_ilegibles() {
 #[cfg(target_os = "linux")]
 #[test]
 fn disco_lleno_al_mover_conserva_el_original() {
-    let e = File::options().write(true).open("/dev/full").unwrap().write_all(b"x").unwrap_err();
+    let e = std::io::Write::write_all(&mut File::options().write(true).open("/dev/full").unwrap(), b"x").unwrap_err();
     assert_eq!(explain(&e), "no queda espacio en el disco");
     // /proc no admite archivos: falla la copia a otro disco.
     let t = T::new();

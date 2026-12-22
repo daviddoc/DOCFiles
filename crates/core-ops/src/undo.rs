@@ -1,5 +1,6 @@
 //! Papelera, borrado, y dar marcha atras a lo hecho.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -62,25 +63,65 @@ pub fn to_trash(p: &Path) -> io::Result<Step> {
     Ok(Step::Trashed { path: p.into(), at })
 }
 
-/// Saca de la papelera lo que se tiro desde `path` en el momento `at`.
-fn restore(path: &Path, at: i64) -> io::Result<()> {
+/// La misma ruta escrita siempre igual, aunque su carpeta ya no exista.
+fn real(p: &Path) -> String {
+    let mut tail = Vec::new();
+    let mut dir = p;
+    let q = loop {
+        // El propio archivo no se resuelve: podria ser un enlace.
+        if let Some(d) = (!tail.is_empty()).then(|| dir.canonicalize().ok()).flatten() {
+            break tail.iter().rev().fold(d, |d, n| d.join(n));
+        }
+        match (dir.parent(), dir.file_name()) {
+            (Some(up), Some(n)) => {
+                tail.push(n);
+                dir = up;
+            }
+            _ => break p.to_path_buf(),
+        }
+    };
+    let s = q.to_string_lossy().into_owned();
+    if cfg!(windows) { s.trim_start_matches(r"\\?\").to_lowercase() } else { s }
+}
+
+type Found = io::Result<trash::TrashItem>;
+
+/// Busca en la papelera lo que tiro cada paso. Se hace antes de deshacer nada, porque deshacer
+/// tambien tira cosas, con el mismo nombre y a veces en el mismo segundo.
+fn find(steps: &[Step]) -> HashMap<(PathBuf, i64), Found> {
+    let mut out = HashMap::new();
+    if !steps.iter().any(|s| matches!(s, Step::Trashed { .. })) {
+        return out;
+    }
+    let mut bin: HashMap<String, Vec<trash::TrashItem>> = HashMap::new();
+    let listed = trash::os_limited::list().map_err(to_io);
+    let bad = listed.as_ref().err().map(|e| e.to_string());
+    for i in listed.unwrap_or_default() {
+        bin.entry(real(&i.original_path())).or_default().push(i);
+    }
+    for s in steps {
+        let Step::Trashed { path, at } = s else { continue };
+        let r = match &bad {
+            Some(e) => Err(io::Error::other(e.clone())),
+            None => {
+                let v = bin.entry(real(path)).or_default();
+                // Pudo tirarse varias veces algo con ese nombre: el primero desde ese momento, con un margen por el redondeo.
+                let n = (0..v.len())
+                    .filter(|&n| v[n].time_deleted >= at - 2)
+                    .min_by_key(|&n| if v[n].time_deleted >= *at { v[n].time_deleted - at } else { i64::MAX - v[n].time_deleted });
+                n.map(|n| v.remove(n)).ok_or_else(|| io::Error::other("ya no está en la papelera"))
+            }
+        };
+        out.insert((path.clone(), *at), r);
+    }
+    out
+}
+
+fn restore(path: &Path, item: Option<Found>) -> io::Result<()> {
+    let item = item.unwrap_or_else(|| Err(io::Error::other("ya no está en la papelera")))?;
     if fs::symlink_metadata(path).is_ok() {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
-    let real = |p: &Path| {
-        let q = p.parent().and_then(|d| d.canonicalize().ok()).zip(p.file_name()).map_or_else(|| p.to_path_buf(), |(d, n)| d.join(n));
-        let s = q.to_string_lossy().into_owned();
-        if cfg!(windows) { s.trim_start_matches(r"\\?\").to_lowercase() } else { s }
-    };
-    let want = real(path);
-    let item = trash::os_limited::list()
-        .map_err(to_io)?
-        .into_iter()
-        .filter(|i| real(&i.original_path()) == want)
-        // Pudo tirarse varias veces algo con ese nombre: el primero desde ese momento, con un margen por el redondeo.
-        .filter(|i| i.time_deleted >= at - 2)
-        .min_by_key(|i| if i.time_deleted >= at { i.time_deleted - at } else { i64::MAX - i.time_deleted })
-        .ok_or_else(|| io::Error::other("ya no está en la papelera"))?;
     trash::os_limited::restore_all([item]).map_err(to_io)
 }
 
@@ -121,6 +162,7 @@ impl Cx<'_> {
     /// Deshace del ultimo paso al primero. Lo que no se puede se cuenta y se sigue con lo demas.
     pub fn undo(&mut self, steps: Vec<Step>) -> usize {
         let mut ok = 0;
+        let mut bin = find(&steps);
         for s in steps.into_iter().rev() {
             let (p, r) = match &s {
                 Step::Moved { from, to } => (to, self.back(from, to)),
@@ -131,7 +173,7 @@ impl Cx<'_> {
                     (p, Ok(()))
                 }
                 Step::RemovedDir(p) => (p, fs::create_dir(p).or_else(|e| if p.is_dir() { Ok(()) } else { Err(e) })),
-                Step::Trashed { path, at } => (path, restore(path, *at)),
+                Step::Trashed { path, at } => (path, restore(path, bin.remove(&(path.clone(), *at)))),
             };
             match r {
                 Ok(()) => ok += 1,
