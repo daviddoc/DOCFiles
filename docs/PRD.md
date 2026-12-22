@@ -290,6 +290,20 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 **Sin probar todavía:** escalado fraccionario, Firefox, arrastre en X11 y Windows.
 
+### Fase 1 (versión 0.1.0), en el entorno de desarrollo
+
+| Prueba | Linux (KWin 5.27, sin GPU) | Windows (servidor de GitHub, sin GPU) |
+| --- | --- | --- |
+| Arrastrar hacia y desde Dolphin o el Explorador | Correcto | Correcto |
+| Arrastrar dentro de la ventana | Correcto | Correcto |
+| Recibir una imagen de Chromium | Correcto | Sin probar |
+| Desplazar 100.000 archivos reales | 60 FPS, 0,76 ms de CPU por fotograma | Sin probar |
+| Copiar 60.000 archivos y cancelar a medias | Correcto, sin restos | Sin probar |
+| Memoria privada | 83 MB con 100.000 archivos abiertos | 63 MB con una carpeta pequeña |
+| Tamaño del ejecutable | 5,9 MB | 4 MB |
+
+Falta confirmarla en los equipos reales.
+
 ---
 
 ## 10. Cambios respecto a la versión 1.0
