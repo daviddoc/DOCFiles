@@ -3,7 +3,7 @@ name: Compilar
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "fase-*"]
     paths: ["crates/**", "Cargo.*", "pruebas/**", ".github/workflows/compilar.yml"]
 
 concurrency:
