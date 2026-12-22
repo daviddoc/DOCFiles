@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.4 (fase 4). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.4.1 (fase 4). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace la 0.4
 
@@ -34,12 +34,15 @@ Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigu
 
 | Tipo | Qué enseña | Qué necesita |
 | --- | --- | --- |
-| Texto y código | El principio, con colores | Nada |
-| PNG, JPG, WebP, GIF, BMP | La imagen | Nada |
-| Word, Excel, PowerPoint, LibreOffice | El texto, sin formato | Nada |
-| ZIP | Lo que hay dentro | Nada |
-| PDF | La primera página | En Windows, nada. En Linux, Poppler (`pdftoppm`) |
+| Texto y código | Entero (hasta 50 MB), con colores | Nada |
+| PNG, JPG, WebP, GIF, BMP, SVG | La imagen | Nada |
+| Word, PowerPoint, LibreOffice, EPUB | Títulos, negritas, listas, tablas e imágenes, no las páginas exactas | Nada |
+| Excel, ODS, CSV | La cuadrícula, hoja por hoja | Nada |
+| PDF | Todas las páginas | En Windows, nada. En Linux, Poppler (`pdftoppm`) |
+| MP3, M4A, AAC, FLAC, WAV, OGG, AIFF | Reproductor | Nada. Opus no se conoce todavía |
+| ZIP, 7Z, RAR, TAR (y GZ, BZ2, XZ, ZST) | Lo que hay dentro | Nada |
 | Vídeo | Un fotograma | FFmpeg. En Windows, sin él, usa la miniatura del Explorador |
+| Carpetas | Cuánto ocupan, por tipos, los archivos más grandes y el más reciente | Nada |
 
 Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, entre los programas instalados. Los archivos que están solo en la nube no se descargan para enseñarlos.
 
@@ -57,6 +60,10 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 | `Ctrl+P` | Ir a una carpeta o archivo frecuente |
 | `Ctrl+K` | Buscar una orden por su nombre |
 | `Espacio` | Visor rápido |
+| `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa. En el visor, también sin `Ctrl` |
+| `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente o anterior. En el visor, también sin `Ctrl` |
+| `Ctrl+Espacio` | Reproducir o parar el audio |
+| `Ctrl+U` | Ver el código de un SVG o el texto de un CSV |
 | `Ctrl+L` | Escribir una ruta |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar, cortar y pegar |
 | `Ctrl+Z` | Deshacer |
@@ -108,4 +115,4 @@ cargo build --release
 - [Requisitos (PRD)](docs/PRD.md)
 - [Prototipo de la fase 0](prototipos/fase0)
 
-Licencia [MIT](LICENSE).
+Licencia [MIT](LICENSE). El lector de documentos es de [rustyfiles](https://github.com/gelenmedya/rustyfiles), de Özer Güzel, también [MIT](crates/core-docs/LICENSE-rustyfiles).

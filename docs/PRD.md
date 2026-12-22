@@ -8,7 +8,7 @@
 
 **Stack principal:** Rust + `egui` (GPU-accelerated), confirmado en la fase 0
 
-**Punto de partida:** proyecto nuevo que reutiliza módulos de rustyfiles (licencia MIT). Los cambios respecto a la versión 1.0 están en la sección 10.
+**Punto de partida:** proyecto nuevo, con rustyfiles (licencia MIT) como referencia y algún módulo copiado de él. Los cambios respecto a la versión 1.0 están en la sección 10.
 
 ---
 
@@ -171,16 +171,15 @@ En Windows, las rutas `\\servidor\recurso` se abren además con el cliente del p
 
 ### Código reutilizado de rustyfiles
 
-| Módulo de origen | Uso en DOCFiles |
-| --- | --- |
-| `rf-core/rename.rs` | Renombrado masivo |
-| `rf-core/panecompare.rs` | Comparación de paneles |
-| `rf-core/freedesktop_trash.rs` | Papelera en Linux |
-| `rf-core/shelf.rs` | Bandeja temporal |
-| `rf-core/sort.rs` | Ordenación de listas |
-| `rf-win/sftp.rs` | Cliente SFTP |
+| Módulo de origen | Uso en DOCFiles | Estado |
+| --- | --- | --- |
+| `rf-convert/doc.rs`, `doc_read.rs` y parte de `text.rs` | Leer documentos de Word y LibreOffice y libros EPUB (`core-docs`) | Copiado en la 0.4.1 |
+| `rf-core/rename.rs` | Renombrado masivo | Por decidir en la fase 6 |
+| `rf-core/panecompare.rs` | Comparación de paneles | Por decidir en la fase 6 |
 
-Cada archivo copiado conserva la referencia a su origen, y el aviso MIT de Özer Güzel se incluye en el repositorio y en la ventana «Acerca de». Los textos en turco se traducen. No se sigue la rama del proyecto original: se toma una copia de una versión concreta.
+Hasta la 0.4.0 no se había copiado nada: la papelera, la bandeja, la ordenación y todo lo demás están escritos de cero, con rustyfiles como referencia. También se usa `rarchive`, la librería del mismo autor para RAR y 7Z.
+
+Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer Güzel va en `crates/core-docs/LICENSE-rustyfiles` y junto al ejecutable. No se sigue la rama del proyecto original: se toma una copia de una versión concreta.
 
 ---
 
@@ -196,6 +195,10 @@ Cada archivo copiado conserva la referencia a su origen, y el aviso MIT de Özer
 |  | Escribir directo o `/` | Filtro en vivo en la carpeta actual (`Esc` lo borra) |
 |  | `Tab`, en el buscador o con un filtro | Pasar del texto a la lista |
 |  | `Ctrl+K` | Paleta de comandos |
+|  | `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa |
+|  | `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente / anterior de la vista previa |
+|  | `Ctrl+Espacio` | Reproducir o parar el audio |
+|  | `Ctrl+U` | Ver el código de un SVG o el texto de un CSV |
 |  | `Ctrl+,` | Ajustes |
 | **Pestañas y Paneles** | `Ctrl+T` / `Ctrl+W` | Nueva pestaña / Cerrar pestaña |
 |  | `Tab` | Cambiar foco entre panel izquierdo y derecho (en Dual Pane) |
@@ -347,6 +350,14 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.4.1, en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| PDF de 40 páginas, texto de 700.000 líneas, hoja de 3000 filas y documento de 60 apartados | Se recorren enteros; solo se dibuja lo que se ve |
+| Audio | Se lee y se entrega bien al sistema; falta oírlo en un equipo real |
+| Tamaño del ejecutable | 12,8 MB en Linux y 14 MB en Windows, de los 15 previstos. Queda poco margen: habrá que revisarlo en la fase 5 |
+
 ### Fase 4 (versión 0.4.0), en el entorno de desarrollo
 
 | Prueba | Resultado |
@@ -368,7 +379,9 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Búsqueda propia en lugar de `jwalk`/`ignore` | Son unas 300 líneas, y evita sumar librerías al ejecutable |
 | `Ctrl+G` deja de ser otro atajo para saltar | Cada acción tiene un solo atajo, que se puede cambiar |
 | `Espacio` es la vista previa en todas partes; al escribir, un espacio | Petición del usuario: una sola tecla para lo mismo. `Tab` pasa del texto a la lista |
-| Word, Excel, PowerPoint, LibreOffice y ZIP se ven sin programas externos | Son ZIP con XML: se lee su texto sin sumar librerías |
+| Word, PowerPoint, LibreOffice y EPUB se ven con formato, y Excel en cuadrícula, sin programas externos | El usuario descartó convertirlos con LibreOffice o Word |
+| Zoom, todas las páginas de los PDF, textos completos, SVG, audio y el contenido de 7Z, TAR y RAR | Petición del usuario |
+| El vídeo se reproducirá después de la fase 5 | Es lo más costoso, y el usuario prefiere antes la red |
 | En Windows, los PDF y las miniaturas de vídeo las hace el propio sistema | Así no hace falta instalar Poppler ni FFmpeg |
 | Se elimina la integración con *Everything* | Decisión del usuario, confirmada con la medida en su equipo |
 | El buscador enseña, copia, corta, pega y manda a la bandeja | Petición del usuario: trabajar con lo encontrado sin salir de él |
@@ -390,4 +403,4 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Drag & Drop pasa de la fase 6 a las fases 0 y 1 | Era el mayor riesgo técnico |
 | Modo portable pasa de la fase 3 a la 1 | Condiciona dónde se guarda todo |
 | Nuevo apartado de seguridad de los datos | Es el principal riesgo de un gestor de archivos nuevo |
-| Reutilización de módulos de rustyfiles | Ahorra trabajo en piezas ya probadas |
+| Reutilización de módulos de rustyfiles | Solo donde ahorra trabajo de verdad: ver «Código reutilizado» |
