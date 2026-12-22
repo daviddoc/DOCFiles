@@ -1,0 +1,706 @@
+//! El dibujo: barra lateral, pestanas, ruta, columnas y barra de estado.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::SystemTime;
+
+use core_vfs::{Entry, SortBy};
+use eframe::egui::scroll_area::ScrollSource;
+use eframe::egui::{
+    self, pos2, text::LayoutJob, text::TextWrapping, vec2, Align2, Color32, CursorIcon, FontId, Painter, PointerButton, Pos2, Rect, ScrollArea, Sense, Stroke,
+    StrokeKind, UiBuilder,
+};
+
+use crate::app::{plural, App, Cmd};
+use crate::config::Action;
+use crate::tab::{name_of, PaneLayout, TabGroup};
+
+const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
+const BG2: Color32 = Color32::from_rgb(0x18, 0x18, 0x1B);
+const LINE: Color32 = Color32::from_rgb(0x27, 0x27, 0x2A);
+const HOVER: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x22);
+const TRAIL: Color32 = Color32::from_rgb(0x2C, 0x2C, 0x31);
+const TEXT: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
+const DIM: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
+const TAB_H: f32 = 30.0;
+const BAR_H: f32 = 26.0;
+const ROW_H: f32 = 22.0;
+const SIDE_W: f32 = 200.0;
+const INFO_W: f32 = 280.0;
+
+pub fn style(ctx: &egui::Context, accent: Color32) {
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = BG;
+    v.window_fill = BG2;
+    v.window_stroke = Stroke::new(1.0, LINE);
+    v.window_shadow = egui::Shadow::NONE;
+    v.popup_shadow = egui::Shadow::NONE;
+    v.override_text_color = Some(TEXT);
+    v.selection.bg_fill = accent.gamma_multiply(0.6);
+    v.extreme_bg_color = BG;
+    ctx.set_visuals(v);
+    ctx.all_styles_mut(|s| s.animation_time = 0.0);
+}
+
+fn sans(n: f32) -> FontId {
+    FontId::proportional(n)
+}
+
+/// Una linea centrada en vertical en `at`, con puntos suspensivos si no cabe. Devuelve si se ha cortado.
+fn line(p: &Painter, at: Pos2, s: &str, font: FontId, color: Color32, max: f32) -> (f32, bool) {
+    let mut job = LayoutJob::simple_singleline(s.into(), font, color);
+    job.wrap = TextWrapping { max_width: max.max(0.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    let g = p.layout_job(job);
+    let (w, cut) = (g.size().x, g.elided);
+    p.galley(pos2(at.x, (at.y - g.size().y / 2.0).round()), g, color);
+    (w, cut)
+}
+
+fn icon(p: &Painter, c: Pos2, dir: bool, accent: Color32) {
+    let s = Stroke::new(1.2, if dir { accent } else { DIM });
+    if dir {
+        p.rect_stroke(Rect::from_center_size(c + vec2(0.0, 1.0), vec2(14.0, 10.0)), 0.0, s, StrokeKind::Inside);
+        p.hline(c.x - 7.0..=c.x - 1.0, c.y - 5.0, s);
+    } else {
+        p.rect_stroke(Rect::from_center_size(c, vec2(10.0, 13.0)), 0.0, s, StrokeKind::Inside);
+    }
+}
+
+pub fn size(n: u64) -> String {
+    const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let (mut v, mut u) = (n as f64, 0);
+    while v >= 999.5 && u < 4 {
+        v /= 1024.0;
+        u += 1;
+    }
+    if u == 0 { format!("{n} B") } else { format!("{v:.1} {}", U[u]).replace('.', ",") }
+}
+
+fn date(t: Option<SystemTime>) -> String {
+    t.map_or("—".into(), |t| chrono::DateTime::<chrono::Local>::from(t).format("%d/%m/%Y %H:%M").to_string())
+}
+
+fn tab_rects(bar: Rect, g: &TabGroup) -> Vec<Rect> {
+    let pins = g.pins();
+    let free = bar.width() - 30.0 - pins as f32 * 34.0;
+    let w = (free / (g.tabs.len() - pins).max(1) as f32).clamp(24.0, 190.0);
+    let mut x = bar.left();
+    g.tabs
+        .iter()
+        .map(|t| {
+            let w = if t.pinned { 34.0 } else { w };
+            let r = Rect::from_min_size(pos2(x, bar.top()), vec2(w, bar.height() - 1.0));
+            x += w;
+            r
+        })
+        .collect()
+}
+
+impl App {
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
+        let full = self.ctx.content_rect();
+        ui.painter().rect_filled(full, 0.0, BG);
+        self.targets.clear();
+        let status = full.with_min_y(full.bottom() - BAR_H);
+        let body = full.with_max_y(status.top());
+        let side = body.with_max_x(body.left() + SIDE_W);
+        let main = body.with_min_x(side.right());
+
+        let split = if let PaneLayout::Split { ratio, .. } = &self.layout { Some((main.left() + main.width() * ratio).round()) } else { None };
+        let cols = match split {
+            Some(x) => vec![main.with_max_x(x), main.with_min_x(x + 1.0)],
+            None => vec![main],
+        };
+        let bars: Vec<Rect> = cols.iter().map(|c| Rect::from_min_size(c.min, vec2(c.width(), TAB_H))).collect();
+        self.panes = cols.iter().map(|c| c.with_min_y(c.top() + TAB_H)).collect();
+        for s in 0..cols.len() {
+            let pane = self.panes[s];
+            self.path_bar(ui, s, Rect::from_min_size(pane.min, vec2(pane.width(), BAR_H)));
+            self.columns(ui, s, pane.with_min_y(pane.top() + BAR_H));
+            self.tab_bar(ui, s, bars[s]);
+        }
+        if let Some(x) = split {
+            let r = Rect::from_min_max(pos2(x - 3.0, main.top() + TAB_H), pos2(x + 4.0, main.bottom()));
+            let d = ui.interact(r, ui.scope_id().with("divisor"), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+            ui.painter().vline(x + 0.5, main.y_range(), Stroke::new(1.0, if d.hovered() || d.dragged() { self.cfg.accent } else { LINE }));
+            if let (true, Some(p), PaneLayout::Split { ratio, .. }) = (d.dragged(), d.interact_pointer_pos(), &mut self.layout) {
+                *ratio = ((p.x - main.left()) / main.width()).clamp(0.15, 0.85);
+            }
+        }
+        self.sidebar(ui, side);
+        self.status_bar(ui, status);
+        self.tab_dragging(ui, main.with_min_y(main.top() + TAB_H), &bars);
+        // El destino del arrastre se marca encima de todo.
+        if let Some(o) = self.over {
+            if let Some((r, _)) = self.targets.iter().rev().find(|(r, _)| r.contains(o)) {
+                let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("destino")));
+                p.rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.5, self.cfg.accent), StrokeKind::Inside);
+                if let Some(d) = &self.drag {
+                    line(&p, o + vec2(16.0, 14.0), &plural(d.len(), "elemento", "elementos"), sans(12.5), TEXT, 200.0);
+                }
+            }
+        }
+        if self.diagnostics {
+            self.diagnostics_box(ui, main);
+        }
+    }
+
+    fn tab_bar(&mut self, ui: &mut egui::Ui, side: usize, r: Rect) {
+        let p = ui.painter().with_clip_rect(r);
+        let accent = self.cfg.accent;
+        let focused = self.focus == side;
+        p.rect_filled(r, 0.0, BG2);
+        p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
+        let g = self.layout.group(side);
+        let rects = tab_rects(r, g);
+        for (i, (t, tr)) in g.tabs.iter().zip(&rects).enumerate() {
+            let on = g.active == i;
+            let id = ui.scope_id().with(("tab", t.id));
+            let resp = ui.interact(*tr, id, Sense::click_and_drag());
+            if on {
+                p.rect_filled(*tr, 0.0, BG);
+                p.hline(tr.x_range(), tr.top() + 1.0, Stroke::new(2.0, if focused { accent } else { DIM }));
+            } else if resp.hovered() {
+                p.rect_filled(*tr, 0.0, HOVER);
+            }
+            p.vline(tr.right() - 0.5, tr.y_range(), Stroke::new(1.0, LINE));
+            let title = t.title();
+            let color = if on { TEXT } else { DIM };
+            if t.pinned {
+                let short: String = title.chars().filter(|c| c.is_alphanumeric()).take(2).collect();
+                p.text(tr.center(), Align2::CENTER_CENTER, if short.is_empty() { "/" } else { &short }, sans(13.0), color);
+            } else {
+                line(&p, pos2(tr.left() + 10.0, tr.center().y), &title, sans(13.0), color, tr.width() - 34.0);
+                if tr.width() > 50.0 {
+                    let cr = Rect::from_center_size(pos2(tr.right() - 14.0, tr.center().y), vec2(20.0, 20.0));
+                    let c = ui.interact(cr, id.with("cerrar"), Sense::click());
+                    p.text(cr.center(), Align2::CENTER_CENTER, "×", sans(15.0), if c.hovered() { TEXT } else { DIM });
+                    if c.clicked() {
+                        self.cmds.push(Cmd::Close(side, i));
+                    }
+                }
+            }
+            if resp.clicked() {
+                self.cmds.push(Cmd::Tab(side, i));
+            }
+            if resp.middle_clicked() {
+                self.cmds.push(Cmd::Close(side, i));
+            }
+            if resp.drag_started_by(PointerButton::Primary) {
+                self.tab_drag = Some((side, i));
+            }
+            resp.context_menu(|ui| {
+                if ui.button(if t.pinned { "Soltar pestaña" } else { "Fijar pestaña" }).clicked() {
+                    self.cmds.push(Cmd::Pin(side, i));
+                }
+                if ui.button("Duplicar").clicked() {
+                    self.cmds.push(Cmd::NewTab(side, t.dir().to_path_buf()));
+                }
+                if !t.pinned && ui.button("Cerrar").clicked() {
+                    self.cmds.push(Cmd::Close(side, i));
+                }
+            });
+            if self.tab_drag.is_none() {
+                resp.on_hover_text(t.dir().display().to_string());
+            }
+            self.targets.push((*tr, t.dir().to_path_buf()));
+        }
+        let x = rects.last().map_or(r.left(), |r| r.right());
+        let pr = Rect::from_min_size(pos2(x, r.top()), vec2(28.0, r.height()));
+        let plus = ui.interact(pr, ui.scope_id().with(("mas", side)), Sense::click());
+        p.text(pr.center(), Align2::CENTER_CENTER, "+", sans(16.0), if plus.hovered() { TEXT } else { DIM });
+        if plus.clicked() {
+            self.cmds.push(Cmd::NewTab(side, g.tabs[g.active].dir().to_path_buf()));
+        }
+    }
+
+    fn path_bar(&mut self, ui: &mut egui::Ui, side: usize, r: Rect) {
+        ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
+        if self.edit.as_ref().is_some_and(|e| e.side == side) {
+            let mut e = self.edit.take().unwrap();
+            let resp = ui.put(r.shrink2(vec2(6.0, 2.0)), egui::TextEdit::singleline(&mut e.text).font(sans(13.0)).id(egui::Id::unique("ruta")));
+            if std::mem::take(&mut e.fresh) {
+                resp.request_focus();
+                let mut st = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(e.text.chars().count()));
+                st.cursor.set_char_range(Some(all));
+                st.store(ui.ctx(), resp.id);
+                self.edit = Some(e);
+            } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.go_text(side, &e.text);
+            } else if !ui.input(|i| i.key_pressed(egui::Key::Escape)) && !resp.lost_focus() {
+                self.edit = Some(e);
+            }
+            return;
+        }
+        let bg = ui.interact(r, ui.scope_id().with(("ruta", side)), Sense::click());
+        let p = ui.painter().with_clip_rect(r);
+        let dir = self.layout.group(side).tab().dir().to_path_buf();
+        let parts: Vec<&Path> = dir.ancestors().collect();
+        // De derecha a izquierda: si no cabe todo, se ven las ultimas carpetas.
+        let widths: Vec<f32> = parts.iter().map(|a| p.layout_no_wrap(name_of(a), sans(12.5), DIM).size().x + 16.0).collect();
+        let mut shown = 0;
+        let mut total = 6.0;
+        while shown < parts.len() && (shown == 0 || total + widths[shown] < r.width() - 24.0) {
+            total += widths[shown];
+            shown += 1;
+        }
+        let mut x = r.left() + 6.0;
+        if shown < parts.len() {
+            line(&p, pos2(x + 2.0, r.center().y), "…", sans(12.5), DIM, 20.0);
+            x += 16.0;
+        }
+        for i in (0..shown).rev() {
+            let sr = Rect::from_min_size(pos2(x, r.top()), vec2(widths[i], r.height() - 1.0));
+            let resp = ui.interact(sr, ui.scope_id().with(("trozo", side, i)), Sense::click());
+            line(&p, pos2(x + 4.0, r.center().y), &name_of(parts[i]), sans(12.5), if i == 0 || resp.hovered() { TEXT } else { DIM }, r.right() - x);
+            x += widths[i];
+            if i > 0 {
+                let c = pos2(x - 5.0, r.center().y);
+                p.line_segment([c + vec2(-1.5, -3.0), c + vec2(1.5, 0.0)], Stroke::new(1.0, DIM));
+                p.line_segment([c + vec2(1.5, 0.0), c + vec2(-1.5, 3.0)], Stroke::new(1.0, DIM));
+            }
+            if resp.clicked() {
+                self.cmds.push(Cmd::Go(side, parts[i].to_path_buf()));
+            }
+            self.targets.push((sr, parts[i].to_path_buf()));
+        }
+        if bg.clicked() {
+            self.focus = side;
+            self.cmds.push(Cmd::Do(Action::EditPath));
+        }
+    }
+
+    fn columns(&mut self, ui: &mut egui::Ui, side: usize, area: Rect) {
+        let (accent, focused, col_w) = (self.cfg.accent, self.focus == side, self.col_w);
+        let view = self.loader.view;
+        let measuring = focused && self.measure.is_some();
+        let busy = self.over.is_some() || self.tab_drag.is_some();
+        let t = self.layout.group(side).tab();
+        let info = !t.cols[t.active].sel.is_empty() && t.active + 1 == t.cols.len();
+        let n = t.cols.len();
+        let total = n as f32 * col_w + if info { INFO_W } else { 0.0 };
+        if std::mem::take(&mut t.reveal) {
+            // La columna activa y, si la hay, la de su derecha.
+            let left = t.active as f32 * col_w;
+            let right = (left + 2.0 * col_w).max(if info { total } else { 0.0 }).min(total);
+            t.off = t.off.max(right - area.width()).min(left).max(0.0);
+        }
+        let (tab_id, active, off) = (t.id, t.active, t.off);
+        let mut width = col_w;
+        ui.scope_builder(UiBuilder::new().max_rect(area).id_salt(("panel", side)), |ui| {
+            ui.set_clip_rect(area);
+            let out = ScrollArea::horizontal()
+                .id_salt(tab_id)
+                .auto_shrink(false)
+                .scroll_source(ScrollSource::MOUSE_WHEEL | ScrollSource::SCROLL_BAR)
+                .horizontal_scroll_offset(off)
+                .show_viewport(ui, |ui, _| {
+                    let origin = ui.max_rect().min;
+                    ui.set_min_size(vec2(total.max(area.width()), area.height()));
+                    for c in 0..n {
+                        let r = Rect::from_min_size(pos2(origin.x + c as f32 * col_w, area.top()), vec2(col_w, area.height()));
+                        if r.right() < area.left() || r.left() > area.right() {
+                            continue;
+                        }
+                        let col = &mut t.cols[c];
+                        let list = r.with_max_x(r.right() - 1.0);
+                        let clip = list.intersect(area);
+                        self.targets.push((clip, col.dir.clone()));
+                        let bg = ui.interact(clip, ui.scope_id().with(("fondo", col.id)), Sense::click());
+                        if bg.clicked() {
+                            self.cmds.push(Cmd::Column(side, c));
+                        }
+                        let dir = col.dir.clone();
+                        bg.context_menu(|ui| {
+                            for (by, name) in [(SortBy::Name, "Ordenar por nombre"), (SortBy::Size, "Ordenar por tamaño"), (SortBy::Date, "Ordenar por fecha")] {
+                                if ui.selectable_label(view.by == by, name).clicked() {
+                                    self.cmds.push(Cmd::Sort(by));
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if ui.selectable_label(view.hidden, "Mostrar archivos ocultos").clicked() {
+                                self.cmds.push(Cmd::Do(Action::Hidden));
+                                ui.close();
+                            }
+                            if ui.button("Actualizar").clicked() {
+                                self.cmds.push(Cmd::Do(Action::Reload));
+                            }
+                            if ui.button("Añadir esta carpeta a Favoritos").clicked() {
+                                self.cmds.push(Cmd::Favorite(dir.clone()));
+                            }
+                        });
+                        if col.entries.is_empty() {
+                            let msg = match (&col.error, col.loaded) {
+                                (Some(e), _) => format!("No se puede leer: {e}"),
+                                (None, true) => "Carpeta vacía".into(),
+                                (None, false) => String::new(),
+                            };
+                            line(&ui.painter().with_clip_rect(clip), pos2(list.left() + 12.0, list.top() + 16.0), &msg, sans(12.5), DIM, list.width() - 20.0);
+                        }
+                        let rows = col.entries.len();
+                        let max_off = (rows as f32 * ROW_H - list.height()).max(0.0);
+                        if c == active {
+                            self.page = ((list.height() / ROW_H) as isize - 1).max(1);
+                            if measuring {
+                                col.off += 700.0;
+                                if col.off >= max_off {
+                                    col.off = 0.0;
+                                }
+                            }
+                        }
+                        if std::mem::take(&mut col.reveal) {
+                            if let Some(i) = col.cursor {
+                                let top = i as f32 * ROW_H;
+                                col.off = col.off.max(top + ROW_H - list.height()).min(top);
+                            }
+                        }
+                        col.off = col.off.clamp(0.0, max_off);
+                        let (col_id, voff) = (col.id, col.off);
+                        ui.scope_builder(UiBuilder::new().max_rect(list).id_salt(col_id), |ui| {
+                            ui.set_clip_rect(clip);
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            let sa = ScrollArea::vertical().id_salt(col_id).auto_shrink(false).scroll_source(ScrollSource::MOUSE_WHEEL | ScrollSource::SCROLL_BAR).vertical_scroll_offset(voff);
+                            let out = sa.show_rows(ui, ROW_H, rows, |ui, range| {
+                                for i in range {
+                                    let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+                                    let e = &col.entries[i];
+                                    let vis = rr.intersect(clip);
+                                    let resp = ui.interact(vis, ui.scope_id().with(i), Sense::click_and_drag());
+                                    let sel = col.sel.contains(&i);
+                                    let p = ui.painter().with_clip_rect(clip);
+                                    if sel {
+                                        p.rect_filled(rr, 0.0, if focused && c == active { accent.gamma_multiply(0.45) } else { TRAIL });
+                                    } else if resp.hovered() && !busy {
+                                        p.rect_filled(rr, 0.0, HOVER);
+                                    }
+                                    if focused && c == active && col.cursor == Some(i) && col.sel.len() != 1 {
+                                        p.rect_stroke(rr, 0.0, Stroke::new(1.0, accent), StrokeKind::Inside);
+                                    }
+                                    icon(&p, pos2(rr.left() + 16.0, rr.center().y), e.dir, accent);
+                                    let mut right = rr.right() - 12.0;
+                                    if e.dir {
+                                        let a = pos2(right - 2.0, rr.center().y);
+                                        p.line_segment([a + vec2(-2.0, -3.5), a + vec2(1.5, 0.0)], Stroke::new(1.0, DIM));
+                                        p.line_segment([a + vec2(1.5, 0.0), a + vec2(-2.0, 3.5)], Stroke::new(1.0, DIM));
+                                        right -= 12.0;
+                                    } else if rr.width() > 190.0 {
+                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, size(e.size), FontId::monospace(11.5), DIM);
+                                        right -= 72.0;
+                                    }
+                                    if rr.width() > 420.0 {
+                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, date(e.modified), FontId::monospace(11.5), DIM);
+                                        right -= 130.0;
+                                    }
+                                    let label = e.label();
+                                    let (_, cut) = line(&p, pos2(rr.left() + 32.0, rr.center().y), &label, sans(13.0), TEXT, right - rr.left() - 36.0);
+                                    let path = || dir.join(&e.name);
+                                    if e.dir {
+                                        self.targets.push((vis, path()));
+                                    }
+                                    let m = ui.input(|i| i.modifiers);
+                                    let plain = !m.command && !m.shift;
+                                    let click = |toggle, range| Cmd::Click { side, col: c, row: i, toggle, range };
+                                    // Se elige al pulsar, sin esperar a soltar. Lo ya elegido no, para poder arrastrarlo entero.
+                                    if resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) && plain && !sel {
+                                        self.cmds.push(click(false, false));
+                                    } else if resp.clicked() && (!plain || col.sel.len() > 1 || (sel && c != active)) {
+                                        self.cmds.push(click(m.command, m.shift));
+                                    }
+                                    if resp.double_clicked() && !e.dir {
+                                        self.cmds.push(Cmd::Open(path()));
+                                    }
+                                    if resp.middle_clicked() && e.dir {
+                                        self.cmds.push(Cmd::NewTab(side, path()));
+                                    }
+                                    if resp.drag_started_by(PointerButton::Primary) {
+                                        self.cmds.push(Cmd::Drag(if sel { col.selected() } else { vec![path()] }));
+                                    }
+                                    if resp.secondary_clicked() && !sel {
+                                        self.cmds.push(click(false, false));
+                                    }
+                                    resp.context_menu(|ui| {
+                                        if e.dir {
+                                            if ui.button("Abrir en otra pestaña").clicked() {
+                                                self.cmds.push(Cmd::NewTab(side, path()));
+                                            }
+                                            if ui.button("Abrir en el otro panel").clicked() {
+                                                self.cmds.push(Cmd::GoOther(side, path()));
+                                            }
+                                            if ui.button("Añadir a Favoritos").clicked() {
+                                                self.cmds.push(Cmd::Favorite(path()));
+                                            }
+                                        }
+                                        if ui.button(if e.dir { "Abrir con el programa del sistema" } else { "Abrir" }).clicked() {
+                                            self.cmds.push(Cmd::Open(path()));
+                                        }
+                                    });
+                                    if cut && !busy {
+                                        resp.on_hover_text(label);
+                                    }
+                                }
+                            });
+                            col.off = out.state.clamped_offset().y;
+                        });
+                        // El borde derecho cambia el ancho de todas las columnas.
+                        let er = Rect::from_min_max(pos2(r.right() - 3.0, r.top()), pos2(r.right() + 3.0, r.bottom())).intersect(area);
+                        let d = ui.interact(er, ui.scope_id().with(("ancho", c)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+                        ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, if d.hovered() || d.dragged() { accent } else { LINE }));
+                        if let (true, Some(p)) = (d.dragged(), d.interact_pointer_pos()) {
+                            width = ((p.x - origin.x) / (c + 1) as f32).clamp(120.0, 900.0);
+                        }
+                    }
+                    if info {
+                        let r = Rect::from_min_size(pos2(origin.x + n as f32 * col_w, area.top()), vec2(INFO_W, area.height()));
+                        let col = &t.cols[active];
+                        let sel: Vec<&Entry> = col.sel.iter().filter_map(|i| col.entries.get(*i)).collect();
+                        info_card(ui, r, area, &sel, accent);
+                    }
+                });
+            t.off = out.state.clamped_offset().x;
+        });
+        self.col_w = width;
+    }
+
+    /// Mientras se arrastra una pestana: la zona translucida, y al soltar, lo que toque.
+    fn tab_dragging(&mut self, ui: &mut egui::Ui, area: Rect, bars: &[Rect]) {
+        let Some((from, i)) = self.tab_drag else { return };
+        if self.layout.group(from).tabs.len() <= i {
+            self.tab_drag = None;
+            return;
+        }
+        let accent = self.cfg.accent;
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        let pos = ui.input(|i| i.pointer.interact_pos()).unwrap_or(Pos2::ZERO);
+        let title = self.layout.group(from).tabs[i].title();
+        let split = self.layout.is_split();
+        enum Do {
+            Split(bool),
+            Move(usize, usize),
+            Nothing,
+        }
+        let edge = (area.width() * 0.25).min(260.0);
+        let (what, zone) = if let Some(s) = bars.iter().position(|b| b.contains(pos)) {
+            let at = tab_rects(bars[s], self.layout.group(s)).iter().position(|r| pos.x < r.right()).unwrap_or(usize::MAX);
+            (Do::Move(s, at), None)
+        } else if !area.contains(pos) {
+            (Do::Nothing, None)
+        } else if !split && pos.x < area.left() + edge {
+            (Do::Split(false), Some(area.with_max_x(area.center().x)))
+        } else if !split && pos.x > area.right() - edge {
+            (Do::Split(true), Some(area.with_min_x(area.center().x)))
+        } else {
+            match self.panes.iter().position(|r| r.contains(pos)) {
+                Some(s) if s != from => (Do::Move(s, usize::MAX), Some(self.panes[s])),
+                _ => (Do::Nothing, None),
+            }
+        };
+        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("arrastre-pestana")));
+        if let Some(z) = zone {
+            p.rect(z.shrink(4.0), 0.0, accent.gamma_multiply(0.22), Stroke::new(1.0, accent), StrokeKind::Inside);
+        }
+        let gr = Rect::from_min_size(pos + vec2(12.0, 8.0), vec2(150.0, 26.0));
+        p.rect(gr, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Inside);
+        line(&p, pos2(gr.left() + 8.0, gr.center().y), &title, sans(13.0), TEXT, gr.width() - 16.0);
+        if !ui.input(|i| i.pointer.any_released()) {
+            return;
+        }
+        self.tab_drag = None;
+        match what {
+            Do::Split(right) => {
+                self.layout.split(i, right, &self.loader);
+                self.focus = usize::from(right);
+            }
+            Do::Move(to, at) => {
+                let t = self.layout.group(from).take(i);
+                self.layout.group(to).insert(at, t);
+                self.focus = if self.layout.collapse() { 0 } else { to };
+            }
+            Do::Nothing => {}
+        }
+        self.ctx.request_repaint();
+    }
+
+    fn sidebar(&mut self, ui: &mut egui::Ui, r: Rect) {
+        ui.painter().rect_filled(r, 0.0, BG2);
+        ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, LINE));
+        let accent = self.cfg.accent;
+        let (focus, here) = (self.focus, self.tab().dir().to_path_buf());
+        let area = r.with_max_x(r.right() - 1.0);
+        ui.scope_builder(UiBuilder::new().max_rect(area).id_salt("lateral"), |ui| {
+            ui.set_clip_rect(area);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                let title = |ui: &mut egui::Ui, s: &str| {
+                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+                    line(ui.painter(), pos2(r.left() + 12.0, r.center().y + 3.0), s, sans(11.5), DIM, r.width() - 16.0);
+                };
+                let mut row = |ui: &mut egui::Ui, name: &str, path: &PathBuf, fav: bool, used: Option<(u64, u64)>| {
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if used.is_some() { 38.0 } else { 24.0 }), Sense::click());
+                    let p = ui.painter();
+                    if here == *path {
+                        p.rect_filled(r, 0.0, TRAIL);
+                    } else if resp.hovered() {
+                        p.rect_filled(r, 0.0, HOVER);
+                    }
+                    line(p, pos2(r.left() + 12.0, r.top() + 12.0), name, sans(13.0), TEXT, r.width() - 20.0);
+                    if let Some((free, total)) = used.filter(|u| u.1 > 0) {
+                        let b = Rect::from_min_size(pos2(r.left() + 12.0, r.top() + 24.0), vec2(r.width() - 24.0, 3.0));
+                        p.rect_filled(b, 0.0, LINE);
+                        let f = 1.0 - free as f32 / total as f32;
+                        p.rect_filled(b.with_max_x(b.left() + b.width() * f), 0.0, if f > 0.9 { Color32::from_rgb(0xF8, 0x71, 0x71) } else { accent });
+                    }
+                    if resp.clicked() {
+                        self.cmds.push(Cmd::Go(focus, path.clone()));
+                    }
+                    if resp.middle_clicked() {
+                        self.cmds.push(Cmd::NewTab(focus, path.clone()));
+                    }
+                    resp.context_menu(|ui| {
+                        if ui.button("Abrir en otra pestaña").clicked() {
+                            self.cmds.push(Cmd::NewTab(focus, path.clone()));
+                        }
+                        if fav && ui.button("Quitar de Favoritos").clicked() {
+                            self.cmds.push(Cmd::Unfavorite(path.clone()));
+                        }
+                    });
+                    self.targets.push((r.intersect(area), path.clone()));
+                    let tip = match used {
+                        Some((free, total)) if total > 0 => format!("{}\n{} libres de {}", path.display(), size(free), size(total)),
+                        _ => path.display().to_string(),
+                    };
+                    resp.on_hover_text(tip);
+                };
+                if !self.favorites.is_empty() {
+                    title(ui, "Favoritos");
+                    self.favorites.iter().for_each(|f| row(ui, &name_of(f), f, true, None));
+                }
+                title(ui, "Lugares");
+                self.places.iter().for_each(|p| row(ui, &p.name, &p.path, false, None));
+                title(ui, "Discos");
+                self.drives.iter().for_each(|d| row(ui, &d.name, &d.path, false, Some((d.free, d.total))));
+            });
+        });
+    }
+
+    fn status_bar(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let p = ui.painter().with_clip_rect(r);
+        p.rect_filled(r, 0.0, BG2);
+        p.hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, LINE));
+        let y = r.center().y;
+        let mut right = r.right() - 10.0;
+        if self.queue.pending() > 0 {
+            let q = &self.queue.progress;
+            let (done, total) = (q.done.load(Relaxed), q.total.load(Relaxed));
+            let br = Rect::from_min_size(pos2(right - 60.0, r.top() + 3.0), vec2(60.0, r.height() - 5.0));
+            let b = ui.interact(br, ui.scope_id().with("cancelar"), Sense::click());
+            p.text(br.center(), Align2::CENTER_CENTER, "Cancelar", sans(12.5), if b.hovered() { TEXT } else { DIM });
+            if b.clicked() {
+                self.cmds.push(Cmd::CancelCopy);
+            }
+            let bar = Rect::from_min_size(pos2(br.left() - 130.0, y - 2.0), vec2(120.0, 4.0));
+            p.rect_filled(bar, 0.0, LINE);
+            p.rect_filled(bar.with_max_x(bar.left() + bar.width() * (done as f32 / total.max(1) as f32).min(1.0)), 0.0, self.cfg.accent);
+            let mut s = format!("{} de {}", size(done), size(total));
+            if self.queue.pending() > 1 {
+                s += &format!(" (+{} en cola)", self.queue.pending() - 1);
+            }
+            let g = p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, s, FontId::monospace(11.5), DIM);
+            right = g.left() - 14.0;
+        } else {
+            let c = self.tab().col();
+            let mut s = plural(c.entries.len(), "elemento", "elementos");
+            if c.sel.len() > 1 {
+                let bytes: u64 = c.sel.iter().filter_map(|i| c.entries.get(*i)).map(|e| e.size).sum();
+                s = format!("{} de {s}, {}", c.sel.len(), size(bytes));
+            }
+            let g = p.text(pos2(right, y), Align2::RIGHT_CENTER, s, sans(12.5), DIM);
+            right = g.left() - 14.0;
+        }
+        let (_, cut) = line(&p, pos2(r.left() + 12.0, y), &self.status, sans(12.5), DIM, right - r.left() - 12.0);
+        if cut {
+            ui.interact(r.with_max_x(right), ui.scope_id().with("estado"), Sense::hover()).on_hover_text(&self.status);
+        }
+    }
+
+    fn diagnostics_box(&mut self, ui: &mut egui::Ui, main: Rect) {
+        egui::Area::new(egui::Id::unique("diagnostico")).order(egui::Order::Foreground).fixed_pos(pos2(main.right() - 310.0, main.bottom() - 200.0)).show(ui.ctx(), |ui| {
+            egui::Frame::new().fill(BG2).stroke(Stroke::new(1.0, LINE)).inner_margin(12.0).show(ui, |ui| {
+                ui.set_width(270.0);
+                let mb = |b: u64| format!("{:.0} MB", b as f64 / 1048576.0);
+                ui.label(format!("DOCFiles {}{}", env!("CARGO_PKG_VERSION"), if self.cfg.portable { ", portable" } else { "" }));
+                let dim = |s: String| egui::RichText::new(s).size(12.0).color(DIM);
+                ui.label(dim(format!("Primer fotograma: {:.0} ms", self.first_ms.unwrap_or(0.0))));
+                ui.label(dim(format!("Memoria privada: {}", self.memory.map_or("?".into(), mb))));
+                if let Some(e) = self.dnd.error() {
+                    ui.label(dim(format!("Sin arrastre con otras aplicaciones: {e}")));
+                }
+                ui.label(dim(match self.measured {
+                    Some((fps, ms, n)) => format!("Desplazar {n} elementos: {fps:.0} FPS, {ms:.2} ms de CPU"),
+                    None if self.measure.is_some() => "Midiendo…".into(),
+                    None => "Abre una carpeta grande y mide.".into(),
+                }));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Medir desplazamiento").clicked() {
+                        self.cmds.push(Cmd::Measure);
+                    }
+                    if ui.button("Guardar informe").clicked() {
+                        self.cmds.push(Cmd::Report);
+                    }
+                });
+            });
+        });
+    }
+}
+
+fn info_card(ui: &mut egui::Ui, r: Rect, area: Rect, sel: &[&Entry], accent: Color32) {
+    let p = ui.painter().with_clip_rect(r.intersect(area));
+    let x = r.left() + 16.0;
+    let mut y = r.top() + 16.0;
+    let w = r.width() - 32.0;
+    let (title, rows) = if let [e] = sel {
+        let ext = Path::new(&e.name).extension().map(|x| x.to_string_lossy().to_uppercase());
+        let kind = if e.dir { "Carpeta".into() } else { ext.map_or("Archivo".into(), |x| format!("Archivo {x}")) };
+        let mut v = vec![("Tipo", if e.link { format!("{kind} (enlace)") } else { kind })];
+        if !e.dir {
+            v.push(("Tamaño", size(e.size)));
+        }
+        v.push(("Modificado", date(e.modified)));
+        (e.label().into_owned(), v)
+    } else {
+        let dirs = sel.iter().filter(|e| e.dir).count();
+        let mut v = vec![("Archivos", (sel.len() - dirs).to_string())];
+        if dirs > 0 {
+            v.push(("Carpetas", dirs.to_string()));
+        }
+        v.push(("Tamaño", size(sel.iter().map(|e| e.size).sum())));
+        (plural(sel.len(), "elemento elegido", "elementos elegidos"), v)
+    };
+    icon(&p, pos2(x + 7.0, y + 8.0), sel.len() == 1 && sel[0].dir, accent);
+    y += 26.0;
+    let mut job = LayoutJob::simple(title, sans(14.0), TEXT, w);
+    job.wrap.break_anywhere = true;
+    let g = p.layout_job(job);
+    let h = g.size().y;
+    p.galley(pos2(x, y), g, TEXT);
+    y += h + 14.0;
+    for (k, v) in rows {
+        line(&p, pos2(x, y), k, sans(12.0), DIM, 80.0);
+        line(&p, pos2(x + 84.0, y), &v, FontId::monospace(11.5), TEXT, w - 84.0);
+        y += 20.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tamanos() {
+        assert_eq!(size(0), "0 B");
+        assert_eq!(size(999), "999 B");
+        assert_eq!(size(1536), "1,5 KB");
+        assert_eq!(size(1 << 30), "1,0 GB");
+    }
+}

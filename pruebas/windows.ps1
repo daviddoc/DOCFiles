@@ -1,0 +1,88 @@
+# Abre DOCFiles en el escritorio del servidor de compilacion, lo maneja con el raton y comprueba lo que queda en el disco.
+$ErrorActionPreference = 'Stop'
+$out = New-Item -ItemType Directory -Force salida
+$dir = New-Item -ItemType Directory -Force C:\prueba
+Copy-Item target\release\docfiles.exe $dir
+New-Item -ItemType File -Force "$dir\portable.flag" | Out-Null
+
+# El servidor no tiene tarjeta grafica: Mesa pone el OpenGL. Solo para la prueba, no va con el programa.
+Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
+7z x mesa.7z -omesa -y | Out-Null
+Copy-Item mesa\x64\*.dll $dir
+
+$a = New-Item -ItemType Directory -Force C:\datos\A; $b = New-Item -ItemType Directory -Force C:\datos\B
+Set-Content "$a\Año 2026.txt" 'hola'; Set-Content "$a\notas.txt" 'dos'
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Threading;
+public static class U {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
+  public struct P { public int X, Y; }
+  public static void Click(int x, int y) { SetCursorPos(x, y); Thread.Sleep(150); mouse_event(2,0,0,0,IntPtr.Zero); Thread.Sleep(60); mouse_event(4,0,0,0,IntPtr.Zero); Thread.Sleep(400); }
+  public static void Drag(int x, int y, int u, int v) {
+    SetCursorPos(x, y); Thread.Sleep(300); mouse_event(2,0,0,0,IntPtr.Zero); Thread.Sleep(200);
+    for (int i = 1; i <= 30; i++) { SetCursorPos(x + (u-x)*i/30, y + (v-y)*i/30); mouse_event(1,0,0,0,IntPtr.Zero); Thread.Sleep(30); }
+    Thread.Sleep(600);
+  }
+  public static void Up() { mouse_event(4,0,0,0,IntPtr.Zero); Thread.Sleep(1500); }
+}
+'@
+[U]::SetProcessDPIAware() | Out-Null
+function Foto($n) {
+  $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $i = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+  [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+  $i.Save("$out\$n.png")
+}
+$fallos = @()
+function Comprobar($que, $bien) { if ($bien) { "OK    $que" } else { "FALLO $que"; $script:fallos += $que } }
+
+$s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+"Pantalla: $($s.Width)x$($s.Height)"
+$p = Start-Process "$dir\docfiles.exe" 'C:\datos' -PassThru -RedirectStandardError "$out\error.txt"
+Start-Sleep 6
+if ($p.HasExited) { Get-Content "$out\error.txt"; throw "El programa se ha cerrado: $($p.ExitCode)" }
+$h = $p.MainWindowHandle
+[U]::MoveWindow($h, 0, 0, 700, 600, $true) | Out-Null
+explorer.exe $b; Start-Sleep 5
+$ex = (New-Object -ComObject Shell.Application).Windows() | Select-Object -First 1
+$ex.Left = 700; $ex.Top = 0; $ex.Width = $s.Width - 700; $ex.Height = 600
+[U]::SetForegroundWindow($h) | Out-Null
+Start-Sleep 1
+$o = New-Object U+P; [U]::ClientToScreen($h, [ref]$o) | Out-Null
+"Origen de la ventana: $($o.X),$($o.Y)"
+function X($x) { $o.X + $x }; function Y($y) { $o.Y + $y }
+
+# Barra lateral 200, pestanas 30, ruta 26, filas de 22.
+[U]::Click((X 300), (Y 67)); Foto '1-carpeta-A'
+[U]::Drag((X 500), (Y 67), ($s.Width - 80), 450); Foto '2-hacia-el-explorador'; [U]::Up()
+Comprobar 'Enviar al Explorador' (Test-Path "$b\Año 2026.txt")
+Comprobar 'El original sigue en su sitio' (Test-Path "$a\Año 2026.txt")
+Foto '3-despues'
+# Dentro de la ventana: notas.txt a la carpeta B de la primera columna.
+[U]::SetForegroundWindow($h) | Out-Null
+[U]::Drag((X 500), (Y 89), (X 300), (Y 89)); Foto '4-dentro'; [U]::Up()
+Comprobar 'Arrastrar dentro de la ventana' (Test-Path "$b\notas.txt")
+# Del Explorador a la ventana, con un archivo nuevo.
+Remove-Item "$b\*"; Set-Content "$b\vuelta.txt" 'v'; Start-Sleep 2
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'vuelta.txt'
+$r = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$ex.HWND).FindFirst('Descendants', $c)
+if (-not $r) { $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'vuelta'; $r = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$ex.HWND).FindFirst('Descendants', $c) }
+$q = $r.Current.BoundingRectangle
+[U]::Drag([int]($q.X + 20), [int]($q.Y + $q.Height / 2), (X 500), (Y 400)); Foto '5-desde-el-explorador'; [U]::Up()
+Comprobar 'Recibir del Explorador' (Test-Path "$a\vuelta.txt")
+Foto '6-final'
+Comprobar 'Sigue abierto' (-not $p.HasExited)
+$p.Refresh(); "Memoria privada: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
+$p.CloseMainWindow() | Out-Null
+Comprobar 'Se cierra bien' ($p.WaitForExit(5000) -and $p.ExitCode -eq 0)
+Comprobar 'Guarda la sesion a su lado' (Test-Path "$dir\sesion.toml")
+"Tamano: $([math]::Round((Get-Item target\release\docfiles.exe).Length / 1MB, 1)) MB"
+if ($fallos) { throw "Han fallado: $($fallos -join ', ')" }

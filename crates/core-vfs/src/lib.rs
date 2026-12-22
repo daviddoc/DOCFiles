@@ -1,0 +1,246 @@
+//! Lectura, orden y vigilancia de carpetas. Todo se llama desde hilos de trabajo, nunca desde el de la interfaz.
+
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::SystemTime;
+
+use notify::Watcher as _;
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub name: OsString,
+    pub dir: bool,
+    pub link: bool,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+}
+
+impl Entry {
+    pub fn label(&self) -> std::borrow::Cow<'_, str> {
+        self.name.to_string_lossy()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SortBy {
+    Name,
+    Size,
+    Date,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct View {
+    pub by: SortBy,
+    pub desc: bool,
+    pub hidden: bool,
+}
+
+/// Lee una carpeta ya filtrada y ordenada. `Interrupted` si se cancela a medias.
+pub fn list_dir(dir: &Path, view: View, cancel: &AtomicBool) -> io::Result<Vec<Entry>> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir)? {
+        if cancel.load(Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        // Un elemento que desaparece mientras se lee no estropea el resto.
+        let Ok(e) = e else { continue };
+        let name = e.file_name();
+        let Ok(own) = e.metadata() else { continue };
+        if !view.hidden && is_hidden(&name, &own) {
+            continue;
+        }
+        let link = own.file_type().is_symlink();
+        // De un enlace interesa a que apunta; si esta roto, se muestra como archivo.
+        let m = if link { std::fs::metadata(e.path()).unwrap_or(own) } else { own };
+        out.push(Entry { name, dir: m.is_dir(), link, size: if m.is_dir() { 0 } else { m.len() }, modified: m.modified().ok() });
+    }
+    sort(&mut out, view);
+    Ok(out)
+}
+
+#[cfg(windows)]
+fn is_hidden(_: &std::ffi::OsStr, m: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    m.file_attributes() & 0x2 != 0
+}
+#[cfg(not(windows))]
+fn is_hidden(name: &std::ffi::OsStr, _: &std::fs::Metadata) -> bool {
+    name.as_encoded_bytes().first() == Some(&b'.')
+}
+
+/// Carpetas primero; a igualdad, por nombre.
+pub fn sort(v: &mut Vec<Entry>, view: View) {
+    let mut keyed: Vec<(String, Entry)> = v.drain(..).map(|e| (fold(&e.label()), e)).collect();
+    keyed.sort_by(|(ka, a), (kb, b)| {
+        let name = || natural(ka, kb).then_with(|| a.name.cmp(&b.name));
+        let mut o = match view.by {
+            SortBy::Name => Ordering::Equal,
+            SortBy::Size => a.size.cmp(&b.size),
+            SortBy::Date => a.modified.cmp(&b.modified),
+        };
+        if view.by == SortBy::Name {
+            o = name();
+        }
+        if view.desc {
+            o = o.reverse();
+        }
+        b.dir.cmp(&a.dir).then(o).then_with(name)
+    });
+    v.extend(keyed.into_iter().map(|(_, e)| e));
+}
+
+/// Minusculas y sin tildes, con la ene despues de la n.
+fn fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => out.push('a'),
+            'é' | 'è' | 'ë' | 'ê' => out.push('e'),
+            'í' | 'ì' | 'ï' | 'î' => out.push('i'),
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => out.push('o'),
+            'ú' | 'ù' | 'ü' | 'û' => out.push('u'),
+            'ñ' => out.push_str("n~"),
+            'ç' => out.push('c'),
+            // Las tildes sueltas de los nombres descompuestos (macOS).
+            '\u{300}'..='\u{302}' | '\u{308}' => {}
+            '\u{303}' => out.push('~'),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// «foto 9» antes que «foto 10».
+fn natural(a: &str, b: &str) -> Ordering {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+            let run = |s: &[u8], from: usize| {
+                let end = s[from..].iter().position(|c| !c.is_ascii_digit()).map_or(s.len(), |n| from + n);
+                let start = from + s[from..end].iter().take_while(|c| **c == b'0').count();
+                (start, end)
+            };
+            let ((s1, e1), (s2, e2)) = (run(a, i), run(b, j));
+            let o = (e1 - s1).cmp(&(e2 - s2)).then_with(|| a[s1..e1].cmp(&b[s2..e2]));
+            if o != Ordering::Equal {
+                return o;
+            }
+            (i, j) = (e1, e2);
+        } else {
+            if a[i] != b[j] {
+                return a[i].cmp(&b[j]);
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    (a.len() - i).cmp(&(b.len() - j))
+}
+
+/// Avisa de las carpetas vigiladas que han cambiado.
+pub struct Watcher {
+    inner: Option<notify::RecommendedWatcher>,
+    dirs: HashSet<PathBuf>,
+}
+
+impl Watcher {
+    pub fn new(changed: impl Fn(PathBuf) + Send + 'static) -> Self {
+        let inner = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
+            let Ok(ev) = ev else { return };
+            // Leer una carpeta tambien genera avisos de acceso: responder a ellos seria un bucle.
+            if matches!(ev.kind, notify::EventKind::Access(_)) {
+                return;
+            }
+            for p in ev.paths {
+                if let Some(d) = p.parent() {
+                    changed(d.to_path_buf());
+                }
+                changed(p);
+            }
+        })
+        .ok();
+        Self { inner, dirs: HashSet::new() }
+    }
+
+    /// Vigila exactamente estas carpetas, sin entrar en sus subcarpetas.
+    pub fn set(&mut self, want: HashSet<PathBuf>) {
+        let Some(w) = &mut self.inner else { return };
+        for d in self.dirs.difference(&want) {
+            let _ = w.unwatch(d);
+        }
+        let new: Vec<_> = want.difference(&self.dirs).cloned().collect();
+        self.dirs.retain(|d| want.contains(d));
+        for d in new {
+            // Si falla (sin permiso, red) no se apunta, y se reintenta la proxima vez.
+            if w.watch(&d, notify::RecursiveMode::NonRecursive).is_ok() {
+                self.dirs.insert(d);
+            }
+        }
+    }
+
+    /// Una carpeta borrada y vuelta a crear necesita vigilarse de nuevo.
+    pub fn forget(&mut self, d: &Path) {
+        if self.dirs.remove(d) {
+            if let Some(w) = &mut self.inner {
+                let _ = w.unwatch(d);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn e(name: &str, dir: bool, size: u64) -> Entry {
+        Entry { name: name.into(), dir, link: false, size, modified: None }
+    }
+    fn names(v: &[Entry]) -> Vec<String> {
+        v.iter().map(|e| e.label().into_owned()).collect()
+    }
+    const V: View = View { by: SortBy::Name, desc: false, hidden: false };
+
+    #[test]
+    fn orden_natural_en_espanol() {
+        let mut v: Vec<_> = ["foto 10", "Ñandú", "foto 9", "árbol", "nube", "oso", "Zeta", "foto 09b"].iter().map(|n| e(n, false, 0)).collect();
+        v.push(e("zzz", true, 0));
+        sort(&mut v, V);
+        assert_eq!(names(&v), ["zzz", "árbol", "foto 9", "foto 09b", "foto 10", "nube", "Ñandú", "oso", "Zeta"]);
+    }
+    #[test]
+    fn por_tamano_descendente_las_carpetas_siguen_primero() {
+        let mut v = vec![e("a", false, 1), e("d", true, 0), e("b", false, 9)];
+        sort(&mut v, View { by: SortBy::Size, desc: true, ..V });
+        assert_eq!(names(&v), ["d", "b", "a"]);
+    }
+    #[test]
+    fn lee_y_cancela() {
+        let d = std::env::temp_dir().join(format!("vfs-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        std::fs::write(d.join("x.txt"), "abc").unwrap();
+        let v = list_dir(&d, V, &AtomicBool::new(false)).unwrap();
+        assert_eq!(names(&v), ["sub", "x.txt"]);
+        assert_eq!(v[1].size, 3);
+        assert_eq!(list_dir(&d, V, &AtomicBool::new(true)).unwrap_err().kind(), io::ErrorKind::Interrupted);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn avisa_de_un_archivo_nuevo() {
+        let d = std::env::temp_dir().join(format!("watch-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let d = d.canonicalize().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut w = Watcher::new(move |p| drop(tx.send(p)));
+        w.set([d.clone()].into());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::fs::write(d.join("n"), "1").unwrap();
+        let got = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert!(got == d || got.starts_with(&d));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

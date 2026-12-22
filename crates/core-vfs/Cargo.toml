@@ -1,0 +1,8 @@
+[package]
+name = "core-vfs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }
