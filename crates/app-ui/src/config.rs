@@ -15,6 +15,9 @@ acento = "#3B82F6"
 # Al soltar archivos en una carpeta: "preguntar", "copiar" o "mover". Con Ctrl siempre copia y con Mayús siempre mueve.
 al_soltar = "preguntar"
 
+# Con true, las teclas H J K L mueven como las flechas y para filtrar hay que empezar por /.
+modo_vim = false
+
 # Atajos: quita la almohadilla de una línea para cambiarla.
 [atajos]
 "##;
@@ -45,9 +48,13 @@ pub enum Action {
     CopyPath,
     Shelf,
     ToShelf,
+    Filter,
+    Jump,
+    Search,
+    Commands,
 }
 
-const ACTIONS: [(Action, &str, &str, &str); 24] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 28] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -72,6 +79,10 @@ const ACTIONS: [(Action, &str, &str, &str); 24] = [
     (Action::CopyPath, "copiar_ruta", "Ctrl+Shift+C", "Copiar la ruta"),
     (Action::Shelf, "bandeja", "Ctrl+B", "Mostrar u ocultar la bandeja"),
     (Action::ToShelf, "a_la_bandeja", "Ctrl+Shift+B", "Añadir lo elegido a la bandeja"),
+    (Action::Filter, "filtrar", "/", "Filtrar esta carpeta"),
+    (Action::Jump, "saltar", "Ctrl+P", "Ir a una carpeta o archivo frecuente"),
+    (Action::Search, "buscar", "Ctrl+F", "Buscar en las subcarpetas"),
+    (Action::Commands, "ordenes", "Ctrl+K", "Buscar una orden por su nombre"),
 ];
 
 pub type Shortcut = (Modifiers, Key);
@@ -81,6 +92,7 @@ pub type Shortcut = (Modifiers, Key);
 struct Raw {
     acento: Option<String>,
     al_soltar: Option<String>,
+    modo_vim: bool,
     atajos: BTreeMap<String, String>,
 }
 
@@ -88,6 +100,7 @@ pub struct Config {
     pub accent: Color32,
     /// `None`: preguntar. `Some(true)`: mover.
     pub on_drop: Option<bool>,
+    pub vim: bool,
     keys: Vec<(Shortcut, Action)>,
     /// Donde se guarda todo. `None`: no se puede escribir y no se guarda nada.
     pub dir: Option<PathBuf>,
@@ -102,7 +115,7 @@ impl Config {
     }
 
     pub fn from_dir(dir: Option<PathBuf>, portable: bool) -> Self {
-        let mut c = Self { accent: Color32::from_rgb(0x3B, 0x82, 0xF6), on_drop: None, keys: Vec::new(), dir: None, portable, notices: Vec::new() };
+        let mut c = Self { accent: Color32::from_rgb(0x3B, 0x82, 0xF6), on_drop: None, vim: false, keys: Vec::new(), dir: None, portable, notices: Vec::new() };
         let mut raw = Raw::default();
         if let Some(d) = dir {
             let _ = std::fs::create_dir_all(&d);
@@ -135,6 +148,7 @@ impl Config {
                 Err(_) => c.notices.push(format!("config.toml: «{a}» no es un color")),
             }
         }
+        c.vim = raw.modo_vim;
         match raw.al_soltar.as_deref() {
             None | Some("preguntar") => {}
             Some("copiar") => c.on_drop = Some(false),
@@ -167,6 +181,22 @@ impl Config {
     pub fn action(&self, m: Modifiers, k: Key) -> Option<Action> {
         let m = plain(m);
         self.keys.iter().find(|((km, kk), _)| *kk == k && *km == m).map(|(_, a)| *a)
+    }
+
+    /// El atajo de una accion, como se escribe en un menu.
+    pub fn key_text(&self, a: Action) -> String {
+        let Some(((m, k), _)) = self.keys.iter().find(|x| x.1 == a) else { return String::new() };
+        let k = match k {
+            Key::Delete => "Supr",
+            Key::Enter => "Intro",
+            Key::Home => "Inicio",
+            Key::End => "Fin",
+            Key::Space => "Espacio",
+            Key::Slash => "/",
+            Key::Backslash => "\\",
+            k => k.name(),
+        };
+        format!("{}{}{}{k}", if m.ctrl { "Ctrl+" } else { "" }, if m.alt { "Alt+" } else { "" }, if m.shift { "Mayús+" } else { "" })
     }
 
     pub fn session(&self) -> Session {

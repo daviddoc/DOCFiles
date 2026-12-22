@@ -93,8 +93,25 @@ pub fn sort(v: &mut Vec<Entry>, view: View) {
     v.extend(keyed.into_iter().map(|(_, e)| e));
 }
 
+/// Si este elemento de una carpeta esta oculto.
+pub fn hidden(e: &std::fs::DirEntry) -> bool {
+    #[cfg(windows)]
+    return e.metadata().is_ok_and(|m| is_hidden(&e.file_name(), &m));
+    #[cfg(not(windows))]
+    return e.file_name().as_encoded_bytes().first() == Some(&b'.');
+}
+
+/// Para buscar: minusculas, sin tildes y con la ene como n, asi «camion» encuentra «Camión».
+pub fn plain(s: &str) -> String {
+    if s.is_ascii() { s.to_ascii_lowercase() } else { fold_with(s, "n", "") }
+}
+
 /// Minusculas y sin tildes, con la ene despues de la n.
 fn fold(s: &str) -> String {
+    fold_with(s, "n~", "~")
+}
+
+fn fold_with(s: &str, ene: &str, tilde: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars().flat_map(char::to_lowercase) {
         match c {
@@ -103,11 +120,11 @@ fn fold(s: &str) -> String {
             'í' | 'ì' | 'ï' | 'î' => out.push('i'),
             'ó' | 'ò' | 'ö' | 'ô' | 'õ' => out.push('o'),
             'ú' | 'ù' | 'ü' | 'û' => out.push('u'),
-            'ñ' => out.push_str("n~"),
+            'ñ' => out.push_str(ene),
             'ç' => out.push('c'),
             // Las tildes sueltas de los nombres descompuestos (macOS).
             '\u{300}'..='\u{302}' | '\u{308}' => {}
-            '\u{303}' => out.push('~'),
+            '\u{303}' => out.push_str(tilde),
             c => out.push(c),
         }
     }

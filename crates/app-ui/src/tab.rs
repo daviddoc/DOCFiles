@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
-use core_vfs::{Entry, View};
+use core_search::Filter;
+use core_vfs::{plain, Entry, View};
 
 struct Request {
     col: u64,
@@ -55,7 +56,11 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub struct Column {
     pub id: u64,
     pub dir: PathBuf,
+    /// Lo que se ve: todo, o lo que deja pasar el filtro.
     pub entries: Vec<Entry>,
+    pub filter: String,
+    /// Con filtro, la carpeta entera.
+    all: Vec<Entry>,
     pub loaded: bool,
     pub error: Option<String>,
     pub cursor: Option<usize>,
@@ -84,7 +89,7 @@ impl Drop for Column {
 impl Column {
     pub fn new(dir: PathBuf, want: Option<OsString>, l: &Loader) -> Self {
         let mut c = Self {
-            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), loaded: false, error: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
+            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), filter: String::new(), all: Vec::new(), loaded: false, error: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
             reveal: false, off: 0.0, cancel: Arc::new(AtomicBool::new(false)), reading: false, again: false,
         };
         c.reload(l);
@@ -106,7 +111,7 @@ impl Column {
         }
         let first = !self.loaded || self.picked;
         self.loaded = true;
-        let entries = match r {
+        let mut entries = match r {
             Ok(e) => {
                 self.error = None;
                 e
@@ -116,6 +121,15 @@ impl Column {
                 Vec::new()
             }
         };
+        // Lo recien creado se tiene que ver.
+        if self.picked && !self.reading {
+            self.filter.clear();
+            self.all = Vec::new();
+        }
+        if !self.filter.is_empty() {
+            self.all = entries;
+            entries = pass(&self.all, &self.filter);
+        }
         let names: HashSet<OsString> = self.sel.iter().filter_map(|i| self.entries.get(*i)).map(|e| e.name.clone()).collect();
         // Lo esperado puede llegar en la lectura siguiente: esta ya habia empezado.
         let want = if self.picked && self.reading { self.want.clone() } else { self.want.take() };
@@ -128,6 +142,28 @@ impl Column {
             self.sel.extend(self.cursor);
         }
         self.reveal |= first && self.cursor.is_some();
+    }
+    pub fn total(&self) -> usize {
+        if self.filter.is_empty() { self.entries.len() } else { self.all.len() }
+    }
+    pub fn has(&self, name: &str) -> bool {
+        self.entries.iter().chain(&self.all).any(|e| e.name.to_str() == Some(name))
+    }
+    /// Cambia el filtro y deja el cursor donde estaba o, si ya no se ve, en lo primero que queda.
+    fn set_filter(&mut self, text: String) {
+        let old = self.cursor.and_then(|i| self.entries.get(i)).map(|e| e.name.clone());
+        let was = std::mem::replace(&mut self.filter, text);
+        if was.is_empty() {
+            self.all = std::mem::take(&mut self.entries);
+        }
+        self.entries = if self.filter.is_empty() { std::mem::take(&mut self.all) } else { pass(&self.all, &self.filter) };
+        self.cursor = old.and_then(|n| self.entries.iter().position(|e| e.name == n));
+        if self.cursor.is_none() && !self.filter.is_empty() && !self.entries.is_empty() {
+            self.cursor = Some(0);
+        }
+        self.sel = self.cursor.into_iter().collect();
+        self.anchor = self.cursor.unwrap_or(0);
+        self.reveal = true;
     }
     /// Elige `name` cuando aparezca en la carpeta.
     pub fn pick(&mut self, name: OsString, l: &Loader) {
@@ -143,6 +179,11 @@ impl Column {
     pub fn selected(&self) -> Vec<PathBuf> {
         self.sel.iter().filter_map(|i| self.path(*i)).collect()
     }
+}
+
+fn pass(all: &[Entry], filter: &str) -> Vec<Entry> {
+    let f = Filter::new(filter);
+    all.iter().filter(|e| f.matches(&plain(&e.label()))).cloned().collect()
 }
 
 pub struct Tab {
@@ -211,6 +252,15 @@ impl Tab {
             self.cols.push(Column::new(d, None, l));
         }
         self.reveal = true;
+    }
+
+    /// Filtra la columna activa.
+    pub fn filter(&mut self, text: String, l: &Loader) {
+        let c = self.active;
+        if self.cols[c].filter != text {
+            self.cols[c].set_filter(text);
+            self.follow(c, l);
+        }
     }
 
     pub fn click(&mut self, c: usize, i: usize, toggle: bool, range: bool, l: &Loader) {
@@ -518,6 +568,37 @@ mod tests {
         t.settle(&mut tab);
         assert_eq!(tab.cols[0].selected(), [t.dir.join("nueva")]);
         assert_eq!((tab.active, t.dirs(&tab)), (0, vec![String::new(), "nueva".into()]));
+    }
+    #[test]
+    fn filtrar_y_volver() {
+        let t = T::new();
+        let mut tab = Tab::open(&t.dir, &t.l);
+        t.settle(&mut tab);
+        tab.filter("M".into(), &t.l);
+        assert_eq!((tab.col().selected(), tab.col().total()), (vec![t.dir.join("m.txt")], 3));
+        // Lo que cambia en el disco pasa tambien por el filtro, y lo elegido se conserva.
+        for n in ["amigo", "b.txt"] {
+            std::fs::write(t.dir.join(n), "").unwrap();
+        }
+        tab.col().reload(&t.l);
+        t.settle(&mut tab);
+        assert_eq!((tab.col().entries.len(), tab.col().total(), tab.col().selected()), (2, 5, vec![t.dir.join("m.txt")]));
+        assert!(tab.col().has("b.txt") && !tab.col().has("nada"));
+        // Escribir mas y borrar.
+        tab.filter("mx".into(), &t.l);
+        assert!(tab.col().entries.is_empty() && tab.col().cursor.is_none());
+        tab.filter("a".into(), &t.l);
+        t.settle(&mut tab);
+        assert_eq!(t.dirs(&tab), ["", "a"]);
+        tab.filter(String::new(), &t.l);
+        assert_eq!((tab.col().entries.len(), tab.col().selected()), (5, vec![t.dir.join("a")]));
+        // Lo recien creado se ve aunque no pase el filtro.
+        tab.filter("m".into(), &t.l);
+        std::fs::write(t.dir.join("zzz"), "").unwrap();
+        tab.col().pick("zzz".into(), &t.l);
+        t.settle(&mut tab);
+        let c = tab.col();
+        assert_eq!((c.filter.as_str(), c.entries.len(), c.selected()), ("", 6, vec![t.dir.join("zzz")]));
     }
     #[test]
     fn una_carpeta_borrada_cierra_sus_columnas() {

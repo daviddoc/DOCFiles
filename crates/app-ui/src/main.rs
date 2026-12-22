@@ -3,6 +3,7 @@
 
 mod app;
 mod config;
+mod find;
 mod panels;
 mod start;
 mod tab;

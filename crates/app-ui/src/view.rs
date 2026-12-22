@@ -64,7 +64,7 @@ pub fn line(p: &Painter, at: Pos2, s: &str, font: FontId, color: Color32, max: f
     (w, cut)
 }
 
-fn icon(p: &Painter, c: Pos2, dir: bool, accent: Color32) {
+pub fn icon(p: &Painter, c: Pos2, dir: bool, accent: Color32) {
     let s = Stroke::new(1.2, if dir { accent } else { DIM });
     if dir {
         p.rect_stroke(Rect::from_center_size(c + vec2(0.0, 1.0), vec2(14.0, 10.0)), 0.0, s, StrokeKind::Inside);
@@ -155,6 +155,7 @@ impl App {
             }
         }
         self.drop_menu_box(ui);
+        self.finder_box(ui, main);
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }
@@ -291,6 +292,7 @@ impl App {
         let view = self.loader.view;
         let measuring = focused && self.measure.is_some();
         let busy = self.over.is_some() || self.tab_drag.is_some();
+        let typing = self.typing;
         let t = self.layout.group(side).tab();
         let info = !t.cols[t.active].sel.is_empty() && t.active + 1 == t.cols.len();
         let n = t.cols.len();
@@ -329,6 +331,13 @@ impl App {
                             list.min.y = r.bottom();
                             input_box(ui, r.shrink2(vec2(6.0, 1.0)), &mut self.input, &mut self.cmds, "archivo, o carpeta/");
                         }
+                        if !col.filter.is_empty() || typing == Some(col.id) {
+                            let r = Rect::from_min_size(list.min, vec2(list.width(), ROW_H + 4.0));
+                            list.min.y = r.bottom();
+                            if filter_bar(ui, r, area, col, typing == Some(col.id) && focused && c == active, accent) {
+                                self.cmds.push(Cmd::Unfilter(side, c));
+                            }
+                        }
                         let clip = list.intersect(area);
                         self.targets.push((clip, col.dir.clone()));
                         let bg = ui.interact(clip, ui.scope_id().with(("fondo", col.id)), Sense::click());
@@ -366,6 +375,7 @@ impl App {
                         if col.entries.is_empty() {
                             let msg = match (&col.error, col.loaded) {
                                 (Some(e), _) => format!("No se puede leer: {e}"),
+                                (None, true) if !col.filter.is_empty() => "Nada coincide con el filtro".into(),
                                 (None, true) => "Carpeta vacía".into(),
                                 (None, false) => String::new(),
                             };
@@ -652,10 +662,13 @@ impl App {
             }
         } else {
             let c = self.tab().col();
-            let mut s = plural(c.entries.len(), "elemento", "elementos");
+            let mut s = plural(c.total(), "elemento", "elementos");
+            if !c.filter.is_empty() {
+                s = format!("{} de {s}", c.entries.len());
+            }
             if c.sel.len() > 1 {
                 let bytes: u64 = c.sel.iter().filter_map(|i| c.entries.get(*i)).map(|e| e.size).sum();
-                s = format!("{} de {s}, {}", c.sel.len(), size(bytes));
+                s = format!("{} de {}, {}", c.sel.len(), plural(c.entries.len(), "elemento", "elementos"), size(bytes));
             }
             let g = p.text(pos2(right, y), Align2::RIGHT_CENTER, s, sans(12.5), DIM);
             right = g.left() - 14.0;
@@ -695,6 +708,25 @@ impl App {
             });
         });
     }
+}
+
+/// El filtro de una columna, encima de su lista. Devuelve si se ha pulsado la cruz.
+fn filter_bar(ui: &mut egui::Ui, r: Rect, area: Rect, col: &crate::tab::Column, typing: bool, accent: Color32) -> bool {
+    let p = ui.painter().with_clip_rect(r.intersect(area));
+    p.rect_filled(r, 0.0, BG2);
+    p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, if typing { accent } else { LINE }));
+    let y = r.center().y;
+    let x = p.text(pos2(r.left() + 9.0, y), Align2::LEFT_CENTER, "Filtro:", sans(12.0), DIM).right() + 6.0;
+    let cr = Rect::from_center_size(pos2(r.right() - 14.0, y), vec2(20.0, 20.0));
+    let close = ui.interact(cr.intersect(area), ui.scope_id().with(("quitar filtro", col.id)), Sense::click());
+    p.text(cr.center(), Align2::CENTER_CENTER, "×", sans(15.0), if close.hovered() { TEXT } else { DIM });
+    let (w, _) = line(&p, pos2(x, y), &col.filter, sans(13.0), TEXT, cr.left() - x - 8.0);
+    if typing {
+        // Un espacio al final no cuenta en la anchura, pero se tiene que notar.
+        let gap = col.filter.chars().rev().take_while(|c| *c == ' ').count() as f32 * 3.5;
+        p.vline((x + w.max(0.0) + gap + 1.0).min(cr.left()), y - 8.0..=y + 8.0, Stroke::new(1.0, accent));
+    }
+    close.clicked()
 }
 
 /// El cuadro para renombrar o crear.

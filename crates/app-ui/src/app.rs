@@ -7,12 +7,14 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use core_ops::{Choice, Done, Kind, Queue, Step, Task};
+use core_search::Frecency;
 use core_vfs::{SortBy, View, Watcher};
 use eframe::egui::{self, pos2, Key, Modifiers, Pos2, Rect};
 use platform::dnd::{self, Clip, Dnd, Ev};
 use platform::{Drive, Place};
 
 use crate::config::{Action, Config, PaneSession, Session, TabSession};
+use crate::find::{Finder, Mode};
 use crate::panels::{Clash, DropMenu, Meta};
 use crate::tab::{Loader, PaneLayout, Tab, TabGroup};
 
@@ -24,6 +26,9 @@ pub enum Msg {
     Places(Vec<Place>),
     Drives(Vec<Drive>),
     Go { side: usize, path: PathBuf, file: bool },
+    Open(PathBuf),
+    /// Algo frecuente que ya no existe.
+    Gone(PathBuf),
 }
 
 /// Lo que piden los elementos de la ventana. Se hace despues de dibujar.
@@ -52,6 +57,17 @@ pub enum Cmd {
     Unshelve(Option<usize>),
     Measure,
     Report,
+    /// Abrir algo encontrado o, con `show`, enseñarlo en su carpeta.
+    Visit { side: usize, path: PathBuf, dir: bool, show: bool },
+    /// Olvidar lo frecuente.
+    Forget,
+    /// Quitar el filtro de una columna.
+    Unfilter(usize, usize),
+}
+
+enum Press {
+    Key(Modifiers, Key),
+    Text(String),
 }
 
 pub struct Edit {
@@ -97,7 +113,13 @@ pub struct App {
     rx: Receiver<Msg>,
     dirty: HashSet<PathBuf>,
     flushed: Instant,
-    keys: Vec<(Modifiers, Key)>,
+    keys: Vec<Press>,
+    /// La columna en la que se esta escribiendo el filtro.
+    pub typing: Option<u64>,
+    pub finder: Option<Finder>,
+    pub frequent: Frecency,
+    /// La carpeta en la que se esta, desde cuando, y si ya se ha contado como visita.
+    dwell: (PathBuf, Instant, bool),
     pub edit: Option<Edit>,
     pub input: Option<Input>,
     /// Para el cuadro de texto: lo que se pega llega un fotograma despues.
@@ -233,6 +255,7 @@ impl App {
             gpu = format!("{} (DirectX)", r.adapter.get_info().name);
         }
         let mut a = Self {
+            typing: None, finder: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
             places: Vec::new(), drives: Vec::new(), col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
@@ -291,6 +314,11 @@ impl App {
                     } else {
                         t.go(&path, &path, &self.loader);
                     }
+                }
+                Msg::Open(p) => self.open(&p),
+                Msg::Gone(p) => {
+                    self.frequent.forget(&p);
+                    self.note(format!("Ya no existe {}", p.display()));
                 }
                 Msg::Done(d, c) => self.finished(d, c),
             }
@@ -450,7 +478,7 @@ impl App {
             return self.queue.add(Task::Create { dir: i.place, text: i.text });
         };
         // Un error que ya se ve venir no cierra el cuadro.
-        let taken = self.layout.tabs_mut().flat_map(|t| t.cols.iter()).find(|c| c.id == i.col).is_some_and(|c| c.entries.iter().any(|e| e.name.to_str() == Some(&i.text)));
+        let taken = self.layout.tabs_mut().flat_map(|t| t.cols.iter()).find(|c| c.id == i.col).is_some_and(|c| c.has(&i.text));
         let bad = core_ops::valid_name(&i.text).err().map(String::from).or(taken.then(|| format!("Ya hay algo que se llama «{}»", i.text)));
         if let Some(e) = bad {
             self.note(e);
@@ -505,7 +533,25 @@ impl App {
     }
 
     fn keyboard(&mut self) {
-        for (m, k) in std::mem::take(&mut self.keys) {
+        let keys = std::mem::take(&mut self.keys);
+        // La letra que contesta a una pregunta no es tambien el principio de un filtro.
+        let asked = self.drop_menu.is_some() || self.confirm.is_some();
+        let mut used = false;
+        for p in keys {
+            let (m, k) = match p {
+                Press::Text(t) => {
+                    if !std::mem::take(&mut used) && !asked && self.finder.is_none() {
+                        self.type_filter(&t);
+                    }
+                    continue;
+                }
+                Press::Key(m, k) => (m, k),
+            };
+            used = false;
+            if self.finder.is_some() {
+                self.finder_key(m, k);
+                continue;
+            }
             // Con algo por decidir, el teclado es para decidirlo.
             if self.drop_menu.is_some() {
                 match k {
@@ -520,10 +566,48 @@ impl App {
                 self.run(Cmd::Confirm(k == Key::Enter));
                 continue;
             }
-            if let Some(a) = self.cfg.action(m, k) {
+            let typing = self.typing();
+            // Una letra suelta con un filtro a medias es del filtro, aunque sea un atajo.
+            if let Some(a) = self.cfg.action(m, k).filter(|_| !typing || m.ctrl || m.alt || k.name().chars().count() > 1) {
                 self.act(a);
+                used = true;
                 continue;
             }
+            if typing && !m.ctrl && !m.alt {
+                match k {
+                    Key::Backspace => {
+                        let mut s = self.tab().col().filter.clone();
+                        if s.pop().is_none() {
+                            self.typing = None;
+                        }
+                        self.set_filter(s);
+                        continue;
+                    }
+                    Key::Escape => {
+                        self.typing = None;
+                        self.set_filter(String::new());
+                        continue;
+                    }
+                    Key::Enter => {
+                        self.typing = None;
+                        // Se entra en la carpeta y el filtro ya ha hecho su trabajo.
+                        let t = self.layout.group(self.focus).tab();
+                        if t.col().cursor.and_then(|i| t.col().entries.get(i)).is_some_and(|e| e.dir) {
+                            self.set_filter(String::new());
+                        }
+                    }
+                    Key::ArrowDown | Key::ArrowUp | Key::ArrowLeft | Key::ArrowRight | Key::PageDown | Key::PageUp | Key::Home | Key::End => self.typing = None,
+                    _ => continue,
+                }
+            }
+            let k = match k {
+                _ if !self.cfg.vim || m.ctrl || m.alt => k,
+                Key::H => Key::ArrowLeft,
+                Key::J => Key::ArrowDown,
+                Key::K => Key::ArrowUp,
+                Key::L => Key::ArrowRight,
+                _ => k,
+            };
             let (page, shift) = (self.page, m.shift);
             let l = &self.loader;
             let t = self.layout.group(self.focus).tab();
@@ -547,11 +631,73 @@ impl App {
                     }
                 }
                 Key::Escape => {
+                    if !t.col().filter.is_empty() {
+                        t.filter(String::new(), l);
+                    }
                     self.tab_drag = None;
                     self.drag = None;
                     self.diagnostics = false;
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// Se esta escribiendo el filtro de la columna activa.
+    pub fn typing(&mut self) -> bool {
+        let id = self.tab().col().id;
+        self.typing == Some(id)
+    }
+
+    fn set_filter(&mut self, s: String) {
+        let l = &self.loader;
+        self.layout.group(self.focus).tab().filter(s, l);
+    }
+
+    fn type_filter(&mut self, t: &str) {
+        // En el modo Vim, y con un espacio, hay que haber empezado ya. La barra empieza siempre: en el teclado espanol lleva Mayus.
+        let typing = self.typing();
+        if !typing && !t.starts_with('/') && (self.cfg.vim || t.trim().is_empty()) {
+            return;
+        }
+        let c = self.tab().col();
+        let id = c.id;
+        // Escribir despues de moverse por la lista empieza otro filtro.
+        let mut s = if typing { c.filter.clone() } else { String::new() };
+        // Ningun nombre lleva una barra.
+        s.extend(t.chars().filter(|c| !c.is_control() && *c != '/'));
+        self.typing = Some(id);
+        self.set_filter(s);
+    }
+
+    fn open(&mut self, p: &Path) {
+        match platform::open(p) {
+            Ok(()) => {
+                self.frequent.visit(p, false);
+                if let Some(d) = p.parent() {
+                    self.frequent.visit(d, true);
+                }
+            }
+            Err(e) => self.note(format!("No se pudo abrir: {e}")),
+        }
+    }
+
+    /// Una carpeta cuenta como visitada al rato de estar en ella; las de paso, no.
+    fn count_visit(&mut self) {
+        const STAY: Duration = Duration::from_millis(1500);
+        let t = self.layout.group(self.focus).tab();
+        if t.dir() != self.dwell.0 {
+            self.dwell = (t.dir().to_path_buf(), Instant::now(), false);
+            self.ctx.request_repaint_after(STAY);
+        } else if !self.dwell.2 {
+            let left = STAY.saturating_sub(self.dwell.1.elapsed());
+            if !left.is_zero() {
+                self.ctx.request_repaint_after(left);
+            } else if t.col().loaded {
+                self.dwell.2 = true;
+                if t.col().error.is_none() {
+                    self.frequent.visit(&self.dwell.0, true);
+                }
             }
         }
     }
@@ -670,6 +816,13 @@ impl App {
                     self.queue.add(Task::Trash(v));
                 }
             }
+            Action::Filter => {
+                let id = self.tab().col().id;
+                self.typing = Some(id);
+            }
+            Action::Jump => self.find(Mode::Jump),
+            Action::Search => self.find(Mode::Search),
+            Action::Commands => self.find(Mode::Commands),
             Action::Shelf => self.shelf_open ^= true,
             Action::ToShelf => {
                 let v = self.tab().col().selected();
@@ -687,6 +840,7 @@ impl App {
         match c {
             Cmd::Click { side, col, row, toggle, range } => {
                 self.focus = side;
+                self.typing = None;
                 self.layout.group(side).tab().click(col, row, toggle, range, l);
             }
             Cmd::Column(side, col) => {
@@ -697,10 +851,31 @@ impl App {
                 t.active = col;
                 t.follow(col, l);
             }
-            Cmd::Open(p) => {
-                if let Err(e) = platform::open(&p) {
-                    self.note(format!("No se pudo abrir: {e}"));
-                }
+            Cmd::Open(p) => self.open(&p),
+            Cmd::Visit { side, path, dir, show } => {
+                let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+                // Puede estar en un disco de red apagado: se mira fuera de la interfaz.
+                std::thread::spawn(move || {
+                    let gone = std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+                    let _ = tx.send(match (gone, show, dir) {
+                        (true, ..) => Msg::Gone(path),
+                        (_, false, false) => Msg::Open(path),
+                        // Un disco no tiene carpeta donde enseñarlo.
+                        _ => Msg::Go { side, file: show && path.parent().is_some(), path },
+                    });
+                    ctx.request_repaint();
+                });
+            }
+            Cmd::Forget => {
+                self.frequent.clear();
+                self.note("Olvidadas las carpetas y los archivos frecuentes");
+            }
+            Cmd::Unfilter(side, col) => {
+                self.typing = None;
+                self.focus = side;
+                let t = self.layout.group(side).tab();
+                t.active = col;
+                t.filter(String::new(), l);
             }
             Cmd::Go(side, p) => {
                 self.focus = side;
@@ -972,6 +1147,29 @@ fn tidy(p: &Path) -> PathBuf {
     out
 }
 
+impl App {
+    /// Copiar, cortar y pegar dentro de un cuadro de texto.
+    fn edit_keys(&mut self, raw: &mut egui::RawInput) {
+        let mut paste = false;
+        for e in &mut raw.events {
+            let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { continue };
+            if !modifiers.ctrl || modifiers.alt || modifiers.shift {
+                continue;
+            }
+            match key {
+                Key::C => *e = egui::Event::Copy,
+                Key::X => *e = egui::Event::Cut,
+                Key::V => paste = true,
+                _ => {}
+            }
+        }
+        if paste {
+            self.paste_to = None;
+            self.dnd.paste();
+        }
+    }
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
         if std::mem::take(&mut self.release_pointer) {
@@ -983,30 +1181,35 @@ impl eframe::App for App {
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
         if self.edit.is_some() || self.input.is_some() {
             raw.events.append(&mut self.inject);
-            let mut paste = false;
-            for e in &mut raw.events {
-                let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { continue };
-                if !modifiers.ctrl || modifiers.alt || modifiers.shift {
-                    continue;
-                }
-                match key {
-                    Key::C => *e = egui::Event::Copy,
-                    Key::X => *e = egui::Event::Cut,
-                    Key::V => paste = true,
-                    _ => {}
+            self.edit_keys(raw);
+            return;
+        }
+        if self.finder.is_some() {
+            raw.events.append(&mut self.inject);
+            let mut out = Vec::with_capacity(raw.events.len());
+            for e in std::mem::take(&mut raw.events) {
+                match e {
+                    egui::Event::Key { key, pressed, modifiers, .. } if self.finder_wants(modifiers, key) => {
+                        if pressed {
+                            self.keys.push(Press::Key(modifiers, key));
+                        }
+                    }
+                    e => out.push(e),
                 }
             }
-            if paste {
-                self.paste_to = None;
-                self.dnd.paste();
-            }
+            raw.events = out;
+            self.edit_keys(raw);
             return;
         }
         let keys = &mut self.keys;
         raw.events.retain(|e| match e {
+            egui::Event::Text(t) => {
+                keys.push(Press::Text(t.clone()));
+                false
+            }
             egui::Event::Key { key, pressed, modifiers, .. } => {
                 if *pressed {
-                    keys.push((*modifiers, *key));
+                    keys.push(Press::Key(*modifiers, *key));
                 }
                 *key == Key::Escape
             }
@@ -1037,6 +1240,7 @@ impl eframe::App for App {
         }
         self.focus = self.focus.min(self.layout.count() - 1);
 
+        self.count_visit();
         // Se vigilan las carpetas a la vista.
         let watch = self.layout.groups().iter().flat_map(|g| g.tabs[g.active].cols.iter()).filter(|c| c.loaded && c.error.is_none()).map(|c| c.dir.clone()).collect();
         self.watcher.set(watch);
