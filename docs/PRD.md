@@ -85,7 +85,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * Red (SMB/SFTP/FTP): *streaming* con buffers ajustables (256 KB – 1 MB) con soporte de pausa/reanudación cuando el servidor lo permite.
 
 
-* **Resolución diferida de conflictos:** Si ocurre una colisión de nombres en medio de una cola, **no se pausa el lote**. El conflicto se aparta al final y, al terminar el resto, se muestra una vista compacta lado a lado (tamaño, fecha, miniatura) con acciones rápidas (*Renombrar*, *Sobrescribir si es más nuevo*, *Aplicar a todos*).
+* **Resolución diferida de conflictos:** Si ocurre una colisión de nombres en medio de una cola, **no se pausa el lote**. El conflicto se aparta al final y, al terminar el resto, se muestra una vista compacta lado a lado (tamaño y fecha; la miniatura llega con la fase 4) con acciones rápidas (*Renombrar*, *Sobrescribir si es más nuevo*, *Aplicar a todos*).
 * **Verificación de integridad:** Opción en la cola para verificar copias críticas mediante hash **BLAKE3**.
 * **Seguridad de los datos (no negociable):**
 * Se copia a un archivo temporal en la carpeta de destino y se renombra al terminar: nunca queda a la vista un archivo a medias con el nombre definitivo.
@@ -203,6 +203,7 @@ Cada archivo copiado conserva la referencia a su origen, y el aviso MIT de Özer
 |  | `Ctrl+C` / `X` / `V` | Copiar / Cortar / Pegar (o crear archivo desde portapapeles) |
 |  | `Ctrl+Z` | Deshacer última operación local |
 |  | `Supr` / `Shift+Supr` | Papelera del SO / Borrado permanente |
+|  | `Ctrl+B` / `Ctrl+Shift+B` | Mostrar la bandeja / Llevar la selección a la bandeja |
 |  | `Ctrl+Shift+C` | Copiar ruta completa al portapapeles |
 |  | `Ctrl+Shift+T` | Abrir terminal del sistema en la carpeta actual |
 
@@ -216,7 +217,7 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | --- | --- | --- | --- |
 | **Fase 0** | prototipo | Arrastre real en Wayland en ambos sentidos y **drag-to-split** en `egui`. | **Superada**, también en el equipo real (KDE con Wayland, Intel UHD 770). |
 | **Fase 1** | `v0.1` | Workspace Rust + `egui`, **modo portable (`config.toml`)**, tema oscuro utilitario, *Miller columns* virtualizadas, pestañas, pestañas fijadas, **drag-to-split (Vivaldi)**, **Drag & Drop con el SO** (Wayland y Windows), **File Watcher en tiempo real** y barra lateral con lugares, discos y favoritos. Solo copia: todavía no mueve ni borra. | Abrir carpeta con 50.000 archivos a 60+ FPS, dividir/colapsar paneles arrastrando pestañas y arrastrar archivos hacia y desde Dolphin, el Explorador y el navegador. |
-| **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. |
+| **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. **Superada** en el entorno de desarrollo; falta el equipo real. |
 | **Fase 3** | `v0.3` | `core-search` (`jwalk`/`ignore`), *frecency*, Paleta de comandos (`Ctrl+K`) y filtro en vivo. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. |
 | **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. |
 | **Fase 5** | `v0.5` | `core-vfs` remoto: FTP/FTPS (`suppaftp`), SFTP (`russh`), SMB (`smb2`), archivos `.zip`/`.tar` como carpetas y verificación BLAKE3 en cola. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. |
@@ -305,7 +306,23 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 **En el equipo real, Linux** (KDE con Wayland, Intel UHD 770, escala 1,1): primer fotograma en 30 ms, 25 MB de memoria privada y 60 FPS al desplazar 1150 elementos.
 
-**Windows sin tarjeta gráfica (0.1.1):** con DirectX por software, 96 MB de memoria privada. Falta confirmarla en un Windows real.
+**Windows sin tarjeta gráfica (0.1.1):** con DirectX por software, 96 MB de memoria privada. En el equipo real, dentro de una máquina virtual con Windows 11: primer fotograma en 202 ms, 101 MB, 32 FPS sin tarjeta gráfica, y arrastre correcto con el Explorador en ambos sentidos.
+
+### Fase 2 (versión 0.2.0), en el entorno de desarrollo
+
+| Prueba | Linux (KWin 5.27) | Windows Server |
+| --- | --- | --- |
+| Tests automáticos de seguridad de los datos | Correctos | Correctos |
+| Renombrar, crear, papelera y deshacer | Correcto | Correcto |
+| Cortar, copiar y pegar con otros programas | Correcto, con Dolphin | Correcto, con el portapapeles del sistema |
+| Pegar texto o imagen como archivo | Texto probado | Imagen probada |
+| Arrastrar al Explorador sin perder el original | No aplica | Correcto |
+| Pausar, cancelar y cortar el programa a mitad de 6 GB | Correcto, sin restos | Sin probar |
+| Copiar 60.000 archivos de 2 KB / deshacerlo | 2,3 s / 0,4 s | Sin probar |
+| Memoria privada, carpeta pequeña | 41 MB | 65 MB con OpenGL, 97 MB con DirectX por software |
+| Tamaño del ejecutable | 6,3 MB | 6,3 MB |
+
+**Límites conocidos:** KWin 5 no comunica `Ctrl` ni `Mayús` cuando el arrastre viene de otro programa, así que ahí siempre sale el menú. El historial de deshacer se pierde al cerrar.
 
 ---
 
@@ -313,6 +330,7 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 | Cambio | Motivo |
 | --- | --- |
+| Lo que se sobrescribe va a la papelera | Así `Ctrl+Z` también deshace una sobrescritura |
 | En Windows se usa DirectX 12 si no hay OpenGL 2 | Sin controlador gráfico (máquinas virtuales, por ejemplo) el programa se cerraba sin avisar |
 | La vigilancia de carpetas pasa de la fase 3 a la 1 | En la fase 0, la lista mostraba un archivo que ya no estaba en la carpeta |
 | En Windows, arrastrar hacia fuera solo copia hasta la fase 2 | El Explorador mueve sin preguntar cuando el disco es el mismo |

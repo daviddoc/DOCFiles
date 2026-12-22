@@ -782,6 +782,9 @@ impl App {
                 let n = if self.clash_all { self.clashes.len() } else { 1 }.min(self.clashes.len());
                 let v: Vec<_> = self.clashes.drain(..n).map(|c| (c.c, h)).collect();
                 self.clash_all = false;
+                if self.clashes.is_empty() {
+                    self.status.clear();
+                }
                 if h != Choice::Skip && !v.is_empty() {
                     self.queue.add(Task::Resolve(v));
                 }
