@@ -30,7 +30,7 @@ fn kind(name: &str) -> usize {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "tif" | "tiff" | "heic" | "avif" | "ico" | "raw" | "cr2" | "nef" | "arw" | "dng" | "psd" | "xcf" | "kra" | "ai" => 0,
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "mpg" | "mpeg" | "wmv" | "ogv" | "3gp" | "flv" => 1,
         "mp3" | "m4a" | "aac" | "flac" | "wav" | "ogg" | "oga" | "opus" | "wma" | "aif" | "aiff" | "mid" => 2,
-        "pdf" | "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx" | "odp" | "txt" | "md" | "epub" | "tex" => 3,
+        "pdf" | "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx" | "odp" | "txt" | "md" | "log" | "epub" | "tex" => 3,
         "rs" | "c" | "h" | "cpp" | "cs" | "java" | "kt" | "js" | "ts" | "jsx" | "tsx" | "py" | "sh" | "ps1" | "html" | "htm" | "css" | "scss" | "json" | "xml" | "toml" | "yaml" | "yml" | "sql" | "php" | "go" | "rb" | "lua" => 4,
         "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "iso" | "jar" | "deb" | "rpm" => 5,
         "exe" | "msi" | "dll" | "so" | "appimage" | "apk" | "dmg" | "bat" | "cmd" => 6,

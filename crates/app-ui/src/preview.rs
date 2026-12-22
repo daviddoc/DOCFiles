@@ -49,6 +49,10 @@ impl State {
     fn zoom(&self) -> f32 {
         if self.zoom == 0.0 { 1.0 } else { self.zoom }
     }
+    /// Aplica el salto pendiente, sin pasarse de `total`.
+    fn jump(&mut self, total: f32, view: f32) {
+        self.off.y = (self.off.y + std::mem::take(&mut self.by) * view).clamp(0.0, (total - view).max(0.0));
+    }
     /// `at`: el punto de la vista que no se tiene que mover.
     fn set_zoom(&mut self, z: f32, at: Vec2) {
         let old = self.zoom();
@@ -543,7 +547,7 @@ impl Look {
 
 /// Algo de una sola pieza que puede ser mas grande que la vista.
 fn pan(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, s: &mut State, size: Vec2, f: impl FnOnce(&mut egui::Ui, Rect)) {
-    s.off.y += std::mem::take(&mut s.by) * r.height();
+    s.jump(size.y, r.height());
     let out = ScrollArea::both().id_salt(id).auto_shrink(false).scroll_source(ScrollSource::ALL).scroll_offset(s.off.max(Vec2::ZERO)).show_viewport(ui, |ui, _| {
         let c = Rect::from_min_size(ui.max_rect().min, size.max(r.size()));
         ui.set_min_size(c.size());
@@ -568,11 +572,11 @@ fn flow(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, 
     if let Some(i) = s.go.take() {
         s.off.y = s.heights.iter().take(i).map(|h| h + gap).sum();
     }
-    s.off.y += std::mem::take(&mut s.by) * r.height();
+    let total: f32 = s.heights.iter().map(|h| h + gap).sum();
+    s.jump(total + TOP * 2.0, r.height());
     let mut shift = 0.0;
     let out = ScrollArea::both().id_salt(id).auto_shrink(false).scroll_source(ScrollSource::ALL).scroll_offset(s.off.max(Vec2::ZERO)).show_viewport(ui, |ui, vp| {
         let o = ui.max_rect().min;
-        let total: f32 = s.heights.iter().map(|h| h + gap).sum();
         let x = o.x + ((r.width() - w) / 2.0).max(12.0);
         ui.set_min_size(vec2((w + 24.0).max(r.width()), (total + TOP * 2.0).max(r.height())));
         let (mut y, mut at) = (TOP, None);
@@ -644,8 +648,8 @@ fn grid(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, 
     let (row, side) = (21.0 * z, (h.rows.len().to_string().len() as f32 * 7.5 + 14.0) * z);
     let xs: Vec<f32> = std::iter::once(0.0).chain(h.widths.iter().scan(0.0, |x, w| { *x += (f32::from(*w) * 7.0 + 16.0) * z; Some(*x) })).collect();
     let font = sans(12.5 * z);
-    s.off.y += std::mem::take(&mut s.by) * r.height();
     let area = Rect::from_min_max(r.min + vec2(side, row), r.max);
+    s.jump(h.rows.len() as f32 * row, area.height());
     let mut seen = Rect::NOTHING;
     ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(area.intersect(ui.clip_rect()));
