@@ -22,9 +22,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked
-      - name: Prueba en una ventana real
+      - name: Prueba sin OpenGL (como una máquina virtual)
         shell: pwsh
-        run: ./pruebas/windows.ps1
+        run: ./pruebas/windows.ps1 dx
+      - name: Prueba con OpenGL
+        if: always()
+        shell: pwsh
+        run: ./pruebas/windows.ps1 gl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -3,14 +3,18 @@
 
 mod app;
 mod config;
+mod start;
 mod tab;
 mod view;
 
 use eframe::egui;
 
-fn main() -> eframe::Result {
+fn main() {
     let t0 = std::time::Instant::now();
-    let opts = eframe::NativeOptions {
+    let draw = start::choose();
+    std::panic::set_hook(Box::new(move |p| start::failed(&p.to_string(), draw)));
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("docfiles")
             .with_inner_size([1180.0, 720.0])
@@ -19,5 +23,10 @@ fn main() -> eframe::Result {
             .with_drag_and_drop(false),
         ..Default::default()
     };
-    eframe::run_native("DOCFiles", opts, Box::new(move |cc| Ok(Box::new(app::App::new(cc, t0)))))
+    #[cfg(windows)]
+    start::options(&mut opts, draw);
+    if let Err(e) = eframe::run_native("DOCFiles", opts, Box::new(move |cc| Ok(Box::new(app::App::new(cc, t0))))) {
+        start::failed(&e.to_string(), draw);
+        std::process::exit(1);
+    }
 }

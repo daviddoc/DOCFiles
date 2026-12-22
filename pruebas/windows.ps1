@@ -1,16 +1,28 @@
 # Abre DOCFiles en el escritorio del servidor de compilacion, lo maneja con el raton y comprueba lo que queda en el disco.
+# «dx»: sin OpenGL, como una maquina virtual. «gl»: con el OpenGL de Mesa, como un equipo con tarjeta grafica.
+param([string]$modo = 'dx')
 $ErrorActionPreference = 'Stop'
-$out = New-Item -ItemType Directory -Force salida
-$dir = New-Item -ItemType Directory -Force C:\prueba
+$out = New-Item -ItemType Directory -Force "salida\$modo"
+$dir = New-Item -ItemType Directory -Force "C:\prueba-$modo"
 Copy-Item target\release\docfiles.exe $dir
 New-Item -ItemType File -Force "$dir\portable.flag" | Out-Null
 
-# El servidor no tiene tarjeta grafica: Mesa pone el OpenGL. Solo para la prueba, no va con el programa.
-Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
-7z x mesa.7z -omesa -y | Out-Null
-Copy-Item mesa\x64\*.dll $dir
+if ($modo -eq 'gl') {
+  # El servidor no tiene tarjeta grafica: Mesa pone el OpenGL. Solo para la prueba, no va con el programa.
+  Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
+  7z x mesa.7z -omesa -y | Out-Null
+  Copy-Item mesa\x64\*.dll $dir
+} else {
+  # Lo que hacia la 0.1.0 en un equipo asi: cerrarse. Ahora deja escrito por que.
+  $env:DOCFILES_DIBUJO = 'gl'
+  $v = Start-Process "$dir\docfiles.exe" -PassThru
+  $v.WaitForExit(20000) | Out-Null
+  $env:DOCFILES_DIBUJO = $null
+  "Solo con OpenGL: cerrado = $($v.HasExited), codigo = $($v.ExitCode)"
+  Get-Content "$dir\error.txt" -Encoding utf8
+}
 
-$a = New-Item -ItemType Directory -Force C:\datos\A; $b = New-Item -ItemType Directory -Force C:\datos\B
+$a = New-Item -ItemType Directory -Force "C:\datos-$modo\A"; $b = New-Item -ItemType Directory -Force "C:\datos-$modo\B"
 Set-Content "$a\Año 2026.txt" 'hola'; Set-Content "$a\notas.txt" 'dos'
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -47,7 +59,7 @@ function Comprobar($que, $bien) { if ($bien) { "OK    $que" } else { "FALLO $que
 
 $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 "Pantalla: $($s.Width)x$($s.Height)"
-$p = Start-Process "$dir\docfiles.exe" 'C:\datos' -PassThru -RedirectStandardError "$out\error.txt"
+$p = Start-Process "$dir\docfiles.exe" "C:\datos-$modo" -PassThru -RedirectStandardError "$out\error.txt"
 Start-Sleep 6
 if ($p.HasExited) { Get-Content "$out\error.txt"; throw "El programa se ha cerrado: $($p.ExitCode)" }
 $h = $p.MainWindowHandle
@@ -93,5 +105,8 @@ $p.Refresh(); "Memoria privada: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
 $p.CloseMainWindow() | Out-Null
 Comprobar 'Se cierra bien' ($p.WaitForExit(5000) -and $p.ExitCode -eq 0)
 Comprobar 'Guarda la sesion a su lado' (Test-Path "$dir\sesion.toml")
+$ex.Quit()
+$texto = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\target\release\docfiles.exe"))
+Comprobar 'No necesita Visual C++' ($texto -notmatch '(?i)vcruntime140|msvcp140')
 "Tamano: $([math]::Round((Get-Item target\release\docfiles.exe).Length / 1MB, 1)) MB"
 if ($fallos) { throw "Han fallado: $($fallos -join ', ')" }

@@ -69,10 +69,8 @@ pub struct Config {
 
 impl Config {
     pub fn load() -> Self {
-        let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-        let portable = exe.filter(|d| d.join("config.toml").exists() || d.join("portable.flag").exists());
-        let is_portable = portable.is_some();
-        Self::from_dir(portable.or_else(user_dir), is_portable)
+        let (dir, portable) = place();
+        Self::from_dir(dir, portable)
     }
 
     pub fn from_dir(dir: Option<PathBuf>, portable: bool) -> Self {
@@ -149,6 +147,14 @@ impl Config {
         let tmp = d.join("sesion.toml.tmp");
         std::fs::File::create(&tmp).and_then(|mut f| f.write_all(text.as_bytes())).and_then(|()| std::fs::rename(&tmp, d.join("sesion.toml"))).map_err(|e| e.to_string())
     }
+}
+
+/// La carpeta de la configuracion y si es la del propio programa.
+pub fn place() -> (Option<PathBuf>, bool) {
+    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let portable = exe.filter(|d| d.join("config.toml").exists() || d.join("portable.flag").exists());
+    let is = portable.is_some();
+    (portable.or_else(user_dir), is)
 }
 
 fn user_dir() -> Option<PathBuf> {

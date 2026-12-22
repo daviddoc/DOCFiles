@@ -172,11 +172,16 @@ impl App {
                 }
             });
         }
-        let gpu = cc.gl.as_ref().map_or("?".into(), |gl| {
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut gpu = cc.gl.as_ref().map_or("?".into(), |gl| {
             use eframe::glow::HasContext;
             // SAFETY: el contexto GL es el de la ventana y esta activo aqui.
             unsafe { gl.get_parameter_string(eframe::glow::RENDERER) }
         });
+        #[cfg(windows)]
+        if let Some(r) = &cc.wgpu_render_state {
+            gpu = format!("{} (DirectX)", r.adapter.get_info().name);
+        }
         let mut a = Self {
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
             places: Vec::new(), drives: Vec::new(), col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
@@ -700,6 +705,7 @@ impl eframe::App for App {
         let t = Instant::now();
         if self.first_ms.is_none() {
             self.first_ms = Some(self.t0.elapsed().as_secs_f64() * 1e3);
+            crate::start::STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         self.messages();
         self.drops();

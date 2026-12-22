@@ -2,6 +2,8 @@
 
 pub mod dnd;
 #[cfg(windows)]
+pub mod gl;
+#[cfg(windows)]
 mod win;
 #[cfg(target_os = "linux")]
 mod wl;
@@ -103,7 +105,7 @@ mod sys {
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
     use windows::Win32::System::Threading::GetCurrentProcess;
     use windows::Win32::UI::Shell::*;
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL};
 
     pub fn places() -> Vec<Place> {
         let ids = [(FOLDERID_Profile, "Carpeta personal"), (FOLDERID_Desktop, "Escritorio"), (FOLDERID_Documents, "Documentos"), (FOLDERID_Downloads, "Descargas"), (FOLDERID_Pictures, "Imágenes"), (FOLDERID_Music, "Música"), (FOLDERID_Videos, "Vídeos")];
@@ -141,6 +143,13 @@ mod sys {
         if r.0 as usize > 32 { Ok(()) } else { Err("Windows no sabe con qué abrirlo".into()) }
     }
 
+    /// Un aviso del sistema, para cuando no hay ventana donde ponerlo.
+    pub fn alert(s: &str) {
+        unsafe {
+            MessageBoxW(None, &HSTRING::from(s), w!("DOCFiles"), MB_OK | MB_ICONERROR);
+        }
+    }
+
     pub fn private_bytes() -> Option<u64> {
         let mut m = PROCESS_MEMORY_COUNTERS_EX::default();
         let n = size_of_val(&m) as u32;
@@ -149,7 +158,7 @@ mod sys {
     }
 }
 #[cfg(windows)]
-pub use sys::{drives, open, places, private_bytes};
+pub use sys::{alert, drives, open, places, private_bytes};
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {

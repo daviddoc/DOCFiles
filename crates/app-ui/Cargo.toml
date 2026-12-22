@@ -12,3 +12,8 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "wayl
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# DirectX 12, para los equipos sin OpenGL 2: muchas maquinas virtuales y el escritorio remoto.
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features"] }
+wgpu = { version = "30", default-features = false, features = ["dx12"] }
