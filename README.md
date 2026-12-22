@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.3 (fase 3). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.3.1 (fase 3). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace la 0.3
 
@@ -59,8 +59,18 @@ Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigu
 | `Alt+Inicio` | Carpeta personal |
 | `F5` | Actualizar |
 | `F12` | Medidas de rendimiento e informe |
+| `Ctrl+,` | Ajustes: carpetas primero o no, y archivos ocultos |
 
-En los resultados, `Intro` abre y `Ctrl+Intro` lo muestra en su carpeta.
+En `Ctrl+F` y `Ctrl+P`, con lo elegido:
+
+| Tecla | Acción |
+| --- | --- |
+| `Intro` / `Ctrl+Intro` | Abrirlo / verlo en su carpeta |
+| `Tab` | Vista previa: textos, imágenes (PNG, JPG, WebP, GIF, BMP) y carpetas |
+| `Ctrl+C` / `Ctrl+X` | Copiarlo o cortarlo |
+| `Ctrl+V` | Pegar archivos en la carpeta elegida o, si es un archivo, en la suya |
+| `Ctrl+Mayús+B` | A la bandeja |
+| `Ctrl+Mayús+C` | Copiar su ruta |
 
 Se cambian en `config.toml`, que se crea la primera vez que se abre el programa. Con `modo_vim = true`, `H J K L` mueven como las flechas y el filtro empieza por `/`.
 

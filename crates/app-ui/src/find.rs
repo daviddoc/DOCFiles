@@ -51,6 +51,8 @@ pub struct Finder {
     search: Option<Search>,
     /// Algo ha cambiado en el disco y se esta volviendo a leer: hasta que acabe se deja lo que habia.
     stale: bool,
+    /// Desde cuando se lee el arbol, hasta que se anota en el registro lo que ha tardado.
+    since: Option<std::time::Instant>,
     /// Lo que se acaba de hacer con lo elegido, en lugar de la ayuda.
     pub said: Option<String>,
     look: Option<Previewer>,
@@ -84,7 +86,7 @@ impl App {
         });
         self.edit = None;
         self.input = None;
-        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, stale: false, said: None, look: None, shot: None, state: Results::default() });
+        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, stale: false, since: Some(std::time::Instant::now()), said: None, look: None, shot: None, state: Results::default() });
     }
 
     /// Lo elegido en el buscador, si la lista responde a lo escrito.
@@ -122,6 +124,11 @@ impl App {
         if let Some(s) = &f.search {
             s.query(f.text.trim());
             let r = s.results();
+            if !r.busy && r.seen > 0 {
+                if let Some(t) = f.since.take() {
+                    self.log.push(format!("           búsqueda en {}: {} leídos en {:.1} s", s.root().display(), plural(r.seen, "elemento", "elementos"), t.elapsed().as_secs_f32()));
+                }
+            }
             // Mientras no haya nada del texto nuevo se deja lo anterior, para que la lista no parpadee.
             if r.query != f.text.trim() || (r.busy && r.hits.is_empty() && !f.items.is_empty() && f.made.as_deref() != Some(&r.query)) {
                 return;

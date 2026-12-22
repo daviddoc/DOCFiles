@@ -113,7 +113,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * **Modo Vim opcional** (desactivado por defecto): `H J K L` navegan y solo se filtra con `/`.
 
 
-* **Búsqueda paralela + Frecency:** Búsqueda recursiva multihilo (estilo `fd`; la integración con *Everything* en Windows queda para la fase 6) y salto instantáneo a carpetas frecuentes (estilo `zoxide`).
+* **Búsqueda paralela + Frecency:** Búsqueda recursiva multihilo (estilo `fd`) y salto instantáneo a carpetas frecuentes (estilo `zoxide`).
 * **Spring-loaded folders/tabs:** Mantener un archivo arrastrado ~400 ms sobre una carpeta o pestaña la abre/activa automáticamente.
 * **Drag & Drop bidireccional con el SO:** Arrastrar archivos hacia y desde aplicaciones externas (navegadores, editores, chat). Una imagen arrastrada desde el navegador se guarda como archivo, con su nombre. Al enviar, el programa de destino decide si copia o mueve; DOCFiles nunca borra el original por su cuenta.
 * **Live Sync (File Watcher):** Actualización automática en tiempo real (`inotify` / `ReadDirectoryChangesW`) preservando scroll y selección.
@@ -130,7 +130,7 @@ file-manager/
 └── crates/
     ├── core-vfs/              # Trait VfsProvider: Local, FTP/FTPS (suppaftp), SFTP (russh), SMB (smb2), ZIP/TAR
     ├── core-ops/              # Actor de cola FIFO, copias nativas, conflictos, BLAKE3, Undo
-    ├── core-search/           # Búsqueda paralela (jwalk/ignore), Everything IPC, índice frecency
+    ├── core-search/           # Búsqueda paralela propia, filtro, índice frecency
     ├── core-preview/          # Pipeline asíncrono con CancellationToken (texto, imagen, /tools)
     ├── platform/              # Lo propio de cada SO: arrastre, portapapeles, papelera, unidades, terminal
     └── app-ui/                # Interfaz egui, virtualización, Miller columns, drag-to-split
@@ -194,7 +194,9 @@ Cada archivo copiado conserva la referencia a su origen, y el aviso MIT de Özer
 |  | `Ctrl+P` | Salto rápido por *frecency* (estilo `zoxide`) |
 |  | `Ctrl+F` | Búsqueda recursiva paralela en carpeta actual |
 |  | Escribir directo o `/` | Filtro en vivo en la carpeta actual (`Esc` lo borra) |
+|  | `Tab`, en el buscador | Vista previa de lo elegido |
 |  | `Ctrl+K` | Paleta de comandos |
+|  | `Ctrl+,` | Ajustes |
 | **Pestañas y Paneles** | `Ctrl+T` / `Ctrl+W` | Nueva pestaña / Cerrar pestaña |
 |  | `Tab` | Cambiar foco entre panel izquierdo y derecho (en Dual Pane) |
 |  | `Ctrl+\` | Alternar Dual Pane por teclado (complemento al drag-to-split) |
@@ -333,6 +335,17 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | Filtro, paleta, búsqueda y frecuentes en Windows Server | Correctos, con DirectX y con OpenGL |
 | Tamaño del ejecutable | 6,4 MB |
 
+### Búsqueda en Windows (versión 0.3.1), disco `C:` de 1.466.000 elementos
+
+| Prueba | Windows Server, 4 núcleos |
+| --- | --- |
+| Primera lectura, con el disco en frío | 386 s (disco virtual lento; falta medirlo en el equipo real) |
+| Lectura siguiente | 6,6 s |
+| Cambiar el texto | entre 0,5 y 1,1 s |
+| 32 hilos en lugar de 4 | No mejora en frío (409 s) y empeora después (15,5 s) |
+
+El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
+
 **Límites conocidos:** KWin 5 no comunica `Ctrl` ni `Mayús` cuando el arrastre viene de otro programa, así que ahí siempre sale el menú. El historial de deshacer se pierde al cerrar.
 
 ---
@@ -344,7 +357,11 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | Con un filtro, `Enter` abre directamente | Una pulsación menos: filtrar e `Intro` basta para entrar |
 | Búsqueda propia en lugar de `jwalk`/`ignore` | Son unas 300 líneas, y evita sumar librerías al ejecutable |
 | `Ctrl+G` deja de ser otro atajo para saltar | Cada acción tiene un solo atajo, que se puede cambiar |
-| Integración con *Everything*, a la fase 6 | La búsqueda propia ya es rápida, y depende de otro programa |
+| Se elimina la integración con *Everything* | Decisión del usuario: basta con la búsqueda propia |
+| El buscador enseña, copia, corta, pega y manda a la bandeja | Petición del usuario: trabajar con lo encontrado sin salir de él |
+| Cuadro de ajustes (`Ctrl+,`) | Petición del usuario: elegir si las carpetas van primero, en las listas y en el buscador |
+| La vista previa de texto, imágenes y carpetas se adelanta en el buscador | La fase 4 la lleva a las columnas y a Quick Look |
+| Los fallos al leer un archivo dañado ya no cierran el programa | Con vistas previas se leen archivos de cualquier origen |
 | Lo que se sobrescribe va a la papelera | Así `Ctrl+Z` también deshace una sobrescritura |
 | En Windows se usa DirectX 12 si no hay OpenGL 2 | Sin controlador gráfico (máquinas virtuales, por ejemplo) el programa se cerraba sin avisar |
 | La vigilancia de carpetas pasa de la fase 3 a la 1 | En la fase 0, la lista mostraba un archivo que ya no estaba en la carpeta |
