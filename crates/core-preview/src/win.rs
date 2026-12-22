@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use windows::core::{Interface, Result, HSTRING};
+use windows::core::{Result, HSTRING};
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
 use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
 use windows::Storage::StorageFile;
@@ -17,9 +17,14 @@ pub fn start() {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
 }
 
+/// Estas funciones solo entienden rutas completas, con barras invertidas y sin «..».
+fn whole(p: &Path) -> HSTRING {
+    HSTRING::from(std::path::absolute(p).unwrap_or_else(|_| p.into()).as_os_str())
+}
+
 /// La primera pagina en PNG y cuantas hay.
 pub fn pdf(p: &Path, side: u32) -> Result<(Vec<u8>, u32)> {
-    let f = StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_os_str()))?.join()?;
+    let f = StorageFile::GetFileFromPathAsync(&whole(p))?.join()?;
     let d = PdfDocument::LoadFromFileAsync(&f)?.join()?;
     let page = d.GetPage(0)?;
     let s = page.Size()?;
@@ -44,7 +49,7 @@ pub fn pdf(p: &Path, side: u32) -> Result<(Vec<u8>, u32)> {
 pub fn thumb(p: &Path, side: i32) -> Result<(Vec<u8>, [usize; 2])> {
     // SAFETY: llamadas normales de COM y GDI; todo lo que se pide se suelta al final.
     unsafe {
-        let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(p.as_os_str()), None)?;
+        let f: IShellItemImageFactory = SHCreateItemFromParsingName(&whole(p), None)?;
         let h = f.GetImage(SIZE { cx: side, cy: side }, SIIGBF_THUMBNAILONLY)?;
         let mut b = BITMAP::default();
         GetObjectW(HGDIOBJ(h.0), size_of::<BITMAP>() as i32, Some((&raw mut b).cast()));
@@ -69,7 +74,6 @@ pub fn thumb(p: &Path, side: i32) -> Result<(Vec<u8>, [usize; 2])> {
                 c[3] = 255;
             }
         }
-        let _ = f.as_raw();
         Ok((px, [w as usize, hh as usize]))
     }
 }

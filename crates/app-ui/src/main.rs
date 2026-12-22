@@ -15,6 +15,7 @@ use eframe::egui;
 
 fn main() {
     let t0 = std::time::Instant::now();
+    start::memory();
     let draw = start::choose();
     std::panic::set_hook(Box::new(move |p| {
         if std::thread::current().name() == Some(core_preview::THREAD) {

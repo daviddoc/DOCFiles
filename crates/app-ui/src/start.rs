@@ -16,6 +16,25 @@ pub enum Draw {
     Dx,
 }
 
+/// La libreria de C de Linux se queda con la memoria de los bloques grandes ya soltados, y las fotos lo son. Asi la devuelve al momento.
+pub fn memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn mallopt(what: i32, value: i32) -> i32;
+        }
+        const TRIM: i32 = -1;
+        const MMAP: i32 = -3;
+        const ARENAS: i32 = -8;
+        // SAFETY: se llama antes de crear ningun hilo.
+        unsafe {
+            mallopt(MMAP, 1 << 20);
+            mallopt(TRIM, 4 << 20);
+            mallopt(ARENAS, 2);
+        }
+    }
+}
+
 pub fn choose() -> Draw {
     #[cfg(windows)]
     {

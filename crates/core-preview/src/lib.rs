@@ -336,12 +336,19 @@ fn pdf(path: &Path, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> (What, String) 
     let no = |s: String| (What::Nothing(s), String::new());
     let show = |b: Vec<u8>| picture(io::Cursor::new(b), ImageFormat::Png).ok();
     #[cfg(windows)]
-    if let Ok((b, n)) = win::pdf(path, SIDE) {
-        if let Some(w) = show(b) {
-            return (w, pages(n));
+    let own = match win::pdf(path, SIDE) {
+        Ok((b, n)) => {
+            if let Some(w) = show(b) {
+                return (w, pages(n));
+            }
+            String::new()
         }
-    }
+        Err(e) => e.message(),
+    };
     let Some(exe) = tools::find("pdftoppm", dirs) else {
+        #[cfg(windows)]
+        return no(format!("No se puede ver el PDF. {own}"));
+        #[cfg(not(windows))]
         return no("Para ver los PDF hace falta Poppler (pdftoppm)".into());
     };
     let side = SIDE.to_string();
@@ -535,7 +542,7 @@ mod tests {
             assert!(matches!(p.what, What::Image { .. }) && p.extra == "00:01", "{}", p.extra);
         }
         #[cfg(windows)]
-        assert!(win::thumb(&d.canonicalize().unwrap().join("foto.png").to_string_lossy().trim_start_matches(r"\\?\").as_ref(), 256).is_ok());
+        assert!(win::thumb(&d.join("foto.png"), 256).is_ok());
     }
     impl What {
         fn is_nothing(&self) -> bool {
