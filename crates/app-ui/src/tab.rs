@@ -235,7 +235,8 @@ impl Tab {
         let last = col.entries.len() as isize - 1;
         let to = match col.cursor {
             Some(i) => (i as isize).saturating_add(by).clamp(0, last),
-            None if by < 0 => last,
+            // Sin cursor: Fin y Flecha arriba van al ultimo; Inicio y Flecha abajo, al primero.
+            None if by > isize::MAX / 4 || (by < 0 && by > isize::MIN / 4) => last,
             None => 0,
         };
         col.reveal = true;
@@ -502,8 +503,11 @@ mod tests {
         let t = T::new();
         let mut tab = Tab::open(&t.dir, &t.l);
         t.settle(&mut tab);
-        tab.click(0, 0, false, false, &t.l);
-        tab.click(0, 2, false, true, &t.l);
+        tab.step(isize::MAX / 2, false, &t.l);
+        assert_eq!(tab.col().cursor, Some(2));
+        tab.step(isize::MIN / 2, false, &t.l);
+        assert_eq!(tab.col().cursor, Some(0));
+        tab.step(isize::MAX / 2, true, &t.l);
         assert_eq!((tab.col().sel.len(), tab.cols.len()), (3, 1));
         tab.click(0, 1, true, false, &t.l);
         assert_eq!(tab.col().sel.iter().copied().collect::<Vec<_>>(), [0, 2]);

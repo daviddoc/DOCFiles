@@ -124,11 +124,13 @@ impl App {
             .filter(|p| !p.pestanas.is_empty())
             .map(|p| TabGroup { tabs: p.pestanas.iter().map(|t| Tab::chain(&t.raiz, &t.carpeta, t.fijada, &loader)).collect(), active: p.activa.min(p.pestanas.len() - 1) })
             .collect();
+        let mut focus = s.foco;
         let arg = std::env::args_os().nth(1).map(|a| tidy(Path::new(&a)));
         if panes.is_empty() {
             panes.push(TabGroup::one(Tab::open(arg.as_deref().unwrap_or(&home()), &loader)));
         } else if let Some(a) = arg {
-            panes[0].insert(usize::MAX, Tab::open(&a, &loader));
+            focus = focus.min(panes.len() - 1);
+            panes[focus].insert(usize::MAX, Tab::open(&a, &loader));
         }
         let layout = match (panes.pop(), panes.pop()) {
             (Some(right), Some(left)) => PaneLayout::Split { left, right, ratio: s.proporcion.clamp(0.15, 0.85) },
@@ -176,7 +178,7 @@ impl App {
             unsafe { gl.get_parameter_string(eframe::glow::RENDERER) }
         });
         let mut a = Self {
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: s.foco.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
+            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
             places: Vec::new(), drives: Vec::new(), col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
@@ -563,6 +565,7 @@ impl App {
             let p = tidy(&p);
             let _ = tx.send(match std::fs::metadata(&p) {
                 Ok(m) => Msg::Go { side, path: p, file: !m.is_dir() },
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Msg::Note(format!("No existe {}", p.display())),
                 Err(e) => Msg::Note(format!("{}: {}", p.display(), core_ops::explain(&e))),
             });
             ctx.request_repaint();
@@ -621,7 +624,7 @@ impl App {
             self.first_ms.unwrap_or(0.0), platform::private_bytes().map_or("?".into(), |m| format!("{:.0} MB", m as f64 / 1048576.0)),
         );
         if let Some((fps, ms, n)) = self.measured {
-            s += &format!("Desplazar {n} elementos: {fps:.0} FPS, {ms:.2} ms de CPU por fotograma\n");
+            s += &format!("Desplazar {}: {fps:.0} FPS, {ms:.2} ms de CPU por fotograma\n", plural(n, "elemento", "elementos"));
         }
         s + "\nRegistro:\n" + &self.log.join("\n") + "\n"
     }
@@ -637,7 +640,16 @@ impl App {
 }
 
 pub fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+    let d = n.to_string();
+    let mut t = String::new();
+    for (i, c) in d.chars().enumerate() {
+        // En espanol, el punto de los millares empieza en las cinco cifras.
+        if i > 0 && d.len() > 4 && (d.len() - i) % 3 == 0 {
+            t.push('.');
+        }
+        t.push(c);
+    }
+    format!("{t} {}", if n == 1 { one } else { many })
 }
 
 fn home() -> PathBuf {
@@ -705,6 +717,8 @@ impl eframe::App for App {
 
         if self.queue.pending() > 0 {
             self.ctx.request_repaint_after(Duration::from_millis(100));
+        } else {
+            self.closing = false;
         }
         if ui.input(|i| i.viewport().close_requested()) && self.queue.pending() > 0 && !self.closing {
             self.closing = true;
@@ -740,6 +754,12 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn plurales() {
+        assert_eq!(plural(1, "a", "b"), "1 a");
+        assert_eq!(plural(1234, "a", "b"), "1234 b");
+        assert_eq!(plural(1234567, "a", "b"), "1.234.567 b");
+    }
     #[test]
     fn rutas_sin_puntos() {
         assert_eq!(tidy(Path::new("/a/b/../c/./d")), tidy(Path::new("/a/c/d")));

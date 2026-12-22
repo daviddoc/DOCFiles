@@ -405,7 +405,8 @@ impl App {
                                     // Se elige al pulsar, sin esperar a soltar. Lo ya elegido no, para poder arrastrarlo entero.
                                     if resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) && plain && !sel {
                                         self.cmds.push(click(false, false));
-                                    } else if resp.clicked() && (!plain || col.sel.len() > 1 || (sel && c != active)) {
+                                    // Sin elegir aun: pulsar y soltar cayeron en el mismo fotograma (un toque en el panel tactil).
+                                    } else if resp.clicked() && (!plain || !sel || col.sel.len() > 1 || c != active) {
                                         self.cmds.push(click(m.command, m.shift));
                                     }
                                     if resp.double_clicked() && !e.dir {
@@ -637,7 +638,7 @@ impl App {
                     ui.label(dim(format!("Sin arrastre con otras aplicaciones: {e}")));
                 }
                 ui.label(dim(match self.measured {
-                    Some((fps, ms, n)) => format!("Desplazar {n} elementos: {fps:.0} FPS, {ms:.2} ms de CPU"),
+                    Some((fps, ms, n)) => format!("{}: {fps:.0} FPS, {ms:.2} ms de CPU", plural(n, "elemento", "elementos")),
                     None if self.measure.is_some() => "Midiendo…".into(),
                     None => "Abre una carpeta grande y mide.".into(),
                 }));

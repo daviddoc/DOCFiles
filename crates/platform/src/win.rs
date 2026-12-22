@@ -15,7 +15,7 @@ use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::{
     IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_HDROP, CF_UNICODETEXT, DROPEFFECT,
-    DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE,
+    DROPEFFECT_COPY, DROPEFFECT_NONE,
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
@@ -56,7 +56,6 @@ impl Dnd {
         self.own.store(true, Relaxed);
         let r = unsafe { self.drag(paths) };
         self.own.store(false, Relaxed);
-        // «Mover» lo hace el destino (el Explorador); DOCFiles nunca borra el original.
         let _ = self.tx.send(match r {
             Ok(e) => Ev::SourceEnd(e != DROPEFFECT_NONE),
             Err(e) => Ev::DropFailed(e.message()),
@@ -69,8 +68,9 @@ impl Dnd {
         let list: Vec<*const ITEMIDLIST> = ids.iter().map(|p| p.cast_const()).collect();
         let r = SHCreateShellItemArrayFromIDLists(&list)
             .and_then(|a| a.BindToHandler::<_, IDataObject>(None, &BHID_DataObject))
+            // Solo copiar: con «mover» permitido, el Explorador mueve sin preguntar cuando el disco es el mismo.
             // Sin origen propio, el Explorador pone el suyo y dibuja la imagen del arrastre.
-            .and_then(|d| SHDoDragDrop(Some(self.hwnd), &d, None, DROPEFFECT_COPY | DROPEFFECT_MOVE));
+            .and_then(|d| SHDoDragDrop(Some(self.hwnd), &d, None, DROPEFFECT_COPY));
         for i in ids {
             ILFree(Some(i));
         }
