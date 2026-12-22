@@ -23,6 +23,8 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked
       - name: Medir la búsqueda en un disco entero
+        # Tarda varios minutos: solo si se pide a mano.
+        if: github.event_name == 'workflow_dispatch'
         env:
           DOCFILES_MEDIR: 'C:\'
         run: cargo test --release --locked -p core-search medir -- --ignored --nocapture
