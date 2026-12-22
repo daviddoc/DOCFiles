@@ -1,0 +1,309 @@
+# PRD: Gestor de Archivos Nativo, Portable y de Alto Rendimiento
+
+**Versión del documento:** 1.1 (22 de diciembre de 2026)
+
+**Nombre de trabajo:** DOCFiles (provisional)
+
+**Plataformas objetivo:** Windows 10/11 (x64) y Linux (x64/ARM64, X11 y Wayland)
+
+**Stack principal:** Rust + `egui` (GPU-accelerated), confirmado en la fase 0
+
+**Punto de partida:** proyecto nuevo que reutiliza módulos de rustyfiles (licencia MIT). Los cambios respecto a la versión 1.0 están en la sección 10.
+
+---
+
+## 1. Visión y Objetivos No Negociables
+
+Construir un gestor de archivos multiplataforma orientado a la **eficiencia extrema y cero fricción**. El usuario debe poder localizar, previsualizar y operar sobre cualquier archivo local o remoto en milisegundos, minimizando el uso del ratón y eliminando tiempos de espera.
+
+### Presupuesto Técnico (KPIs)
+
+| Métrica | Objetivo | Estrategia |
+| --- | --- | --- |
+| **Tamaño del binario** | **≤ 15 MB** (ideal: 10 MB) | Compilación en Rust (`opt-level="z"`, `lto="fat"`, `strip=true`), sin WebView ni librerías multimedia embebidas. Referencia medida: 5,4 MB el prototipo de la fase 0; 9,99 MB una lista mínima con las librerías principales enlazadas. |
+| **Memoria privada (reposo)** | **≤ 80 MB** (ideal: 50 MB) | Listas virtualizadas, caché de miniaturas acotada y liberación agresiva de buffers. Se mide la memoria privada, no la residente, que incluye la del controlador gráfico. |
+| **Fluidez de interfaz** | **60 – 120 FPS** | Renderizado directo en GPU (`wgpu`/`glow`) con virtualización estricta (soporte fluido para +100.000 archivos por carpeta). |
+| **Tiempo de arranque** | **< 150 ms** | Carga perezosa (*lazy loading*) de conexiones de red, plugins externos e índice de *frecency*. |
+| **Portabilidad** | **100% Real, desde la fase 1** | Modo portable automático si existe `config.toml` o `portable.flag` junto al ejecutable: configuración, *frecency*, sesiones, historial y cachés se guardan a su lado (cero escritura en Registro o `~/.config`). Si esa carpeta es de solo lectura, se avisa y no se escribe en otro sitio. |
+
+---
+
+## 2. Diseño Visual y Principios UX ("Dark Utilitarian")
+
+Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Sublime Text, Blender, Linear). **Prohibido el *AI Slop*** (degradados decorativos, sombras difusas, *glassmorphism*, exceso de *padding* o animaciones lentas).
+
+* **Paleta de colores base:**
+* Fondo principal (listas): `#121214`
+* Fondo secundario (barra lateral, pestañas, pie): `#18181B`
+* Bordes estructurales (1px sólidos, sin sombras): `#27272A`
+* Texto primario: `#E4E4E7` | Texto secundario (tamaños/fechas): `#A1A1AA`
+* Color de acento (foco activo y selección): único tono sobrio personalizable (ej. `#3B82F6` o `#EAB308`).
+
+
+* **Tipografía:** Sans-serif geométrica limpia para nombres y **números tabulares (`tabular-nums`)** obligatorios en columnas de tamaño, fecha y permisos.
+* **Cero animaciones bloqueantes:** Transiciones instantáneas (0 ms) o micro-feedback < 60 ms.
+* **Sin modales intrusivos:** Renombrado *inline* directo sobre el nombre, búsquedas y paleta de comandos en barras flotantes descartables con `Esc`, y notificaciones no bloqueantes en la barra de estado.
+
+---
+
+## 3. Especificación Funcional
+
+### 3.1. Layout, Pestañas y Navegación
+
+* **Miller Columns virtuales:** Navegación jerárquica horizontal con scroll fluido y columna derecha de vista previa integrada.
+* **Dual Pane opcional (Drag-to-Split estilo Vivaldi):**
+* Arranque en 1 panel por defecto con barra de pestañas superior.
+* Arrastrar cualquier pestaña hacia el borde izquierdo o derecho del área de contenido muestra una zona de acoplamiento translúcida; al soltar, divide la ventana en 2 paneles independientes con divisor redimensionable.
+* Arrastrar la última pestaña de vuelta o cerrarla colapsa automáticamente a 1 panel.
+
+
+* **Gestión de Pestañas y Sesiones:**
+* **Pestañas fijadas (*Pinned Tabs*):** Compactas a la izquierda, protegidas contra cierre accidental.
+* **Favoritos / Anclados:** Barra lateral con carpetas fijadas, conexiones de red y unidades detectadas en caliente (*hot-plug*) con barra de espacio libre y botón de expulsión segura.
+* **Workspaces:** Guardar y restaurar conjuntos completos de pestañas, pestañas fijadas y estado de paneles (1 o 2).
+
+
+* **Breadcrumbs interactivos:** Clic en cada segmento para subir, desplegable para carpetas hermanas y `Ctrl+L` para edición directa de rutas (locales o `smb://`, `ftp://`, `ftps://`, `sftp://`).
+
+### 3.2. Vista Previa (Inline + Quick Look)
+
+* **Preview integrado:** La última columna de las *Miller columns* muestra el archivo seleccionado al instante.
+* **Quick Look con `Espacio`:**
+* Sobre un **archivo:** Abre/cierra un visor flotante centrado para lectura rápida (código con resaltado ligero, imágenes PNG/JPG/WebP, metadatos).
+* Sobre una **carpeta:** Muestra una ficha instantánea con tamaño total calculado en vivo, conteo de elementos y fecha de modificación.
+
+
+* **Cancelación inmediata:** Todo cambio de foco dispara un `CancellationToken` que aborta la lectura/decodificación previa al milisegundo.
+* **Extensibilidad ligera:** Formatos pesados (vídeo, PDF, Office) se delegan a binarios externos opcionales en el `PATH` o en una carpeta local `/tools` (ej. FFmpeg, Poppler), manteniendo el ejecutable principal diminuto.
+
+### 3.3. Motor de Operaciones y Copia Secuencial
+
+* **Cola FIFO por destino:** Los *trabajos* de copia y movimiento se ejecutan **uno detrás de otro** en cada disco físico o destino de red. Dos trabajos que no comparten disco ni servidor pueden avanzar a la vez.
+* **Paralelismo dentro de cada trabajo:** En SSD, los archivos pequeños de un mismo trabajo se copian con varios hilos. En discos mecánicos se copia de uno en uno. En red, pocas transferencias simultáneas y configurables.
+* **Ruta rápida nativa vs. Streaming VFS:**
+* Local-a-Local: llamadas nativas del SO (`CopyFileEx` en Windows; en Linux, `copy_file_range` por bloques, para informar del progreso y poder cancelar, con copia normal como alternativa si el sistema de archivos no lo admite).
+* Red (SMB/SFTP/FTP): *streaming* con buffers ajustables (256 KB – 1 MB) con soporte de pausa/reanudación cuando el servidor lo permite.
+
+
+* **Resolución diferida de conflictos:** Si ocurre una colisión de nombres en medio de una cola, **no se pausa el lote**. El conflicto se aparta al final y, al terminar el resto, se muestra una vista compacta lado a lado (tamaño, fecha, miniatura) con acciones rápidas (*Renombrar*, *Sobrescribir si es más nuevo*, *Aplicar a todos*).
+* **Verificación de integridad:** Opción en la cola para verificar copias críticas mediante hash **BLAKE3**.
+* **Seguridad de los datos (no negociable):**
+* Se copia a un archivo temporal en la carpeta de destino y se renombra al terminar: nunca queda a la vista un archivo a medias con el nombre definitivo.
+* Al mover entre discos, el original se borra solo cuando la copia está completa y comprobada.
+* Nada se sobrescribe sin una decisión explícita del usuario.
+* Cada trabajo queda anotado en un diario: si el programa se cierra a mitad, al volver a abrirlo se informa de lo que quedó pendiente.
+* Estas reglas tienen tests automáticos (disco lleno, permisos, cancelación, nombres repetidos, enlaces simbólicos, carpeta dentro de sí misma).
+
+
+* **Operaciones avanzadas:**
+* **Bandeja temporal (*Shelf*):** Zona colapsable para acumular archivos de distintas rutas y operarlos juntos.
+* **Renombrado masivo (*Bulk Rename*):** Buscar/reemplazar, regex, contadores, fechas y vista previa en vivo.
+* **Deshacer (`Ctrl+Z`):** Historial reversible para renombrados y movimientos locales.
+* **Papelera nativa:** `Supr` envía a la papelera del SO (`trash`); `Shift+Supr` elimina definitivamente.
+* **Comparación de paneles:** Resaltado visual de diferencias (faltantes, más nuevos, distinto tamaño) en modo Dual Pane.
+
+
+
+### 3.4. Micro-interacciones de Cero Fricción
+
+* **Creación rápida con rutas anidadas:** Un único input *inline* (`Ctrl+N`) que crea carpetas intermedias y archivo de golpe (`docs/2026/notas.md`) o solo carpeta si termina en `/`.
+* **Pegar portapapeles como archivo (`Ctrl+V`):** Si el portapapeles contiene una imagen o texto plano, genera automáticamente `paste_YYYY-MM-DD_HHMMSS.png` o `.txt` en la carpeta activa.
+* **Filtro en vivo:** Empezar a escribir en cualquier lista filtra los elementos visibles al instante sin abrir diálogos. Por eso ninguna letra suelta es un atajo.
+* Con el filtro activo, `Espacio` escribe un espacio. `Enter` o una flecha devuelven el foco a la lista filtrada, donde `Espacio` vuelve a abrir Quick Look. `Esc` borra el filtro.
+* **Modo Vim opcional** (desactivado por defecto): `H J K L` navegan y solo se filtra con `/`.
+
+
+* **Búsqueda paralela + Frecency:** Búsqueda recursiva multihilo (estilo `fd` / integración automática con *Everything* en Windows si está activo) y salto instantáneo a carpetas frecuentes (estilo `zoxide`).
+* **Spring-loaded folders/tabs:** Mantener un archivo arrastrado ~400 ms sobre una carpeta o pestaña la abre/activa automáticamente.
+* **Drag & Drop bidireccional con el SO:** Arrastrar archivos hacia y desde aplicaciones externas (navegadores, editores, chat). Una imagen arrastrada desde el navegador se guarda como archivo, con su nombre. Al enviar, el programa de destino decide si copia o mueve; DOCFiles nunca borra el original por su cuenta.
+* **Live Sync (File Watcher):** Actualización automática en tiempo real (`inotify` / `ReadDirectoryChangesW`) preservando scroll y selección.
+* **Extras ligeros:** Indicadores pasivos de estado Git en segundo plano, selección por patrón (`*.ext`), menú contextual híbrido (propio ultrarrápido + acceso al menú nativo del SO), "Abrir con..." con memoria de uso, herramientas externas configurables y "Abrir terminal aquí".
+
+---
+
+## 4. Arquitectura de Software (Rust Workspace)
+
+```text
+file-manager/
+├── Cargo.toml                 # Workspace + perfiles de optimización agresiva
+├── config.toml                # Configuración portable (atajos, tema, favoritos, tools)
+└── crates/
+    ├── core-vfs/              # Trait VfsProvider: Local, FTP/FTPS (suppaftp), SFTP (russh), SMB (smb2), ZIP/TAR
+    ├── core-ops/              # Actor de cola FIFO, copias nativas, conflictos, BLAKE3, Undo
+    ├── core-search/           # Búsqueda paralela (jwalk/ignore), Everything IPC, índice frecency
+    ├── core-preview/          # Pipeline asíncrono con CancellationToken (texto, imagen, /tools)
+    ├── platform/              # Lo propio de cada SO: arrastre, portapapeles, papelera, unidades, terminal
+    └── app-ui/                # Interfaz egui, virtualización, Miller columns, drag-to-split
+
+```
+
+### Abstracciones Clave
+
+1. **Capa VFS Unificada (`core-vfs`):** Todas las fuentes implementan un mismo *trait* (`list_dir`, `stat`, `open_read`, `open_write`, `mkdir`, `remove`, `rename`), declara qué admite cada una (reanudar, renombrar en el servidor, permisos) y acepta cancelación. La UI y el motor de copia operan de forma idéntica sobre discos locales, servidores SMB/FTP y archivos `.zip`/`.tar`.
+2. **Árbol de Layout (`app-ui`):**
+```rust
+enum PaneLayout {
+    Single(TabGroup),
+    Split { left: TabGroup, right: TabGroup, ratio: f32 },
+}
+
+```
+
+
+3. **Comunicación sin bloqueos:** La UI nunca ejecuta I/O en el hilo de renderizado. Toda lectura de directorio, cálculo de tamaño, estado Git o preview corre en un *pool* de hilos de trabajo y envía actualizaciones mediante canales acotados (*bounded channels*) que despiertan el repintado de `egui`.
+4. **Arrastre del sistema (`platform`):** `winit` 0.30, la base de `egui`, no implementa el arrastre en Wayland, y en ningún sistema permite iniciarlo hacia fuera. Se resuelve con un módulo propio que comparte la conexión de la ventana:
+
+| Sistema | Recibir | Enviar | Estado |
+| --- | --- | --- | --- |
+| Linux, Wayland | Módulo propio (`wl_data_device`) | Módulo propio | Probado en la fase 0, también en el equipo real |
+| Windows | `winit` | OLE (`DoDragDrop`) | Fase 1 |
+| Linux, X11 | `winit` | XDND | Fase 6 |
+
+### Librerías de red
+
+| Protocolo | Librería | Motivo |
+| --- | --- | --- |
+| FTP / FTPS | `suppaftp` | Solo cubre estos dos, no SFTP |
+| SFTP | `russh` + `russh-sftp` | Rust puro; es la opción que usa rustyfiles |
+| SMB 2/3 | `smb2` | Rust puro y con licencia MIT/Apache, en lugar de `libsmb2`, que está en C |
+
+En Windows, las rutas `\\servidor\recurso` se abren además con el cliente del propio sistema.
+
+### Código reutilizado de rustyfiles
+
+| Módulo de origen | Uso en DOCFiles |
+| --- | --- |
+| `rf-core/rename.rs` | Renombrado masivo |
+| `rf-core/panecompare.rs` | Comparación de paneles |
+| `rf-core/freedesktop_trash.rs` | Papelera en Linux |
+| `rf-core/shelf.rs` | Bandeja temporal |
+| `rf-core/sort.rs` | Ordenación de listas |
+| `rf-win/sftp.rs` | Cliente SFTP |
+
+Cada archivo copiado conserva la referencia a su origen, y el aviso MIT de Özer Güzel se incluye en el repositorio y en la ventana «Acerca de». Los textos en turco se traducen. No se sigue la rama del proyecto original: se toma una copia de una versión concreta.
+
+---
+
+## 5. Mapa de Atajos de Teclado (Default)
+
+| Categoría | Atajo | Acción |
+| --- | --- | --- |
+| **Navegación** | `Flechas` | Moverse por *Miller columns* (entrar/subir/seleccionar) |
+|  | `Espacio` | **Quick Look** (visor flotante para archivo / ficha de tamaño para carpeta) |
+|  | `Ctrl+L` | Editar ruta en *breadcrumbs* |
+|  | `Ctrl+P` / `Ctrl+G` | Salto rápido por *frecency* (estilo `zoxide`) |
+|  | `Ctrl+F` | Búsqueda recursiva paralela en carpeta actual |
+|  | Escribir directo o `/` | Filtro en vivo en la carpeta actual (`Esc` lo borra) |
+|  | `Ctrl+K` | Paleta de comandos |
+| **Pestañas y Paneles** | `Ctrl+T` / `Ctrl+W` | Nueva pestaña / Cerrar pestaña |
+|  | `Tab` | Cambiar foco entre panel izquierdo y derecho (en Dual Pane) |
+|  | `Ctrl+\` | Alternar Dual Pane por teclado (complemento al drag-to-split) |
+| **Operaciones** | `Ctrl+N` | Crear archivo o carpeta (soporta rutas anidadas `a/b/c.txt`) |
+|  | `F2` | Renombrado *inline* (`Shift+F2` para *Bulk Rename*) |
+|  | `Ctrl+C` / `X` / `V` | Copiar / Cortar / Pegar (o crear archivo desde portapapeles) |
+|  | `Ctrl+Z` | Deshacer última operación local |
+|  | `Supr` / `Shift+Supr` | Papelera del SO / Borrado permanente |
+|  | `Ctrl+Shift+C` | Copiar ruta completa al portapapeles |
+|  | `Ctrl+Shift+T` | Abrir terminal del sistema en la carpeta actual |
+
+Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten atajo, el programa lo avisa al arrancar.
+
+---
+
+## 6. Hoja de Ruta de Implementación
+
+| Fase | Versión | Entregables Principales | Criterio de Salida (Done) |
+| --- | --- | --- | --- |
+| **Fase 0** | prototipo | Arrastre real en Wayland en ambos sentidos y **drag-to-split** en `egui`. | **Superada**, también en el equipo real (KDE con Wayland, Intel UHD 770). |
+| **Fase 1** | `v0.1` | Workspace Rust + `egui`, **modo portable (`config.toml`)**, tema oscuro utilitario, *Miller columns* virtualizadas, pestañas, pestañas fijadas, **drag-to-split (Vivaldi)** y **Drag & Drop con el SO** (Wayland y Windows). Todavía no mueve ni borra. | Abrir carpeta con 50.000 archivos a 60+ FPS, dividir/colapsar paneles arrastrando pestañas y arrastrar archivos hacia y desde Dolphin, el Explorador y el navegador. |
+| **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf* y diario de operaciones. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. |
+| **Fase 3** | `v0.3` | `core-search` (`jwalk`/`ignore`), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y File Watcher en tiempo real. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. |
+| **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. |
+| **Fase 5** | `v0.5` | `core-vfs` remoto: FTP/FTPS (`suppaftp`), SFTP (`russh`), SMB (`smb2`), archivos `.zip`/`.tar` como carpetas y verificación BLAKE3 en cola. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. |
+| **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido y *builds* portables Win/Linux. | Binario release ≤ 15 MB en Windows y Linux, probado en uso diario. |
+
+---
+
+Tamaño, memoria y arranque se miden al cerrar **cada** fase, no solo al final.
+
+---
+
+## 7. Configuración de Compilación (Release)
+
+Base obligatoria en el `Cargo.toml` raíz para garantizar el presupuesto de tamaño desde el día uno:
+
+```toml
+[profile.release]
+opt-level = "z"       # Optimizar para tamaño mínimo de binario
+lto = "fat"           # Link-Time Optimization completa entre crates
+codegen-units = 1     # Máxima optimización de código
+panic = "abort"       # Elimina tablas de unwinding
+strip = true          # Elimina símbolos de depuración del ejecutable final
+
+```
+
+* Si `opt-level = "z"` frena la decodificación de imágenes, BLAKE3 o la compresión, se sube a `3` solo en esas librerías (`[profile.release.package.<nombre>]`), midiendo antes y después.
+* Con `panic = "abort"`, un fallo en cualquier hilo cierra el programa entero. Por eso son obligatorios el archivo temporal y el diario de operaciones de la sección 3.3.
+* **Linux:** se distribuye un ejecutable suelto, sin AppImage.
+
+---
+
+## 8. Riesgos
+
+| Riesgo | Impacto | Respuesta |
+| --- | --- | --- |
+| Pérdida de datos por un error propio al copiar, mover o borrar | Muy alto | Reglas y tests de la sección 3.3. Uso con archivos de prueba hasta superar la fase 2. |
+| El binario supera los 15 MB | Medio | Medir en cada fase. Primeros recortes: resaltado de sintaxis y formatos de imagen poco usados. |
+| Diferencias entre servidores SMB y NAS | Medio | Probar con los servidores que se vayan a usar de verdad al empezar la fase 5. |
+| `egui` cambia su API con frecuencia | Bajo | Fijar la versión y actualizar entre fases. |
+
+---
+
+## 9. Resultado de la Fase 0
+
+### En el equipo real
+
+KDE con Wayland, GPU Intel UHD 770, 22 de diciembre de 2026. Las seis pruebas, correctas.
+
+| Medida | Resultado |
+| --- | --- |
+| Primer fotograma | 52 ms |
+| Memoria privada | 33 MB |
+| Desplazar 100.000 elementos | 0,62 ms de CPU por fotograma |
+
+### En el entorno de desarrollo
+
+Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjeta gráfica.
+
+| Prueba | Resultado |
+| --- | --- |
+| Recibir archivos de Dolphin, con tildes y espacios en el nombre | Correcto |
+| Enviar archivos a Dolphin (ofrece mover, copiar o enlazar) | Correcto |
+| Enviar un archivo a una web en Chromium | Correcto: la página leyó su contenido |
+| Recibir una imagen de Chromium | Correcto: archivo idéntico y con su nombre |
+| Arrastrar un archivo de un panel a otro | Correcto |
+| Dividir arrastrando una pestaña y volver a un panel | Correcto |
+| Desplazar 100.000 elementos | 0,83 ms de CPU por fotograma |
+| Primer fotograma | 50 ms |
+| Memoria privada | 55 MB, con la lista de 100.000 elementos abierta |
+| Tamaño del ejecutable | 5,4 MB |
+
+**Sin probar todavía:** escalado fraccionario, Firefox, arrastre en X11 y Windows.
+
+---
+
+## 10. Cambios respecto a la versión 1.0
+
+| Cambio | Motivo |
+| --- | --- |
+| Límite del binario: de 10 a 15 MB | Las librerías principales, sin apenas funciones, ya suman 9,99 MB |
+| Límite de memoria: de 40 a 80 MB, medido como memoria privada | Deja margen para las funciones: el prototipo ocupa 33 MB en el equipo real y entre 37 y 55 MB sin GPU |
+| Crear archivo pasa de `N` a `Ctrl+N` | Chocaba con filtrar al escribir |
+| `H J K L` pasan a un modo Vim opcional | Mismo conflicto |
+| Regla para `Espacio` cuando hay un filtro activo | Los nombres con espacios no se podían filtrar |
+| Paralelismo dentro de cada trabajo de copia | La copia estrictamente secuencial es lenta con muchos archivos pequeños en SSD |
+| SFTP con `russh` y SMB con `smb2` | `suppaftp` no cubre SFTP; `libsmb2` añade código en C |
+| Drag & Drop pasa de la fase 6 a las fases 0 y 1 | Era el mayor riesgo técnico |
+| Modo portable pasa de la fase 3 a la 1 | Condiciona dónde se guarda todo |
+| Nuevo apartado de seguridad de los datos | Es el principal riesgo de un gestor de archivos nuevo |
+| Reutilización de módulos de rustyfiles | Ahorra trabajo en piezas ya probadas |
