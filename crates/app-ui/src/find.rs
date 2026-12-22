@@ -8,7 +8,7 @@ use core_vfs::{plain, SortBy};
 use eframe::egui::scroll_area::ScrollSource;
 use eframe::egui::{self, pos2, vec2, Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
 
-use crate::app::{plural, App, Cmd};
+use crate::app::{plural, view_act, App, Cmd};
 use crate::config::{Action, ACTIONS};
 use crate::tab::name_of;
 use crate::view::{icon, line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
@@ -185,6 +185,11 @@ impl App {
             Some(Action::Jump) => return self.find(Mode::Jump),
             Some(Action::Search) => return self.find(Mode::Search),
             Some(Action::Commands) => return self.find(Mode::Commands),
+            Some(Action::Play) => {
+                self.look.play();
+                return;
+            }
+            Some(Action::Source) => return self.look.code(),
             Some(Action::Look) => {
                 self.preview ^= true;
                 return;
@@ -204,6 +209,10 @@ impl App {
                 return;
             }
             _ => {}
+        }
+        if let Some(a) = view_act(m, k, false) {
+            self.look.act("buscador", a);
+            return;
         }
         let Some(f) = &mut self.finder else { return };
         f.enter = None;
@@ -245,10 +254,13 @@ impl App {
         match self.cfg.action(m, k) {
             // Con texto marcado, copiar y cortar son del texto.
             Some(Action::Copy | Action::Cut) => return files && !marked(),
-            Some(Action::ToShelf | Action::CopyPath) => return files,
+            Some(Action::ToShelf | Action::CopyPath | Action::Play | Action::Source) => return files,
             // Escribiendo, el espacio separa palabras. En la lista, o sin nada escrito, enseña.
             Some(Action::Look) => return files && (list || empty || k != Key::Space),
             _ => {}
+        }
+        if files && self.preview && view_act(m, k, false).is_some() {
+            return true;
         }
         matches!(k, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Enter | Key::Escape | Key::Tab)
             || matches!(self.cfg.action(m, k), Some(Action::Jump | Action::Search | Action::Commands))

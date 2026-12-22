@@ -1,0 +1,11 @@
+[package]
+name = "core-docs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+roxmltree = "0.21"
+miniz_oxide = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }

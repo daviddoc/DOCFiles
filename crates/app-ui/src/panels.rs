@@ -185,7 +185,7 @@ impl App {
                 let mut x = o.x + i as f32 * half;
                 if pic {
                     let b = Rect::from_min_size(pos2(x, o.y + 24.0), vec2(130.0, PIC_H + 30.0));
-                    if let Some((t, s)) = self.clash_look.as_mut().and_then(|l| l[i].image(ui.ctx())) {
+                    if let Some((t, s)) = self.clash_look.as_mut().and_then(|l| l[i].image()) {
                         let s = s * (b.width() / s.x).min(b.height() / s.y).min(1.0);
                         p.image(t, Rect::from_center_size(b.center(), s), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                     }

@@ -15,7 +15,7 @@ use platform::{Drive, Place};
 
 use crate::config::{Action, Config, PaneSession, Session, TabSession};
 use crate::find::{Finder, Mode};
-use crate::preview::Look;
+use crate::preview::{Act, Look};
 use crate::panels::{Clash, DropMenu, Meta};
 use crate::tab::{Loader, PaneLayout, Tab, TabGroup};
 
@@ -613,6 +613,12 @@ impl App {
                 self.run(Cmd::Confirm(k == Key::Enter));
                 continue;
             }
+            if let Some(a) = view_act(m, k, self.quick) {
+                let place = if self.quick { "visor" } else { "columna" };
+                self.look.act(place, a);
+                used = true;
+                continue;
+            }
             let typing = self.typing();
             // Una letra suelta con un filtro a medias es del filtro, aunque sea un atajo.
             if let Some(a) = self.cfg.action(m, k).filter(|_| !typing || m.ctrl || m.alt || k.name().chars().count() > 1 && !matches!(k, Key::Space | Key::Tab)) {
@@ -911,6 +917,12 @@ impl App {
                     self.note("No hay nada elegido");
                 }
             }
+            Action::Play => {
+                if !self.look.play() {
+                    self.note("No hay ningún audio en la vista previa");
+                }
+            }
+            Action::Source => self.look.code(),
             Action::Settings => self.settings = if self.settings.is_some() { None } else { Some(0) },
             Action::Shelf => self.shelf_open ^= true,
             Action::ToShelf => {
@@ -1206,6 +1218,24 @@ impl App {
             Err(e) => self.note(format!("No se pudo guardar el informe: {}", core_ops::explain(&e))),
         }
     }
+}
+
+/// Las teclas de la vista previa. Con Ctrl valen siempre; en el visor, tambien solas.
+pub fn view_act(m: Modifiers, k: Key, quick: bool) -> Option<Act> {
+    let ctrl = m.ctrl || m.command;
+    if m.alt || !(ctrl || quick) {
+        return None;
+    }
+    Some(match k {
+        Key::Plus | Key::Equals => Act::In,
+        Key::Minus => Act::Out,
+        Key::Num0 => Act::Fit,
+        Key::PageDown => Act::Page(1),
+        Key::PageUp => Act::Page(-1),
+        Key::Home if quick => Act::Top,
+        Key::End if quick => Act::End,
+        _ => return None,
+    })
 }
 
 pub fn plural(n: usize, one: &str, many: &str) -> String {

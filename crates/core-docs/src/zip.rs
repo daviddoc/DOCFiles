@@ -4,6 +4,8 @@ use std::io::{self, Read, Seek, SeekFrom};
 
 pub struct Item {
     pub name: String,
+    /// Lo que ocupa fuera.
+    pub size: u64,
     method: u16,
     packed: u64,
     at: u64,
@@ -39,7 +41,7 @@ pub fn list(f: &mut (impl Read + Seek)) -> io::Result<Vec<Item>> {
     while d.get(i..).is_some_and(|r| r.starts_with(b"PK\x01\x02")) {
         let (n, x, c) = (usize::from(u16_at(&d, i + 28)?), usize::from(u16_at(&d, i + 30)?), usize::from(u16_at(&d, i + 32)?));
         let name = d.get(i + 46..i + 46 + n).ok_or_else(bad)?;
-        out.push(Item { name: String::from_utf8_lossy(name).replace('\\', "/"), method: u16_at(&d, i + 10)?, packed: u32_at(&d, i + 20)?.into(), at: u32_at(&d, i + 42)?.into() });
+        out.push(Item { name: String::from_utf8_lossy(name).replace('\\', "/"), method: u16_at(&d, i + 10)?, packed: u32_at(&d, i + 20)?.into(), size: u32_at(&d, i + 24)?.into(), at: u32_at(&d, i + 42)?.into() });
         i += 46 + n + x + c;
     }
     Ok(out)

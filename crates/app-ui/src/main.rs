@@ -5,6 +5,7 @@ mod app;
 mod config;
 mod find;
 mod panels;
+mod paper;
 mod preview;
 mod settings;
 mod start;

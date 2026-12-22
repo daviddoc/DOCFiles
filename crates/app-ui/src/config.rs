@@ -54,9 +54,11 @@ pub enum Action {
     Commands,
     Settings,
     Look,
+    Play,
+    Source,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 30] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 32] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -87,6 +89,8 @@ pub const ACTIONS: [(Action, &str, &str, &str); 30] = [
     (Action::Commands, "ordenes", "Ctrl+K", "Buscar una orden por su nombre"),
     (Action::Settings, "ajustes", "Ctrl+,", "Ajustes"),
     (Action::Look, "vista_previa", "Espacio", "Vista previa"),
+    (Action::Play, "reproducir", "Ctrl+Espacio", "Reproducir o parar el audio de la vista previa"),
+    (Action::Source, "ver_codigo", "Ctrl+U", "Ver el código de un SVG o el texto de un CSV"),
 ];
 
 pub type Shortcut = (Modifiers, Key);

@@ -22,27 +22,31 @@ fn whole(p: &Path) -> HSTRING {
     HSTRING::from(std::path::absolute(p).unwrap_or_else(|_| p.into()).as_os_str())
 }
 
-/// La primera pagina en PNG y cuantas hay.
-pub fn pdf(p: &Path, side: u32) -> Result<(Vec<u8>, u32)> {
-    let f = StorageFile::GetFileFromPathAsync(&whole(p))?.join()?;
-    let d = PdfDocument::LoadFromFileAsync(&f)?.join()?;
-    let page = d.GetPage(0)?;
-    let s = page.Size()?;
-    let o = PdfPageRenderOptions::new()?;
-    // Con una sola medida, la otra sale en proporcion.
-    if s.Width > s.Height {
-        o.SetDestinationWidth(side)?;
-    } else {
-        o.SetDestinationHeight(side)?;
+/// Un PDF abierto, para ir pidiendo paginas.
+pub struct Pdf(PdfDocument);
+
+impl Pdf {
+    pub fn open(p: &Path) -> Result<Self> {
+        let f = StorageFile::GetFileFromPathAsync(&whole(p))?.join()?;
+        Ok(Self(PdfDocument::LoadFromFileAsync(&f)?.join()?))
     }
-    let m = InMemoryRandomAccessStream::new()?;
-    page.RenderWithOptionsToStreamAsync(&m, &o)?.join()?;
-    let n = m.Size()? as u32;
-    let r = DataReader::CreateDataReader(&m.GetInputStreamAt(0)?)?;
-    r.LoadAsync(n)?.join()?;
-    let mut b = vec![0; n as usize];
-    r.ReadBytes(&mut b)?;
-    Ok((b, d.PageCount()?))
+    pub fn sizes(&self) -> Result<Vec<(f32, f32)>> {
+        (0..self.0.PageCount()?).map(|i| self.0.GetPage(i)?.Size().map(|s| (s.Width, s.Height))).collect()
+    }
+    /// En PNG. Con una sola medida, la otra sale en proporcion.
+    pub fn page(&self, i: u32, width: u32) -> Result<Vec<u8>> {
+        let page = self.0.GetPage(i)?;
+        let o = PdfPageRenderOptions::new()?;
+        o.SetDestinationWidth(width)?;
+        let m = InMemoryRandomAccessStream::new()?;
+        page.RenderWithOptionsToStreamAsync(&m, &o)?.join()?;
+        let n = m.Size()? as u32;
+        let r = DataReader::CreateDataReader(&m.GetInputStreamAt(0)?)?;
+        r.LoadAsync(n)?.join()?;
+        let mut b = vec![0; n as usize];
+        r.ReadBytes(&mut b)?;
+        Ok(b)
+    }
 }
 
 /// La miniatura del Explorador, si hay algo instalado que la haga. RGBA y medidas.
