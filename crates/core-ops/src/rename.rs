@@ -16,9 +16,9 @@ struct Turn {
     to: PathBuf,
 }
 
-/// Con las mayusculas juntas: hay discos que no las distinguen, y dar un rodeo de mas no estropea nada.
+/// Con las mayusculas juntas: hay discos que no las distinguen, y dar un rodeo de mas no estropea nada. Por partes, que en Windows valen las dos barras.
 fn key(p: &Path) -> String {
-    p.to_string_lossy().to_lowercase()
+    p.components().collect::<PathBuf>().to_string_lossy().to_lowercase()
 }
 
 impl Cx<'_> {
