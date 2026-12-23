@@ -364,7 +364,7 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | --- | --- |
 | Actualizar una carpeta de 4.000 archivos en una partición NTFS (`ntfs-3g`) al crear o borrar uno | Antes, unos 200 ms y 4.000 consultas al disco por panel; ahora, 1 ms y unas pocas |
 | Crear, renombrar o tirar un archivo en esa partición | Entre 0,2 y 2 ms: lo lento era volver a leer la carpeta |
-| Memoria privada con dos paneles y sus dos vistas previas | 68 MB |
+| Memoria privada con dos paneles | 68 MB; con una foto de 24 Mpx en uno y un PDF en el otro, 85 MB |
 | Tamaño del ejecutable de Linux | 17,7 MB |
 
 ### Versión 0.8.1 (menú, particiones y programas), en el entorno de desarrollo

@@ -344,7 +344,7 @@ impl App {
         let info = !t.cols[t.active].sel.is_empty() && t.active + 1 == t.cols.len();
         let n = t.cols.len();
         // La vista previa aprovecha el hueco que dejan las columnas.
-        let info_w = if look { (area.width() - n as f32 * col_w).clamp(INFO_W, 900.0) } else { INFO_W };
+        let info_w = if look { (area.width() - n as f32 * col_w).clamp(180.0, 900.0) } else { INFO_W };
         let total = n as f32 * col_w + if info { info_w } else { 0.0 };
         if std::mem::take(&mut t.reveal) {
             // La columna activa y, si la hay, la de su derecha. La ficha de un archivo no: moveria la lista bajo el raton entre los dos
