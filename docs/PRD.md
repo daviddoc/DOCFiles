@@ -358,6 +358,8 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Motor solo, vídeo de 1080p a 30 por segundo | Arranca en 0,3 s y ningún fotograma se salta. La imagen se separa del sonido 19 ms como mucho |
 | Programa entero, comparado con `ffplay` en el mismo equipo | La imagen llega unos 65 ms más tarde que con él, dibujando sin tarjeta gráfica |
 | CPU en pausa | 0 ms |
+| Windows: el vídeo de prueba en la ventana, con DirectX y con OpenGL | Se ve entero y en orden, sin FFmpeg |
+| Windows: memoria privada mientras hay un vídeo abierto, y después de siete | 112 MB, y 80 MB al cerrarlos (dibujando por software) |
 | Memoria privada con un vídeo de 1080p en marcha | 61 MB, más los dos procesos de FFmpeg |
 
 Los vídeos se descodifican al tamaño del hueco donde se ven, con 1920 × 1080 como tope. En Linux van siempre a 30 fotogramas por segundo.
