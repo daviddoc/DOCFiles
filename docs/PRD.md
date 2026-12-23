@@ -358,6 +358,13 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.8.1 (menú, particiones y programas), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Montar, desmontar y expulsar con UDisks2 | Correcto, con discos en archivos; falta probarlo con discos de verdad |
+| Tamaño del ejecutable | 17,6 MB en Linux y 17,7 MB en Windows |
+
 ### Versión 0.8.0 (comparar y sincronizar), en el entorno de desarrollo
 
 | Prueba | Resultado |
