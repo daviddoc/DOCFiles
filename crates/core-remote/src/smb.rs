@@ -152,6 +152,30 @@ impl Server for Smb {
         Ok(())
     }
 
+    fn piece(&mut self, path: &str, from: u64, len: u64) -> Option<io::Result<Vec<u8>>> {
+        let mut go = || {
+            let r = at!(self, path, |c, t, p| c.open_file_reader(t, p).await)?;
+            let end = r.size().min(from.saturating_add(len));
+            let mut out = Vec::with_capacity(end.saturating_sub(from) as usize);
+            while from + (out.len() as u64) < end {
+                let pos = from + out.len() as u64;
+                let n = |i: u64| PART.min(end.saturating_sub(pos + i * PART));
+                let part = async |i: u64| if n(i) == 0 { Ok(Vec::new()) } else { r.read_at(pos + i * PART, n(i)).await.map(|b| b.to_vec()) };
+                let v = rt().block_on(async { tokio::join!(part(0), part(1), part(2), part(3)) });
+                for (i, b) in [v.0, v.1, v.2, v.3].into_iter().enumerate() {
+                    let b = b.map_err(|e| self.why(e))?;
+                    if b.len() as u64 != n(i as u64) {
+                        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "el archivo se ha acortado mientras se leía"));
+                    }
+                    out.extend_from_slice(&b);
+                }
+            }
+            let _ = rt().block_on(r.close());
+            Ok(out)
+        };
+        Some(go())
+    }
+
     fn put(&mut self, path: &str, feed: &mut Feed, modified: Option<SystemTime>, sync: bool) -> io::Result<()> {
         let mut w = at!(self, path, |c, t, p| c.create_file_writer(t, p).await)?;
         let mut b = vec![0; PART as usize];

@@ -139,6 +139,93 @@ pub fn open(p: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Como llama el sistema a cada tipo de video; algunos, de dos maneras.
+#[cfg(target_os = "linux")]
+fn kinds(ext: &str) -> &'static [&'static str] {
+    match ext {
+        "mkv" => &["video/x-matroska", "video/matroska"],
+        "mp4" | "m4v" => &["video/mp4", "video/x-m4v"],
+        "avi" => &["video/vnd.avi", "video/x-msvideo"],
+        "mov" => &["video/quicktime"],
+        "webm" => &["video/webm"],
+        "mpg" | "mpeg" => &["video/mpeg"],
+        "wmv" => &["video/x-ms-wmv"],
+        "ogv" => &["video/ogg"],
+        "3gp" => &["video/3gpp"],
+        "m2ts" | "mts" => &["video/mp2t"],
+        "flv" => &["video/x-flv"],
+        _ => &[],
+    }
+}
+
+/// El reproductor predeterminado para `ext`, si sabe abrir direcciones web y no solo archivos. Es la orden, y lo que lleva delante y detras.
+#[cfg(target_os = "linux")]
+fn player(ext: &str) -> Option<Vec<String>> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let own = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or(home.map(|h| h.join(".local/share")));
+    let all = std::env::var("XDG_DATA_DIRS").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let dirs: Vec<PathBuf> = own.into_iter().chain(all.split(':').map(PathBuf::from)).map(|d| d.join("applications")).collect();
+    kinds(ext).iter().find_map(|k| {
+        let o = std::process::Command::new("xdg-mime").args(["query", "default", k]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+        let said = String::from_utf8(o.stdout).ok()?;
+        // El nombre de uno que esta en una subcarpeta lleva un guion en lugar de la barra.
+        said.trim().split(';').filter(|n| n.ends_with(".desktop") && !n.contains('/')).find_map(|n| dirs.iter().find_map(|d| std::fs::read_to_string(d.join(n)).or_else(|_| std::fs::read_to_string(d.join(n.replacen('-', "/", 1)))).ok()))
+    })
+    .and_then(|d| orders(&d))
+}
+
+/// La orden de un `.desktop`, partida; donde va la direccion queda `%u`. `None`: solo admite archivos de este equipo.
+#[cfg(target_os = "linux")]
+fn orders(desktop: &str) -> Option<Vec<String>> {
+    let main = desktop.lines().skip_while(|l| l.trim() != "[Desktop Entry]").skip(1).take_while(|l| !l.starts_with('['));
+    let get = |k: &str| main.clone().find_map(|l| l.strip_prefix(k)?.trim_start().strip_prefix('=')).map(str::trim);
+    if get("Terminal") == Some("true") || get("X-KDE-Protocols").is_some_and(|p| !p.split([',', ';']).any(|p| matches!(p.trim(), "http" | "KIO"))) {
+        return None;
+    }
+    let (mut out, mut word, mut open, mut some) = (Vec::new(), String::new(), false, false);
+    let mut c = get("Exec")?.replace("\\\\", "\\").chars().collect::<Vec<_>>().into_iter();
+    while let Some(x) = c.next() {
+        match x {
+            '"' => (open, some) = (!open, true),
+            '\\' if open => word.extend(c.next()),
+            ' ' if !open => {
+                if some || !word.is_empty() {
+                    out.push(std::mem::take(&mut word));
+                }
+                some = false;
+            }
+            x => word.push(x),
+        }
+    }
+    if some || !word.is_empty() {
+        out.push(word);
+    }
+    let mut takes = false;
+    let out: Vec<String> = out
+        .into_iter()
+        .filter_map(|w| match w.as_str() {
+            "%u" | "%U" => {
+                takes = true;
+                Some("%u".into())
+            }
+            "%i" | "%c" | "%k" => None,
+            _ => Some(w.replace("%%", "%")),
+        })
+        .collect();
+    (takes && out.first().is_some_and(|w| w != "%u")).then_some(out)
+}
+
+/// Abre un video por su direccion con el reproductor predeterminado. `false`: no lo hay, o no sabe.
+#[cfg(target_os = "linux")]
+pub fn play(url: &str, ext: &str) -> bool {
+    use std::process::{Command, Stdio};
+    let Some(v) = player(ext) else { return false };
+    let v: Vec<&str> = v.iter().map(|w| if w == "%u" { url } else { w }).collect();
+    let Ok(mut c) = Command::new(v[0]).args(&v[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
+    std::thread::spawn(move || c.wait());
+    true
+}
+
 #[cfg(target_os = "linux")]
 pub fn private_bytes() -> Option<u64> {
     let s = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
@@ -211,6 +298,19 @@ pub use sys::{alert, drives, open, places, private_bytes};
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    #[test]
+    fn ordenes_de_un_reproductor() {
+        let d = |exec: &str, more: &str| orders(&format!("[Desktop Entry]\nName=X\nExec={exec}\n{more}\n[Desktop Action a]\nExec=otro %U\n"));
+        let v = |s: &str| Some(s.split('|').map(String::from).collect::<Vec<_>>());
+        assert_eq!(d("/usr/bin/vlc --started-from-file %U", "X-KDE-Protocols=ftp,http,https,smb"), v("/usr/bin/vlc|--started-from-file|%u"));
+        assert_eq!(d("mpv --player-operation-mode=pseudo-gui -- %U", ""), v("mpv|--player-operation-mode=pseudo-gui|--|%u"));
+        assert_eq!(d("flatpak run --file-forwarding org.x @@u %U @@", ""), v("flatpak|run|--file-forwarding|org.x|@@u|%u|@@"));
+        assert_eq!(d("\"/opt/mi programa/x\" -t \"a b\" %i %u", ""), v("/opt/mi programa/x|-t|a b|%u"));
+        assert_eq!(d("viejo %f", ""), None);
+        assert_eq!(d("x %U", "X-KDE-Protocols=file,smb"), None);
+        assert_eq!(d("x %U", "Terminal=true"), None);
+        assert_eq!(orders("nada"), None);
+    }
     #[test]
     fn entrada_del_menu() {
         let d = std::env::temp_dir().join(format!("menu-{}", std::process::id()));

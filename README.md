@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.6.0 (fase 6). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.6.1 (fase 6). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -63,6 +63,14 @@ Se pueden añadir el usuario y el puerto: `ftp://ana@nas:2121/fotos`. Una vez de
 - La vista previa trae el archivo entero, hasta 100 MB.
 - Los cambios que haga otra persona se ven al actualizar con `F5`.
 - En Windows, SMB lo lleva el propio sistema, y lo que está en un FTP no se puede arrastrar directamente a otro programa.
+
+### Vídeos de un servidor
+
+En Linux, un vídeo de una carpeta SMB o FTP se abre y se ve en la vista previa sin copiarlo antes: el reproductor pide solo lo que va enseñando. DOCFiles hace de intermediario dentro de tu equipo, así que tiene que seguir abierto; si lo cierras mientras, avisa.
+
+Sirve con los reproductores que admiten direcciones web, como VLC, mpv o Haruna. Con los demás, el vídeo se trae entero, como antes. Los subtítulos sueltos (`.srt`) no se cargan solos.
+
+En Windows, las carpetas compartidas ya las abre así el propio sistema. Los vídeos de un FTP se copian antes.
 
 ## Archivos comprimidos
 

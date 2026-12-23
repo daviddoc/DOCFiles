@@ -284,6 +284,12 @@ fn far(p: &mut Preview, view: View, how: How, dirs: &[PathBuf], old: &dyn Fn() -
     if i.dir {
         return folder(&p.path, view);
     }
+    // Un video se mira desde el servidor: traerlo entero para ver un fotograma podrian ser gigas.
+    #[cfg(target_os = "linux")]
+    if i.size > 0 && VIDEOS.contains(&ext(&p.path).as_str()) && !core_remote::arch::is_arch(&p.path) && ffmpeg(dirs).is_some() {
+        p.file = core_remote::web::share(&p.path, i.size, false)?.into();
+        return Ok(movie(p, dirs, old));
+    }
     if i.size > FAR {
         return Ok(What::Nothing(format!("Pesa más de {} MB: {}", FAR >> 20, if core_remote::arch::is_arch(&p.path) { "sácalo para verlo" } else { "ábrelo para traerlo del servidor" })));
     }
@@ -324,7 +330,7 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
     open()?.take(HEAD).read_to_end(&mut head)?;
     let zero = head.contains(&0);
     let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_lowercase());
-    let ext = path.extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
+    let ext = ext(path);
     match image::guess_format(&head) {
         // Un texto que empiece por «BM» no es una imagen.
         Ok(k) if k.reading_enabled() && (k != ImageFormat::Bmp || zero) => {
@@ -388,23 +394,8 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
             Err(e) => What::Nothing(e),
         }));
     }
-    if ["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ogv", "3gp", "m2ts", "mts", "flv"].contains(&ext.as_str()) {
-        let (mut w, long) = video(path, dirs, old);
-        (p.extra, p.video) = (long, true);
-        if let What::Nothing(why) = &w {
-            // Sin portada tambien se puede reproducir, si alguien sabe.
-            match core_video::info(path, ffmpeg(dirs).as_deref()) {
-                Ok(i) if i.video => {
-                    p.extra = i.secs.map_or(String::new(), |s| format!("{:02}:{:02}", s as u64 / 60, s as u64 % 60));
-                    w = What::Image { rgba: [18, 18, 20, 255].repeat(16 * 9), size: [16, 9], real: (1280, 720), vector: false };
-                }
-                _ => {
-                    w = What::Nothing(why.clone());
-                    p.video = false;
-                }
-            }
-        }
-        return Ok(w);
+    if VIDEOS.contains(&ext.as_str()) {
+        return Ok(movie(p, dirs, old));
     }
     Ok(match text(&head) {
         Some(t) => page(t, p.size > HEAD, &ext),
@@ -412,12 +403,36 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
     })
 }
 
+pub const VIDEOS: [&str; 14] = ["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ogv", "3gp", "m2ts", "mts", "flv"];
+
+pub fn ext(p: &Path) -> String {
+    p.extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase())
+}
+
+/// La portada de un video, que esta en `p.file`.
+fn movie(p: &mut Preview, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> What {
+    let (w, long) = video(&p.file, dirs, old);
+    (p.extra, p.video) = (long, true);
+    let What::Nothing(why) = w else { return w };
+    // Sin portada tambien se puede reproducir, si alguien sabe.
+    match core_video::info(&p.file, ffmpeg(dirs).as_deref()) {
+        Ok(i) if i.video => {
+            p.extra = i.secs.map_or(String::new(), |s| format!("{:02}:{:02}", s as u64 / 60, s as u64 % 60));
+            What::Image { rgba: [18, 18, 20, 255].repeat(16 * 9), size: [16, 9], real: (1280, 720), vector: false }
+        }
+        _ => {
+            p.video = false;
+            What::Nothing(why)
+        }
+    }
+}
+
 /// El texto entero, cuando no cabia en lo primero que se leyo.
 fn whole(path: &Path, old: &dyn Fn() -> bool) -> io::Result<What> {
     let mut b = Vec::new();
     Guard { f: File::open(path)?, old }.take(TEXT).read_to_end(&mut b)?;
     let cut = b.len() as u64 == TEXT;
-    let ext = path.extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
+    let ext = ext(path);
     let t = clean(core_docs::decode_text(&b));
     drop(b);
     if old() {
@@ -478,9 +493,9 @@ fn video(path: &Path, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> (What, String
         // Al principio suele haber un fundido en negro. Si dura menos de tres segundos, el primer fotograma.
         for at in ["3", "0"] {
             let scale = format!("scale='min({SIDE},iw)':-2");
-            let a = ["-hide_banner", "-protocol_whitelist", "file", "-ss", at, "-i"].map(OsStr::new);
+            let a = ["-hide_banner", "-protocol_whitelist", core_video::allowed(path), "-ss", at, "-i"].map(OsStr::new);
             let z = ["-frames:v", "1", "-an", "-vf", &scale, "-c:v", "png", "-f", "image2pipe", "-"].map(OsStr::new);
-            let Ok((b, said)) = tools::run(&exe, &[&a[..], &[path.as_os_str()], &z[..]].concat(), old) else { break };
+            let Ok((b, said)) = tools::run(&exe, &[&a[..], &[&*core_video::name(path)], &z[..]].concat(), old) else { break };
             if let Some(d) = said.split("Duration: ").nth(1).and_then(|s| s.split(['.', ',']).next()).filter(|d| d.starts_with(|c: char| c.is_ascii_digit())) {
                 long = d.strip_prefix("00:").unwrap_or(d).into();
             }

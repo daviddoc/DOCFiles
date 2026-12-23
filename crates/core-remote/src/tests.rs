@@ -93,6 +93,39 @@ fn servidores() {
         }, Some(when), true).unwrap();
         eprintln!("subir {:?}", t.elapsed());
         let i = stat(&f).unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            use std::io::{Read, Write};
+            let url = web::share(&f, i.size, true).unwrap();
+            let (host, path) = url.strip_prefix("http://").unwrap().split_once('/').unwrap();
+            let ask = |path: &str, extra: &str| {
+                let mut s = std::net::TcpStream::connect(host).unwrap();
+                write!(s, "GET /{path} HTTP/1.1\r\nHost: x\r\n{extra}\r\n").unwrap();
+                let mut b = Vec::new();
+                s.read_to_end(&mut b).unwrap();
+                let n = b.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+                (String::from_utf8(b[..n].to_vec()).unwrap(), b[n..].to_vec())
+            };
+            let t = std::time::Instant::now();
+            let (h, b) = ask(path, "");
+            assert!(h.starts_with("HTTP/1.1 200") && b == data, "{h}");
+            eprintln!("servir {:?}", t.elapsed());
+            for (a, z) in [(0, 1), (1_048_570, 1_048_590), (3_000_000, 9_437_186), (9_437_186, 9_437_186)] {
+                let (h, b) = ask(path, &format!("Range: bytes={a}-{z}\r\n"));
+                assert!(h.starts_with("HTTP/1.1 206") && b == data[a..=z], "{a} {z} {h}");
+            }
+            // Cortar a la mitad, muchas veces, no estropea lo siguiente.
+            for _ in 0..10 {
+                let mut s = std::net::TcpStream::connect(host).unwrap();
+                write!(s, "GET /{path} HTTP/1.1\r\nRange: bytes=2000000-\r\n\r\n").unwrap();
+                s.read_exact(&mut [0; 5000]).unwrap();
+            }
+            assert!(web::watched());
+            assert_eq!(ask(path, "Range: bytes=-3\r\n").1, data[data.len() - 3..]);
+            assert!(ask(path, "Range: bytes=99999999-\r\n").0.starts_with("HTTP/1.1 416"));
+            assert!(ask("0123456789abcdef0123456789abcdef/x", "").0.starts_with("HTTP/1.1 404"));
+            assert!(list(&d).is_ok());
+        }
         assert_eq!((i.size, i.dir, modified(&f, &i)), (data.len() as u64, false, Some(when)));
         for from in [0, 1_048_577, data.len() as u64] {
             let mut got = Vec::new();

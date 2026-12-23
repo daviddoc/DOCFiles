@@ -22,6 +22,7 @@ Construir un gestor de archivos multiplataforma orientado a la **eficiencia extr
 | --- | --- | --- |
 | **Tamaño del binario** | **≤ 20 MB** | Compilación en Rust (`opt-level="z"`, `lto="fat"`, `strip=true`), sin WebView ni librerías multimedia embebidas. Referencia medida: 5,4 MB el prototipo de la fase 0; 9,99 MB una lista mínima con las librerías principales enlazadas. |
 | **Memoria privada (reposo)** | **≤ 80 MB** (ideal: 50 MB) | Listas virtualizadas, caché de miniaturas acotada y liberación agresiva de buffers. Se mide la memoria privada, no la residente, que incluye la del controlador gráfico. |
+| **Memoria privada en la vista de iconos con miniaturas** | **≤ 100 MB** | Solo se guardan las miniaturas de la pantalla y las de una pantalla antes y otra después. Se sueltan al cambiar de vista o de carpeta. |
 | **Fluidez de interfaz** | **60 – 120 FPS** | Renderizado directo en GPU (`wgpu`/`glow`) con virtualización estricta (soporte fluido para +100.000 archivos por carpeta). |
 | **Tiempo de arranque** | **< 150 ms** | Carga perezosa (*lazy loading*) de conexiones de red, plugins externos e índice de *frecency*. |
 | **Portabilidad** | **100% Real, desde la fase 1** | Modo portable automático si existe `config.toml` o `portable.flag` junto al ejecutable: configuración, *frecency*, sesiones, historial y cachés se guardan a su lado (cero escritura en Registro o `~/.config`). El programa solo lee `config.toml`; lo que cambia con el uso (pestañas, favoritos, orden) va a `sesion.toml`. Si esa carpeta es de solo lectura, se avisa y no se escribe en otro sitio. |
@@ -227,7 +228,9 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | **Fase 3** | `v0.3` | `core-search` (propio, sin librerías), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y modo Vim opcional. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. **Superada** en el entorno de desarrollo (`Ctrl+P`, `Intro`) y en el equipo real. |
 | **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. **Superada** en el entorno de desarrollo; falta el equipo real. |
 | **Fase 5** | `v0.5` | Red: SMB (`smb2` en Linux, el propio sistema en Windows), FTP y FTPS (cliente propio), en la 0.5.0. Comprimidos como carpetas de solo lectura y verificación BLAKE3 opcional, en la 0.5.1. Reproducción de vídeo en la vista previa, en la 0.5.2. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. **Superado** en el entorno de desarrollo, y SMB en el equipo real. |
-| **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 20 MB en Windows y Linux, probado en uso diario. |
+| **Aspecto** | `v0.7` | 0.7.0: barra superior (atrás, adelante, inicio, vistas, buscar, ajustes), barra lateral por secciones que se ocultan (Lugares, Remotos, Recientes, Dispositivos) con iconos de tamaño configurable, iconos del tema del sistema, importar los lugares de Dolphin, letra y tamaño de la interfaz y de los paneles (DejaVu Sans Mono incrustada, de entrada en los paneles), carpeta y disposición al abrir. 0.7.1: vistas de lista, detallada (la de entrada, con carpetas desplegables) e iconos con miniaturas, además de las columnas, con zoom y recordadas por carpeta. | Los presupuestos de memoria, medidos con cada vista. |
+| **Comparar** | `v0.8` | Comparar dos paneles, también en las subcarpetas; sincronizar en espejo o solo actualizar. Siempre con la lista de cambios delante. Lo que sobra en el destino se borra del todo si es un servidor, y va a la papelera si es este equipo. | Sincronizar una carpeta con un servidor SMB sin perder nada que no se haya enseñado antes. |
+| **Fase 6** | `v1.0` | *Bulk Rename* (en la 0.6.0), abrir vídeos de un servidor sin copiarlos (en la 0.6.1), Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 20 MB en Windows y Linux, probado en uso diario. |
 
 ---
 
@@ -351,6 +354,14 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.6.1 (vídeos de un servidor), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Abrir una película 4K de 4,2 GB en SMB con mpv y con VLC, y saltar por ella | Correcto, sin copiarla |
+| Verla en la vista previa | Correcto |
+| Memoria privada de DOCFiles mientras se ve, y unos segundos después | 82 MB y 57 MB |
+
 ### Versión 0.6.0 (renombrar en bloque), en el entorno de desarrollo
 
 | Prueba | Resultado |
@@ -418,6 +429,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| El aspecto se acerca a Dolphin, y las columnas pasan a ser una vista entre cuatro; de entrada, la detallada | Petición del usuario |
+| El espejo borra del todo lo que sobra en un servidor, tras enseñarlo y confirmarlo | Decisión del usuario |
+| Los vídeos de un servidor se leen a trozos por una dirección de `127.0.0.1`, con una clave al azar en cada una | Abrir una película de 4 GB obligaba a copiarla entera |
 | En Linux, al arrancar se crean el icono y la entrada del menú en `~/.local/share` si faltan | En Wayland no hay otra forma de que la ventana tenga icono. Aprobado por el usuario |
 | En el visor, las cuatro flechas pasan de archivo y se saltan las carpetas | Petición del usuario: ir al siguiente y al anterior sin cerrar la vista previa |
 | El renombrado en bloque no incluye limpiar tildes y símbolos ni sobrescribir texto | Decisión del usuario |

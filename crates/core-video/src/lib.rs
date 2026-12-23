@@ -4,6 +4,7 @@
 //! tarde. Sin sonido manda un reloj corriente.
 
 mod ff;
+pub use ff::{allowed, name};
 #[cfg(windows)]
 mod mf;
 

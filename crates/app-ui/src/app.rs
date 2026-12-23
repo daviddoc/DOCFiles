@@ -39,6 +39,9 @@ pub enum Msg {
     Entered(PathBuf, std::io::Result<()>),
     /// Algo abierto desde un servidor ha cambiado aqui.
     Edited(Clash),
+    /// Un video de un servidor: lo ha abierto un reproductor, o hay que traerlo.
+    #[cfg(target_os = "linux")]
+    Played(PathBuf, bool),
     /// Lo que se va a renombrar en bloque.
     Bulk(u64, crate::bulk::Loaded),
     /// Las fechas de unas fotos, y si son las ultimas.
@@ -381,6 +384,16 @@ impl App {
                 Msg::Done(d, c) => self.finished(d, c),
                 Msg::Ask(p, a, w) => self.asked(p, a, w),
                 Msg::Entered(p, r) => self.entered(p, r),
+                #[cfg(target_os = "linux")]
+                Msg::Played(p, true) => {
+                    self.note(format!("Viendo «{}» desde el servidor. No cierres DOCFiles mientras", crate::tab::name_of(&p)));
+                    self.frequent.visit(&p, false);
+                }
+                #[cfg(target_os = "linux")]
+                Msg::Played(p, false) => {
+                    self.note(format!("Tu reproductor solo abre archivos de este equipo: trayendo «{}»…", crate::tab::name_of(&p)));
+                    self.queue.add(Task::Fetch(p));
+                }
                 Msg::Bulk(id, l) => self.bulk_loaded(id, l),
                 Msg::Photos(id, v, last) => self.bulk_photos(id, v, last),
                 Msg::Edited(c) => {
@@ -921,6 +934,10 @@ impl App {
 
     pub fn open(&mut self, p: &Path) {
         self.quick = false;
+        #[cfg(target_os = "linux")]
+        if core_remote::is_remote(p) && !is_arch(p) && core_preview::VIDEOS.contains(&core_preview::ext(p).as_str()) {
+            return self.watch_there(p.into());
+        }
         if core_remote::is_remote(p) {
             self.note(format!("{} «{}»…", if is_arch(p) { "Sacando" } else { "Trayendo del servidor" }, crate::tab::name_of(p)));
             return self.queue.add(Task::Fetch(p.into()));
@@ -934,6 +951,21 @@ impl App {
             }
             Err(e) => self.note(format!("No se pudo abrir: {e}")),
         }
+    }
+
+    /// Un video de un servidor se abre sin traerlo: el reproductor va pidiendo lo que enseña. Si el que hay no sabe, se trae como lo demas.
+    #[cfg(target_os = "linux")]
+    fn watch_there(&mut self, p: PathBuf) {
+        self.note(format!("Abriendo «{}»…", crate::tab::name_of(&p)));
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let r = core_remote::stat(&p).and_then(|i| core_remote::web::share(&p, i.size, true)).map(|u| platform::play(&u, &core_preview::ext(&p)));
+            let _ = tx.send(match r {
+                Ok(played) => Msg::Played(p, played),
+                Err(e) => Msg::Note(format!("No se pudo abrir: {}", core_ops::explain(&e))),
+            });
+            ctx.request_repaint();
+        });
     }
 
     /// Una carpeta cuenta como visitada al rato de estar en ella; las de paso, no.
@@ -1619,13 +1651,18 @@ impl eframe::App for App {
         let busy = !self.queue.jobs().is_empty();
         if busy {
             self.ctx.request_repaint_after(Duration::from_millis(100));
-        } else {
+        }
+        #[cfg(target_os = "linux")]
+        let watched = core_remote::web::watched();
+        #[cfg(not(target_os = "linux"))]
+        let watched = false;
+        if !busy && !watched {
             self.closing = false;
         }
-        if ui.input(|i| i.viewport().close_requested()) && busy && !self.closing {
+        if ui.input(|i| i.viewport().close_requested()) && (busy || watched) && !self.closing {
             self.closing = true;
             self.ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.note("Hay trabajos en curso. Vuelve a cerrar para cancelarlos y salir.");
+            self.note(if busy { "Hay trabajos en curso. Vuelve a cerrar para cancelarlos y salir." } else { "Otro programa está viendo un vídeo del servidor y se cortará. Vuelve a cerrar para salir." });
         }
         if let Some(m) = &mut self.measure {
             m.frames += 1;

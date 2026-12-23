@@ -29,21 +29,34 @@ fn command(exe: &Path) -> Command {
 
 fn start(exe: &Path, before: &[&str], path: &Path, at: f64, after: &[&str]) -> Result<Run, String> {
     let mut c = command(exe);
-    c.args(["-hide_banner", "-loglevel", "error", "-nostdin"]).args(before).args(["-protocol_whitelist", "file", "-ss", &format!("{at:.3}"), "-i"]);
+    c.args(["-hide_banner", "-loglevel", "error", "-nostdin"]).args(before).args(["-protocol_whitelist", allowed(path), "-ss", &format!("{at:.3}"), "-i"]);
     let mut child = c.arg(name(path)).args(after).arg("-").stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("No se puede usar FFmpeg: {e}"))?;
     let out = child.stdout.take().ok_or("No se puede usar FFmpeg")?;
     Ok(Run { child, out: BufReader::with_capacity(1 << 18, out) })
 }
 
+/// Lo de un servidor, que nos llega por una direccion de este mismo equipo.
+fn web(p: &Path) -> bool {
+    p.to_str().is_some_and(|s| s.starts_with("http://127.0.0.1:"))
+}
+
+/// Un archivo puede llevar dentro direcciones de otros: solo se deja leer lo que haga falta.
+pub fn allowed(p: &Path) -> &'static str {
+    if web(p) { "http,tcp" } else { "file" }
+}
+
 /// Con `file:` delante, un nombre raro no se toma por una opcion ni por una direccion.
-fn name(p: &Path) -> OsString {
+pub fn name(p: &Path) -> OsString {
+    if web(p) {
+        return p.into();
+    }
     let mut s = OsString::from("file:");
     s.push(p);
     s
 }
 
 pub fn info(exe: &Path, path: &Path) -> Result<Info, String> {
-    let out = command(exe).args(["-hide_banner", "-nostdin", "-protocol_whitelist", "file", "-i"]).arg(name(path)).stdout(Stdio::null()).stderr(Stdio::piped()).output().map_err(|e| format!("No se puede usar FFmpeg: {e}"))?;
+    let out = command(exe).args(["-hide_banner", "-nostdin", "-protocol_whitelist", allowed(path), "-i"]).arg(name(path)).stdout(Stdio::null()).stderr(Stdio::piped()).output().map_err(|e| format!("No se puede usar FFmpeg: {e}"))?;
     parse(&String::from_utf8_lossy(&out.stderr)).ok_or_else(|| "No se puede reproducir: está dañado o no se conoce el formato".into())
 }
 

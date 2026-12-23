@@ -13,6 +13,8 @@ mod secret;
 mod smb;
 #[cfg(windows)]
 pub mod unc;
+#[cfg(target_os = "linux")]
+pub mod web;
 
 use std::fmt;
 use std::io;
@@ -44,6 +46,10 @@ pub(crate) trait Server: Send {
     fn alive(&mut self) -> bool;
     fn list(&mut self, path: &str) -> io::Result<Vec<Item>>;
     fn get(&mut self, path: &str, from: u64, sink: &mut Sink) -> io::Result<()>;
+    /// Un trozo suelto, sin gastar la conexion en ello. `None`: no sabe, y hay que leer seguido con `get`.
+    fn piece(&mut self, _path: &str, _from: u64, _len: u64) -> Option<io::Result<Vec<u8>>> {
+        None
+    }
     /// Escribe el archivo entero, este o no. `sync`: que el servidor lo pase al disco antes de contestar, si sabe hacerlo.
     fn put(&mut self, path: &str, feed: &mut Feed, modified: Option<SystemTime>, sync: bool) -> io::Result<()>;
     /// La fecha exacta, si la de la lista no lo es.
