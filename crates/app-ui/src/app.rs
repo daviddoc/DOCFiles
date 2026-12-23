@@ -1383,7 +1383,7 @@ impl App {
             Cmd::Pin(side, i) => self.layout.group(side).toggle_pin(i),
             Cmd::Sort(by) => {
                 let v = &mut self.loader.view;
-                v.desc = if v.by == by { !v.desc } else { by != SortBy::Name };
+                v.desc = if v.by == by { !v.desc } else { matches!(by, SortBy::Size | SortBy::Date) };
                 v.by = by;
                 self.reload_all();
             }

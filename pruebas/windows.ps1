@@ -57,7 +57,17 @@ function Foto($n) {
   $i.Save("$out\$n.png")
 }
 $fallos = @()
-function Comprobar($que, $bien) { if ($bien) { "OK    $que" } else { "FALLO $que"; $script:fallos += $que } }
+# Del primer fallo se deja la pantalla en el registro, en base 64, y lo que haya dicho el programa.
+function Contar {
+  $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $i = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+  $m = New-Object IO.MemoryStream; $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  "PANTALLA $([Convert]::ToBase64String($m.ToArray()))"
+  $p.Refresh(); "Cerrado: $($p.HasExited) $($p.ExitCode), responde: $($p.Responding)"
+  Get-Content "$dir\error.txt", "$out\error.txt" -Encoding utf8 -ErrorAction SilentlyContinue
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue | Where-Object Message -match 'docfiles' | Select-Object -First 3 | ForEach-Object Message
+}
+function Comprobar($que, $bien) { if ($bien) { "OK    $que" } else { "FALLO $que"; if (-not $script:fallos) { Contar }; $script:fallos += $que } }
 
 $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 "Pantalla: $($s.Width)x$($s.Height)"
