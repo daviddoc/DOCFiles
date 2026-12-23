@@ -137,7 +137,7 @@ impl App {
             v.push(row("Entrar", vec![Cmd::Open(p.clone())]));
             v.push(row("Abrir en otra pestaña", vec![Cmd::NewTab(side, z.clone())]));
         } else {
-            v.push(row("Abrir", vec![Cmd::OpenOut(p.clone())]));
+            v.push(row("Abrir", paths.iter().take(10).cloned().map(Cmd::OpenOut).collect()));
         }
         if is_dir || zip.is_some() {
             v.push(row("Abrir con el programa del sistema", vec![Cmd::OpenOut(p.clone())]));

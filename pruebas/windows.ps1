@@ -215,6 +215,15 @@ Teclas '^{ENTER}'; Foto '9-confirmar'; Teclas '{ENTER}'; Start-Sleep 3; Foto '9-
 Comprobar 'Sincronizar en espejo' ((Test-Path "$a\s\destino\sub\nuevo.txt") -and (Get-Content "$a\s\destino\cambia.txt") -eq 'despues' -and -not (Test-Path "$a\s\destino\vieja"))
 Teclas '^z'; Start-Sleep 3
 Comprobar 'Deshacer la sincronizacion' ((Get-Content "$a\s\destino\cambia.txt") -eq 'antes, y mas largo' -and (Test-Path "$a\s\destino\vieja\sobra.txt") -and -not (Test-Path "$a\s\destino\sub"))
+# El menu, con el teclado: la letra lleva a «Llevar a la papelera». Y la terminal.
+New-Item -ItemType Directory "$a\menu" -Force | Out-Null; Set-Content "$a\menu\quita.txt" 'q'; Set-Content "$a\menu\zeta.txt" 'z'
+Teclas '^\'; Teclas '^l'; Teclas "$a\menu{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas '+{F10}'; Foto '9-menu'; Teclas 'a'; Teclas '{RIGHT}'; Foto '9-abrir-con'; Teclas '{ESC}'; Teclas 'l'; Teclas '{ENTER}'; Start-Sleep 2
+Comprobar 'Menu con el teclado' (-not (Test-Path "$a\menu\quita.txt") -and (Test-Path "$a\menu\zeta.txt"))
+$antes = @(Get-Process powershell, pwsh, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue).Id
+Teclas '^+t'; Start-Sleep 4; Foto '9-terminal'
+$nuevas = @(Get-Process powershell, pwsh, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $antes })
+Comprobar "Abrir terminal ($($nuevas.Name -join ', '))" ($nuevas.Count -gt 0)
+$nuevas | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null

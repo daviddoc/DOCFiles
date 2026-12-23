@@ -124,7 +124,7 @@ impl App {
                 v
             }
             "recientes" => self.frequent.recent(true, 6).into_iter().map(|p| Entry { name: name_of(p), path: p.into(), icon: if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None, disk: Default::default() }).collect(),
-            _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(d.path.clone()) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) }).collect(),
+            _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(if d.device.is_empty() { d.path.clone() } else { "/".into() }) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) }).collect(),
         }
     }
 
@@ -335,11 +335,12 @@ impl App {
         }
         // En los bordes, un hueco para poner otra; en medio, se copia dentro.
         if let Some(i) = e.mark.filter(|_| !far(&e.path)) {
+            self.mark_rects.push((r.intersect(area), i + 1));
             for (y, i) in [(r.top(), i), (r.bottom(), i + 1)] {
                 self.slots.push((Rect::from_center_size(pos2(r.center().x, y), vec2(r.width(), 13.0)).intersect(area), i));
             }
         }
-        if self.mark_drag.is_none() {
+        if self.mark_drag.is_none() && self.drop_menu.is_none() && self.menu.is_none() {
             let mut tip = if trash { "La papelera del sistema".into() } else { e.path.display().to_string() };
             if cut {
                 tip = format!("{}\n{tip}", e.name);

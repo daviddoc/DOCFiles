@@ -110,6 +110,7 @@ impl App {
         ui.painter().rect_filled(full, 0.0, BG);
         self.targets.clear();
         self.slots.clear();
+        self.mark_rects.clear();
         self.menu_at = None;
         let status = full.with_min_y(full.bottom() - BAR_H);
         let top = self.panels(ui, full.with_max_y(status.top()));
@@ -317,7 +318,7 @@ impl App {
     fn columns(&mut self, ui: &mut egui::Ui, side: usize, area: Rect) {
         let (accent, focused, col_w) = (self.cfg.accent, self.focus == side, self.col_w);
         let measuring = focused && self.measure.is_some();
-        let busy = self.over.is_some() || self.tab_drag.is_some();
+        let busy = self.over.is_some() || self.tab_drag.is_some() || self.menu.is_some() || self.drop_menu.is_some();
         let typing = self.typing;
         let icons = self.icons.clone();
         // Todo se mide por la letra elegida para los paneles.

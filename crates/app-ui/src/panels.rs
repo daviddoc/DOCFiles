@@ -55,6 +55,8 @@ pub struct DropMenu {
     pub at: egui::Pos2,
     pub files: Vec<PathBuf>,
     pub dest: PathBuf,
+    /// Si se ha soltado en un lugar de la barra, el puesto de detras.
+    pub slot: Option<usize>,
 }
 
 const CLASH_H: f32 = 132.0;
@@ -312,8 +314,8 @@ impl App {
         let Some(m) = &self.drop_menu else { return };
         let (screen, dest) = (self.ctx.content_rect(), m.dest.display().to_string());
         let n = plural(m.files.len(), "elemento", "elementos");
-        let at = pos2(m.at.x.min(screen.right() - 230.0), m.at.y.min(screen.bottom() - 130.0));
-        let mut pick = None;
+        let at = pos2(m.at.x.min(screen.right() - 230.0), m.at.y.min(screen.bottom() - 160.0));
+        let (mut pick, mut beside) = (None, false);
         let r = egui::Area::new(egui::Id::unique("soltar")).order(egui::Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
             egui::Frame::new().fill(BG2).stroke(Stroke::new(1.0, self.cfg.accent)).inner_margin(8.0).show(ui, |ui| {
                 ui.set_width(200.0);
@@ -323,10 +325,15 @@ impl App {
                         pick = Some(k);
                     }
                 }
+                if m.slot.is_some() && ui.add(egui::Button::new("Añadirlo a Lugares   (L)").min_size(vec2(200.0, 24.0))).clicked() {
+                    beside = true;
+                }
             });
         });
         let outside = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.response.rect.contains(p)));
-        if let Some(k) = pick {
+        if beside {
+            self.cmds.push(Cmd::Beside);
+        } else if let Some(k) = pick {
             self.cmds.push(Cmd::Drop(k));
         } else if outside {
             self.cmds.push(Cmd::Drop(None));

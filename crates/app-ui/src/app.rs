@@ -52,7 +52,7 @@ pub enum Msg {
     Bulk(u64, crate::bulk::Loaded),
     /// Una particion que se ha pedido montar, soltar o sacar: en que panel abrirla, y donde ha quedado.
     #[cfg(target_os = "linux")]
-    Mounted(Option<usize>, Result<Option<PathBuf>, String>),
+    Mounted(Option<usize>, Result<Option<PathBuf>, String>, &'static str),
     /// Lo soltado en la barra lateral: las carpetas, en que puesto y si habia algo mas.
     Placed(Vec<PathBuf>, usize, bool),
     /// Las dos carpetas, comparadas.
@@ -117,6 +117,8 @@ pub enum Cmd {
     FoundDo(Action),
     #[cfg(target_os = "linux")]
     Disk(Disk, String),
+    /// Lo soltado sobre un lugar no va dentro: se pone detras.
+    Beside,
     /// Lo que abarca un recuadro.
     Band(usize, std::collections::BTreeSet<usize>),
     /// Quitarlo de la lista, con su contraseña.
@@ -195,6 +197,8 @@ pub struct App {
     pub open_with: HashMap<PathBuf, Option<platform::apps::Program>>,
     /// Los huecos entre los lugares, y el puesto que da cada uno.
     pub slots: Vec<(Rect, usize)>,
+    /// Los lugares, y el puesto que hay detras de cada uno.
+    pub mark_rects: Vec<(Rect, usize)>,
     pub servers: Vec<PathBuf>,
     pub connect: Option<Connect>,
     /// Lo que se ha abierto desde un servidor con otro programa.
@@ -402,7 +406,7 @@ impl App {
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, cfg_accent), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, families: Vec::new(), settings_moved: false,
-            drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
+            drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
@@ -508,10 +512,10 @@ impl App {
                 Msg::Compared(id, r) => self.compared(id, r),
                 Msg::Placed(dirs, at, odd) => self.placed(dirs, at, odd),
                 #[cfg(target_os = "linux")]
-                Msg::Mounted(side, r) => match r {
+                Msg::Mounted(side, r, said) => match r {
                     Err(e) => self.note(format!("No se pudo: {e}")),
                     Ok(p) => {
-                        self.note(if p.is_some() { "Montado" } else { "Ya se puede sacar" });
+                        self.note(said);
                         self.drives = platform::drives();
                         if let (Some(side), Some(p)) = (side, p) {
                             let side = side.min(self.layout.count() - 1);
@@ -657,7 +661,9 @@ impl App {
         match mv.or(self.cfg.on_drop) {
             Some(m) => self.queue.add(Task::Transfer { kind: if m { Kind::Move } else { Kind::Copy }, items: files, dest }),
             None => {
-                self.drop_menu = Some(DropMenu { at, files, dest });
+                // Soltado en un lugar, puede que lo que se quisiera fuera ponerlo al lado.
+                let slot = self.mark_rects.iter().find(|m| m.0.contains(at)).map(|m| m.1);
+                self.drop_menu = Some(DropMenu { at, files, dest, slot });
                 // Para poder responder con el teclado, si el escritorio lo permite.
                 self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
@@ -893,6 +899,7 @@ impl App {
                 match k {
                     Key::M => self.run(Cmd::Drop(Some(Kind::Move))),
                     Key::C => self.run(Cmd::Drop(Some(Kind::Copy))),
+                    Key::L => self.run(Cmd::Beside),
                     Key::Escape => self.run(Cmd::Drop(None)),
                     _ => {}
                 }
@@ -1465,6 +1472,11 @@ impl App {
                 }
             }
             Cmd::OpenOut(p) => self.open(&p),
+            Cmd::Beside => {
+                if let Some(m) = self.drop_menu.take_if(|m| m.slot.is_some()) {
+                    self.place(m.files, m.slot.unwrap());
+                }
+            }
             Cmd::Menu(at) => self.open_menu(at),
             Cmd::OpenWith(a, files) => self.open_as(Some(*a), files),
             #[cfg(windows)]
@@ -1496,12 +1508,12 @@ impl App {
                 let (tx, ctx, side) = (self.tx.clone(), self.ctx.clone(), self.focus);
                 std::thread::spawn(move || {
                     use platform::disks;
-                    let r = match what {
-                        Disk::Mount => disks::mount(&dev).map(Some),
-                        Disk::Unmount => disks::unmount(&dev).map(|()| None),
-                        Disk::Eject => disks::eject(&dev).map(|()| None),
+                    let (r, said) = match what {
+                        Disk::Mount => (disks::mount(&dev).map(Some), "Montado"),
+                        Disk::Unmount => (disks::unmount(&dev).map(|()| None), "Desmontado"),
+                        Disk::Eject => (disks::eject(&dev).map(|()| None), "Ya se puede sacar"),
                     };
-                    let _ = tx.send(Msg::Mounted((what == Disk::Mount).then_some(side), r));
+                    let _ = tx.send(Msg::Mounted((what == Disk::Mount).then_some(side), r, said));
                     ctx.request_repaint();
                 });
             }

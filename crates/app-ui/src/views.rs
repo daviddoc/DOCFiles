@@ -170,7 +170,7 @@ impl App {
 
     pub fn flat(&mut self, ui: &mut egui::Ui, side: usize, mut area: Rect) {
         let (accent, focused) = (self.cfg.accent, self.focus == side);
-        let busy = self.over.is_some() || self.tab_drag.is_some();
+        let busy = self.over.is_some() || self.tab_drag.is_some() || self.menu.is_some() || self.drop_menu.is_some();
         let measuring = focused && self.measure.is_some();
         let (typing, view, icons) = (self.typing, self.loader.view, self.icons.clone());
         let fs = self.prefs.list();

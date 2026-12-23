@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.8.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.8.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -139,6 +139,18 @@ El tamaño de los iconos se cambia con `Ctrl` y la rueda, con `Ctrl` y `+` o `-`
 
 Las miniaturas se guardan solo en la memoria, y solo las de lo que se ve y poco más. En Linux se aprovechan las que ya hayan hecho Dolphin u otros programas, y en Windows, las del Explorador. En los servidores vienen quitadas, porque para hacerlas hay que traer cada foto entera; se activan en los ajustes, y nunca se hacen de los vídeos.
 
+## Barra lateral y dispositivos
+
+Para añadir una carpeta a Lugares se arrastra hasta el título de la sección o entre dos lugares, donde sale una línea. Soltada encima de un lugar, pregunta si copiarla o moverla dentro, o ponerla en la barra.
+
+En Linux, Dispositivos enseña todas las particiones con archivos. Las que no están montadas salen apagadas: al pulsarlas se montan y se abren, y es el sistema quien pide la contraseña si hace falta. Con el botón derecho se desmontan o se expulsan. Hace falta `udisksctl` (paquete `udisks2`), que ya traen los escritorios. Las cifradas no salen hasta que se desbloquean con otro programa.
+
+## Menú y otros programas
+
+El menú sale con el botón derecho, con la tecla `Menú` o con `Mayús+F10`, también en el buscador. Se maneja con las flechas, `Intro` y `Esc`, y una letra lleva a lo que empieza por ella.
+
+«Abrir con» enseña los programas que sirven para ese archivo, con los más usados para ese tipo delante. «Abrir terminal aquí» usa la terminal predeterminada (en Windows, Windows Terminal o PowerShell).
+
 ## Teclado
 
 | Tecla | Acción |
@@ -178,6 +190,8 @@ Las miniaturas se guardan solo en la memoria, y solo las de lo que se ve y poco 
 | `Ctrl+Tab` | Pestaña siguiente |
 | `Ctrl+Mayús+P` | Fijar la pestaña |
 | `Ctrl+\` | Uno o dos paneles |
+| `Menú`, `Mayús+F10` | Menú de lo elegido |
+| `Ctrl+Mayús+T` | Abrir una terminal en esta carpeta |
 | `Ctrl+D` | Comparar los dos paneles y sincronizarlos |
 | `Tab` | Pasar al otro panel |
 | `Ctrl+H` | Archivos ocultos |

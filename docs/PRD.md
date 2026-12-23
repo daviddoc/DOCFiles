@@ -216,6 +216,7 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Ctrl+B` / `Ctrl+Shift+B` | Mostrar la bandeja / Llevar la selección a la bandeja |
 |  | `Ctrl+Shift+C` | Copiar ruta completa al portapapeles |
 |  | `Ctrl+Shift+T` | Abrir terminal del sistema en la carpeta actual |
+|  | `Menú`, `Shift+F10` | Menú contextual, también en el buscador |
 
 Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten atajo, el programa lo avisa al arrancar.
 
@@ -233,7 +234,7 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | **Fase 5** | `v0.5` | Red: SMB (`smb2` en Linux, el propio sistema en Windows), FTP y FTPS (cliente propio), en la 0.5.0. Comprimidos como carpetas de solo lectura y verificación BLAKE3 opcional, en la 0.5.1. Reproducción de vídeo en la vista previa, en la 0.5.2. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. **Superado** en el entorno de desarrollo, y SMB en el equipo real. |
 | **Aspecto** | `v0.7` | 0.7.0: barra superior (atrás, adelante, inicio, vistas, buscar, ajustes), barra lateral por secciones que se ocultan (Lugares, Remotos, Recientes, Dispositivos) con iconos de tamaño configurable, iconos del tema del sistema, importar los lugares de Dolphin, letra y tamaño de la interfaz y de los paneles (DejaVu Sans Mono incrustada, de entrada en los paneles), carpeta y disposición al abrir. 0.7.1: vistas de lista, detallada (la de entrada, con carpetas desplegables) e iconos con miniaturas, además de las columnas, con zoom y recordadas por carpeta. | Los presupuestos de memoria, medidos con cada vista. |
 | **Comparar** | `v0.8` | Comparar dos paneles, también en las subcarpetas; sincronizar en espejo o solo actualizar. Siempre con la lista de cambios delante. Lo que sobra en el destino se borra del todo si es un servidor, y va a la papelera si es este equipo. | Sincronizar una carpeta con un servidor SMB sin perder nada que no se haya enseñado antes. |
-| **Fase 6** | `v1.0` | *Bulk Rename* (en la 0.6.0), abrir vídeos de un servidor sin copiarlos (en la 0.6.1), Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 20 MB en Windows y Linux, probado en uso diario. |
+| **Fase 6** | `v1.0` | *Bulk Rename* (en la 0.6.0), abrir vídeos de un servidor sin copiarlos (en la 0.6.1), Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú propio del sistema dentro del contextual (el resto, «Abrir con» y la terminal, en la 0.8.1), avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 20 MB en Windows y Linux, probado en uso diario. |
 
 ---
 
@@ -463,6 +464,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Las particiones se piden a `lsblk` y `udisksctl`, sin hablar D-Bus directamente | Vienen con el sistema y no engordan el programa |
+| Las particiones cifradas no se enseñan hasta que se desbloquean | Pedir la contraseña del disco le toca al sistema |
+| El panel que no se usa se ve apagado, y se puede quitar en los ajustes | Un marco se confundía con el del arrastre |
 | La comparación se enseña en su propia ventana, y no con colores en los paneles | Hay que ver también las subcarpetas, y elegir |
 | Al sincronizar, de entrada «solo actualizar» | Es lo que no puede perder nada |
 | Si algo no se puede copiar, no se borra lo que sobra | Puede ser el mismo archivo con otro nombre |
