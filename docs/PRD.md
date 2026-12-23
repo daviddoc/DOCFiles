@@ -177,7 +177,7 @@ En Windows, las rutas `\\servidor\recurso` se abren además con el cliente del p
 | --- | --- | --- |
 | `rf-convert/doc.rs`, `doc_read.rs` y parte de `text.rs` | Leer documentos de Word y LibreOffice y libros EPUB (`core-docs`) | Copiado en la 0.4.1 |
 | `rf-core/rename.rs` | Renombrado masivo | No se usa: es propio, en `core-rename` |
-| `rf-core/panecompare.rs` | Comparación de paneles | No se usa: solo mira la carpeta de fuera. Hecho de nuevo en `core-ops` |
+| `rf-core/panecompare.rs` | Comparación de paneles | No se usa. Hecho de nuevo en `core-ops`, para comparar también servidores y comprobar cada cambio antes de sincronizar |
 
 Hasta la 0.4.0 no se había copiado nada: la papelera, la bandeja, la ordenación y todo lo demás están escritos de cero, con rustyfiles como referencia. También se usa `rarchive`, la librería del mismo autor para RAR y 7Z.
 
@@ -364,6 +364,7 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Comparar dos carpetas locales de 50.000 archivos en 250 subcarpetas | Menos de 0,3 s, y 68 MB de memoria |
 | Subir, repetir (nada que hacer), espejo y bajar, con SMB, FTP y FTPS | Correcto; lo que sobra se borra solo si estaba en la lista |
 | Cambios hechos en el destino después de comparar | No se tocan |
+| Tamaño del ejecutable | 17,4 MB en Linux y 17,6 MB en Windows |
 
 ### Versión 0.7.1 (vistas), en el entorno de desarrollo
 
