@@ -13,7 +13,8 @@ if ($modo -eq 'gl') {
   # El servidor no tiene tarjeta grafica: Mesa pone el OpenGL. Solo para la prueba, no va con el programa.
   Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
   7z x mesa.7z -omesa -y | Out-Null
-  Copy-Item mesa\x64\*.dll $dir
+  # Solo el OpenGL: trae tambien su propio Direct3D, que se cae al dibujar un PDF y aqui no pinta nada.
+  Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll $dir
 } else {
   # Lo que hacia la 0.1.0 en un equipo asi: cerrarse. Ahora deja escrito por que.
   $env:DOCFILES_DIBUJO = 'gl'
@@ -65,6 +66,7 @@ function Contar {
   "PANTALLA $([Convert]::ToBase64String($m.ToArray()))"
   $p.Refresh(); "Cerrado: $($p.HasExited) $($p.ExitCode), responde: $($p.Responding)"
   Get-Content "$dir\error.txt", "$out\error.txt" -Encoding utf8 -ErrorAction SilentlyContinue
+  Start-Sleep 5
   Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue | Where-Object Message -match 'docfiles' | Select-Object -First 3 | ForEach-Object Message
 }
 function Comprobar($que, $bien) { if ($bien) { "OK    $que" } else { "FALLO $que"; if (-not $script:fallos) { Contar }; $script:fallos += $que } }
