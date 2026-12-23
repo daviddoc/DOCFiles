@@ -8,6 +8,7 @@ use crate::app::{App, Cmd, Msg};
 use crate::paper::{Face, OWN};
 use crate::side::SECTIONS;
 use crate::tab::Mode;
+use crate::tune::Tune;
 use crate::view::{line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 const ROW: f32 = 27.0;
@@ -26,6 +27,11 @@ enum Set {
     Tools,
     Dim,
     DirsFirst,
+    DirsAz,
+    #[cfg(target_os = "linux")]
+    Theme,
+    MenuItems,
+    Keys,
     FoundDirs,
     Hidden,
     LastCol,
@@ -78,6 +84,7 @@ impl App {
             yes(Set::Dim, "Aspecto", "Con dos paneles, apagar un poco el que no se usa", p.apagar_panel),
             (Set::Mode, "Listas", "Vista de las carpetas en las que no has elegido otra".into(), Val::Pick(MODES[MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0)].1.into())),
             yes(Set::DirsFirst, "Listas", "Carpetas primero en las listas", v.dirs_first),
+            yes(Set::DirsAz, "Listas", "Carpetas siempre por orden alfabético, delante de los archivos", v.dirs_az),
             yes(Set::FoundDirs, "Listas", "Carpetas primero en el buscador (Ctrl+F y Ctrl+P)", self.found_dirs_first),
             yes(Set::Hidden, "Listas", "Mostrar archivos ocultos", v.hidden),
             yes(Set::LastCol, "Listas", "Vista previa en la última columna", self.last_col),
@@ -89,8 +96,13 @@ impl App {
         ]);
         r.extend(SECTIONS.iter().enumerate().map(|(i, s)| (Set::Section(i), "Barra lateral", format!("Sección «{}»", s.1), Val::Yes(!p.ocultas.iter().any(|o| o == s.0)))));
         #[cfg(target_os = "linux")]
+        if let Some(i) = r.iter().position(|x| x.0 == Set::Tools) {
+            r.insert(i, (Set::Theme, "Aspecto", "Iconos".into(), Val::Open(p.iconos_tema.clone().unwrap_or("los del escritorio".into()))));
+        }
+        #[cfg(target_os = "linux")]
         r.push((Set::Dolphin, "Barra lateral", "Importar los lugares de Dolphin".into(), Val::Open(String::new())));
-        r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color, atajos y otras cosas: abrir config.toml".into(), Val::Open(String::new()))]);
+        r.extend([(Set::MenuItems, "Menú y teclado", "Elementos del menú contextual".into(), Val::Open(String::new())), (Set::Keys, "Menú y teclado", "Atajos de teclado".into(), Val::Open(String::new()))]);
+        r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new()))]);
         r
     }
 
@@ -116,6 +128,11 @@ impl App {
             Set::Section(i) => self.toggle_section(SECTIONS[i].0),
             Set::DirsFirst => {
                 self.loader.view.dirs_first ^= true;
+                self.reload_all();
+            }
+            Set::DirsAz => {
+                p.carpetas_az ^= true;
+                self.loader.view.dirs_az = p.carpetas_az;
                 self.reload_all();
             }
             Set::FoundDirs => self.found_dirs_first ^= true,
@@ -150,6 +167,10 @@ impl App {
                     });
                 }
             }
+            #[cfg(target_os = "linux")]
+            Set::Theme => self.tune = Some(Tune::themes(&self.prefs)),
+            Set::MenuItems => self.tune = Some(Tune::items()),
+            Set::Keys => self.tune = Some(Tune::keys()),
             #[cfg(target_os = "linux")]
             Set::Dolphin => self.import_places(),
             Set::File => {
@@ -272,7 +293,7 @@ impl App {
         if let Some((i, by)) = hit {
             self.settings = Some(i);
             self.change(rows[i].0, by);
-        } else if self.fonts.is_none() && ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !shown.response.rect.contains(p))) {
+        } else if self.fonts.is_none() && self.tune.is_none() && ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !shown.response.rect.contains(p))) {
             self.settings = None;
         }
     }
@@ -377,5 +398,6 @@ impl App {
     pub fn open_settings(&mut self) {
         self.settings = if self.settings.is_some() { None } else { Some(0) };
         self.fonts = None;
+        self.tune = None;
     }
 }

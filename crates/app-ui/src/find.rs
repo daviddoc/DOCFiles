@@ -10,6 +10,7 @@ use eframe::egui::{self, pos2, vec2, Align2, FontId, Key, Modifiers, Rect, Scrol
 
 use crate::app::{plural, view_act, App, Cmd};
 use crate::config::{Action, ACTIONS};
+use crate::preview::Look;
 use crate::tab::name_of;
 use crate::view::{icon, line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
@@ -107,7 +108,7 @@ impl App {
     }
 
     pub fn search_again(&mut self) {
-        self.look.again();
+        std::iter::once(&mut self.look).chain(&mut self.looks).for_each(Look::again);
         let (hidden, first, ctx) = (self.loader.view.hidden, self.found_dirs_first, self.ctx.clone());
         if let Some(f) = &mut self.finder {
             if f.said.is_some() {

@@ -1,6 +1,6 @@
 //! Pestanas, columnas y paneles: el estado, sin nada de dibujo.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use core_search::Filter;
-use core_vfs::{plain, Entry, View};
+use core_vfs::{plain, Changed, Entry, View};
 use serde::{Deserialize, Serialize};
 
 /// Como se ve una carpeta.
@@ -53,6 +53,8 @@ struct Request {
     sub: Option<OsString>,
     dir: PathBuf,
     view: View,
+    /// Lo que habia y lo que ha cambiado, para no preguntar por todo.
+    had: Option<(Vec<Entry>, HashSet<OsString>)>,
     cancel: Arc<AtomicBool>,
 }
 
@@ -81,11 +83,14 @@ impl Loader {
         for n in 0..7 {
             let (jobs, done, wake) = (if n < 4 { jobs.clone() } else { far_jobs.clone() }, done.clone(), wake.clone());
             std::thread::spawn(move || loop {
-                let Ok(r) = jobs.lock().unwrap().recv() else { return };
+                let Ok(mut r) = jobs.lock().unwrap().recv() else { return };
                 if r.cancel.load(Relaxed) {
                     continue;
                 }
-                let result = core_vfs::list_dir(&r.dir, r.view, &r.cancel);
+                let result = match r.had.take() {
+                    Some((old, names)) => core_vfs::list_again(&r.dir, r.view, &r.cancel, old, &names),
+                    None => core_vfs::list_dir(&r.dir, r.view, &r.cancel),
+                };
                 if !r.cancel.load(Relaxed) && done.send(Listing { col: r.col, sub: r.sub, result }).is_ok() {
                     wake();
                 }
@@ -117,7 +122,20 @@ struct Branch {
     /// Con la ruta entera desde la carpeta de la columna. `None`: aun no se ha leido.
     list: Option<Vec<Entry>>,
     reading: bool,
-    again: bool,
+    /// Lo que ha cambiado mientras se leia: hay que repetir.
+    again: Option<Changed>,
+}
+
+/// Junta lo que ya se sabia que habia cambiado con otro cambio.
+pub fn both(a: Option<Changed>, b: Changed) -> Changed {
+    match (a, b) {
+        (None, b) => b,
+        (Some(Some(mut a)), Some(b)) => {
+            a.extend(b);
+            Some(a)
+        }
+        _ => None,
+    }
 }
 
 /// Lo que separa los nombres en esa carpeta.
@@ -177,8 +195,8 @@ pub struct Column {
     pub off: f32,
     cancel: Arc<AtomicBool>,
     reading: bool,
-    /// Cambio mientras se leia: hay que repetir.
-    again: bool,
+    /// Lo que ha cambiado mientras se leia: hay que repetir.
+    again: Option<Changed>,
 }
 
 impl Drop for Column {
@@ -191,48 +209,59 @@ impl Column {
     pub fn new(dir: PathBuf, want: Option<OsString>, l: &Loader) -> Self {
         let mut c = Self {
             id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), filter: String::new(), all: Vec::new(), open: BTreeMap::new(), stamp: 0, widths: Default::default(), loaded: false, error: None, ask: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
-            reveal: false, off: 0.0, cancel: Arc::new(AtomicBool::new(false)), reading: false, again: false,
+            reveal: false, off: 0.0, cancel: Arc::new(AtomicBool::new(false)), reading: false, again: None,
         };
         c.reload(l);
         c
     }
     pub fn reload(&mut self, l: &Loader) {
         for d in self.open.keys().cloned().collect::<Vec<_>>() {
-            self.read_sub(&d, l);
+            self.read_sub(&d, None, l);
         }
+        self.read_top(None, l);
+    }
+    fn read_top(&mut self, c: Changed, l: &Loader) {
         if self.reading {
-            self.again = true;
+            self.again = Some(both(self.again.take(), c));
             return;
         }
         self.reading = true;
-        self.send(None, l);
+        self.send(None, c, l);
     }
-    fn send(&self, sub: Option<OsString>, l: &Loader) {
+    fn send(&self, sub: Option<OsString>, c: Changed, l: &Loader) {
+        let old = match &sub {
+            None if self.loaded && self.error.is_none() => Some(if self.apart() { &self.all } else { &self.entries }),
+            None => None,
+            Some(d) => self.open.get(d).and_then(|b| b.list.as_ref()),
+        };
+        let had = c.and_then(|c| {
+            let mut v = old?.clone();
+            if let Some(d) = &sub {
+                // Dentro de una desplegada, el nombre es la ruta desde fuera.
+                v.iter_mut().for_each(|e| e.name = join(&self.dir, &e.name).strip_prefix(join(&self.dir, d)).map_or_else(|_| e.name.clone(), |n| n.into()));
+            }
+            Some((v, c))
+        });
         let to = if core_remote::on_net(&self.dir) { &l.far } else { &l.tx };
         let dir = sub.as_ref().map_or_else(|| self.dir.clone(), |s| join(&self.dir, s));
-        let _ = to.send(Request { col: self.id, sub, dir, view: l.view, cancel: self.cancel.clone() });
+        let _ = to.send(Request { col: self.id, sub, dir, view: l.view, had, cancel: self.cancel.clone() });
     }
-    fn read_sub(&mut self, d: &std::ffi::OsStr, l: &Loader) {
+    fn read_sub(&mut self, d: &std::ffi::OsStr, c: Changed, l: &Loader) {
         let Some(b) = self.open.get_mut(d) else { return };
         if b.reading {
-            b.again = true;
+            b.again = Some(both(b.again.take(), c));
             return;
         }
         b.reading = true;
-        self.send(Some(d.into()), l);
+        self.send(Some(d.into()), c, l);
     }
     /// Lee de nuevo lo que haya cambiado, sea la carpeta o una desplegada.
-    pub fn refresh(&mut self, changed: &HashSet<PathBuf>, l: &Loader) {
-        for d in self.open.keys().filter(|d| changed.contains(&join(&self.dir, d))).cloned().collect::<Vec<_>>() {
-            self.read_sub(&d, l);
+    pub fn refresh(&mut self, changed: &HashMap<PathBuf, Changed>, l: &Loader) {
+        for (d, c) in self.open.keys().filter_map(|d| Some((d.clone(), changed.get(&join(&self.dir, d))?))).collect::<Vec<_>>() {
+            self.read_sub(&d, c.clone(), l);
         }
-        if changed.contains(&self.dir) {
-            if self.reading {
-                self.again = true;
-            } else {
-                self.reading = true;
-                self.send(None, l);
-            }
+        if let Some(c) = changed.get(&self.dir) {
+            self.read_top(c.clone(), l);
         }
     }
     /// Las carpetas que se ven: la suya y las desplegadas.
@@ -306,10 +335,8 @@ impl Column {
     /// Pone lo leido conservando por nombre la seleccion y el cursor.
     pub fn fill(&mut self, r: std::io::Result<Vec<Entry>>, l: &Loader) {
         self.reading = false;
-        if std::mem::take(&mut self.again) {
-            self.reading = true;
-            self.send(None, l);
-        }
+        let again = self.again.take();
+        self.reading = again.is_some();
         let deep = self.waits_inside();
         let first = !self.loaded || self.picked && !deep;
         self.loaded = true;
@@ -335,6 +362,9 @@ impl Column {
             }
         });
         self.reveal |= first && self.cursor.is_some();
+        if let Some(c) = again {
+            self.send(None, c, l);
+        }
     }
     fn waits_inside(&self) -> bool {
         self.want.as_deref().and_then(parent).is_some()
@@ -343,11 +373,9 @@ impl Column {
     fn fill_sub(&mut self, d: &std::ffi::OsStr, r: std::io::Result<Vec<Entry>>, l: &Loader) -> Option<String> {
         let b = self.open.get_mut(d)?;
         b.reading = false;
-        if std::mem::take(&mut b.again) {
-            b.reading = true;
-            self.send(Some(d.into()), l);
-        }
-        let reading = self.open[d].reading;
+        let again = b.again.take();
+        b.reading = again.is_some();
+        let reading = b.reading;
         let mine = self.want.as_deref().and_then(parent).is_some_and(|p| p == d);
         let mut v = match r {
             Ok(v) => v,
@@ -376,6 +404,9 @@ impl Column {
         });
         self.picked &= !clear;
         self.reveal |= mine;
+        if let Some(c) = again.filter(|_| self.open.contains_key(d)) {
+            self.send(Some(d.into()), c, l);
+        }
         None
     }
     /// Despliega la carpeta de esa fila, o la pliega si ya lo estaba.
@@ -386,7 +417,7 @@ impl Column {
             return self.shut(&n);
         }
         self.change(None, |c, _| drop(c.open.insert(n.clone(), Branch::default())));
-        self.read_sub(&n, l);
+        self.read_sub(&n, None, l);
     }
     fn shut(&mut self, d: &std::ffi::OsStr) {
         // Con el cursor dentro, pasa a la carpeta.
@@ -429,13 +460,14 @@ impl Column {
     }
     /// Elige `name` cuando aparezca en la carpeta.
     pub fn pick(&mut self, name: OsString, l: &Loader) {
+        let new = Path::new(&name).file_name().map(|n| HashSet::from([n.to_os_string()]));
         self.want = Some(name);
         self.picked = true;
         self.reveal = true;
         self.sel.clear();
         match self.want.as_deref().and_then(parent) {
-            Some(d) => self.read_sub(&d, l),
-            None => self.reload(l),
+            Some(d) => self.read_sub(&d, new, l),
+            None => self.read_top(new, l),
         }
     }
     /// Como se llama desde aqui lo que hay en `dir`, si es esta carpeta o una desplegada.
@@ -971,7 +1003,7 @@ mod tests {
             }
             std::fs::write(dir.join("a/f.txt"), "1").unwrap();
             std::fs::write(dir.join("m.txt"), "1").unwrap();
-            let mut l = Loader::new(View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true }, || {});
+            let mut l = Loader::new(View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false }, || {});
             l.views.normal = Mode::Columns;
             Self { dir, l }
         }
@@ -1154,7 +1186,7 @@ mod tests {
         tab.filter(String::new(), &t.l);
         // Lo que cambia dentro se ve, y lo elegido se conserva.
         std::fs::write(t.dir.join("a/e.txt"), "").unwrap();
-        tab.col().refresh(&HashSet::from([t.dir.join("a")]), &t.l);
+        tab.col().refresh(&HashMap::from([(t.dir.join("a"), None)]), &t.l);
         t.settle(&mut tab);
         assert_eq!((tab.col().entries.len(), tab.col().selected()), (7, vec![t.dir.join("a").join("f.txt")]));
         // Lo creado o renombrado dentro queda elegido.

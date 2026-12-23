@@ -85,8 +85,16 @@ impl App {
                 (v.at, v.done) = (Instant::now(), done);
             }
         }
+        // La lista se abre sola con una sincronizacion que dure algo.
+        if let Some(t) = self.syncing {
+            if t.elapsed().as_millis() > 400 {
+                (self.syncing, self.jobs_open) = (None, true);
+            } else if !jobs.is_empty() {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
         if jobs.is_empty() {
-            self.jobs_open = false;
+            (self.jobs_open, self.syncing) = (false, None);
         }
         if self.confirm.is_some() {
             let r = take(36.0);
@@ -164,7 +172,7 @@ impl App {
                 }
             }
             let (done, total) = (p.done.load(Relaxed), p.total.load(Relaxed));
-            let state = if j.waiting {
+            let mut state = if j.waiting {
                 "En espera".into()
             } else if total > 0 {
                 let mut s = format!("{} de {}", size(done), size(total));
@@ -176,13 +184,17 @@ impl App {
                 String::new()
             };
             let q = ui.painter();
+            let part = done as f32 / total.max(1) as f32;
+            if !j.waiting && total > 0 {
+                state = format!("{:.0} %   {state}", part.min(1.0) * 100.0);
+            }
             let g = q.text(pos2(x - 6.0, y), Align2::RIGHT_CENTER, state, FontId::monospace(11.5), DIM);
             if !j.waiting && total > 0 {
-                let b = Rect::from_min_size(pos2(g.left() - 130.0, y - 2.0), vec2(120.0, 4.0));
+                let b = Rect::from_min_size(pos2(g.left() - 170.0, y - 4.0), vec2(160.0, 8.0));
                 q.rect_filled(b, 0.0, LINE);
-                q.rect_filled(b.with_max_x(b.left() + b.width() * (done as f32 / total as f32).min(1.0)), 0.0, accent);
+                q.rect_filled(b.with_max_x(b.left() + b.width() * part.min(1.0)), 0.0, accent);
             }
-            line(q, pos2(row.left(), y), &j.title, sans(12.5), TEXT, g.left() - 146.0 - row.left());
+            line(q, pos2(row.left(), y), &j.title, sans(12.5), TEXT, g.left() - 186.0 - row.left());
         }
     }
 

@@ -9,7 +9,7 @@ use platform::apps::Program;
 
 use crate::app::{App, Cmd};
 use crate::config::Action;
-use crate::icons::Icon;
+use crate::icons::{Icon, Tool};
 use crate::tab::{name_of, Mode};
 use crate::view::{line, sans, BG2, DIM, HOVER, LINE, TEXT};
 
@@ -25,11 +25,15 @@ pub enum Sub {
 
 enum What {
     Line,
+    /// Una explicacion, que no se puede elegir.
+    Say,
     Do(Vec<Cmd>),
     Sub(Sub),
 }
 
 struct Row {
+    /// De los que se pueden quitar en los ajustes. Vacio: siempre esta.
+    id: &'static str,
     text: String,
     key: String,
     icon: Option<Icon>,
@@ -51,6 +55,18 @@ struct Level {
     left: f32,
 }
 
+/// Como se abre un archivo que se puede ejecutar.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq)]
+pub enum Launch {
+    Direct,
+    Console,
+    /// Darle permiso antes.
+    Allow,
+    /// Con el programa que abre los de su tipo.
+    Read,
+}
+
 pub struct Menu {
     levels: Vec<Level>,
     /// Lo ultimo que señalo el raton: quieto, manda el teclado.
@@ -58,11 +74,63 @@ pub struct Menu {
 }
 
 fn row(text: impl Into<String>, cmds: Vec<Cmd>) -> Row {
-    Row { text: text.into(), key: String::new(), icon: None, on: false, what: What::Do(cmds) }
+    Row { id: "", text: text.into(), key: String::new(), icon: None, on: false, what: What::Do(cmds) }
 }
 fn sub(text: &str, s: Sub) -> Row {
     Row { what: What::Sub(s), ..row(text, Vec::new()) }
 }
+/// Un elemento que se puede quitar o poner.
+fn it(id: &'static str, r: Row) -> Row {
+    Row { id, icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
+}
+/// Los elementos: el identificador, que es lo que se guarda; el nombre; el icono, y si estan puestos mientras no se diga otra cosa.
+pub const ITEMS: [(&str, &str, Tool, bool); 30] = [
+    ("abrir", "Abrir", Tool::Open, true),
+    ("ejecutar", if cfg!(windows) { "Ejecutar (solo en Linux)" } else { "Ejecutar" }, Tool::Run, true),
+    ("ensenar", "Enseñar en su carpeta (en el buscador)", Tool::Show, true),
+    ("pestana", "Abrir en otra pestaña", Tool::Tab, true),
+    ("otro_panel", "Abrir en el otro panel", Tool::Split, true),
+    ("sistema", "Abrir con el programa del sistema", Tool::Show, true),
+    ("con", "Abrir con", Tool::With, true),
+    ("terminal", "Abrir terminal aquí", Tool::Terminal, true),
+    ("vista_previa", "Vista previa", Tool::Look, false),
+    ("cortar", "Cortar", Tool::Cut, true),
+    ("copiar", "Copiar", Tool::Copy, true),
+    ("pegar", "Pegar", Tool::Paste, true),
+    ("deshacer", "Deshacer", Tool::Undo, false),
+    ("crear", "Crear…", Tool::New, true),
+    ("renombrar", "Renombrar", Tool::Rename, true),
+    ("bloque", "Renombrar en bloque…", Tool::Bulk, true),
+    ("ruta", "Copiar la ruta", Tool::Path, true),
+    ("bandeja", "Añadir a la bandeja", Tool::Shelf, true),
+    ("lugares", "Añadir a Lugares", Tool::Star, true),
+    ("papelera", "Llevar a la papelera", Tool::Bin, true),
+    ("borrar", "Borrar para siempre", Tool::Delete, false),
+    ("todo", "Seleccionar todo", Tool::All, false),
+    ("ordenar", "Ordenar por", Tool::Sort, true),
+    ("ocultos", "Mostrar archivos ocultos", Tool::Eye, true),
+    ("actualizar", "Actualizar", Tool::Reload, true),
+    ("subir", "Subir una carpeta", Tool::Up, false),
+    ("buscar", "Buscar en las subcarpetas", Tool::Search, false),
+    ("dos_paneles", "Uno o dos paneles", Tool::Split, false),
+    ("comparar", "Comparar los dos paneles", Tool::Compare, false),
+    ("ajustes", "Ajustes", Tool::Settings, false),
+];
+
+/// Quita lo que no se quiere, y las rayas que se queden sin nada que separar.
+fn tidy(rows: Vec<Row>, on: impl Fn(&str) -> bool) -> Vec<Row> {
+    let mut v: Vec<Row> = Vec::new();
+    for r in rows.into_iter().filter(|r| r.id.is_empty() || on(r.id)) {
+        if !matches!(r.what, What::Line) || v.last().is_some_and(|l| !matches!(l.what, What::Line)) {
+            v.push(r);
+        }
+    }
+    if v.last().is_some_and(|l| matches!(l.what, What::Line)) {
+        v.pop();
+    }
+    v
+}
+
 fn split() -> Row {
     Row { what: What::Line, ..row("", Vec::new()) }
 }
@@ -80,7 +148,7 @@ impl Level {
         let mut i = self.sel.map_or(if by > 0 { -1 } else { n }, |i| i as isize);
         for _ in 0..n {
             i = (i + by).rem_euclid(n);
-            if !matches!(self.rows[i as usize].what, What::Line) {
+            if !matches!(self.rows[i as usize].what, What::Line | What::Say) {
                 (self.sel, self.reveal) = (Some(i as usize), true);
                 return;
             }
@@ -91,7 +159,7 @@ impl Level {
         let n = self.rows.len();
         let from = self.sel.map_or(0, |i| i + 1);
         let c = core_vfs::plain(&c.to_string());
-        if let Some(i) = (0..n).map(|k| (from + k) % n).find(|i| !matches!(self.rows[*i].what, What::Line) && core_vfs::plain(&self.rows[*i].text).starts_with(&c)) {
+        if let Some(i) = (0..n).map(|k| (from + k) % n).find(|i| !matches!(self.rows[*i].what, What::Line | What::Say) && core_vfs::plain(&self.rows[*i].text).starts_with(&c)) {
             (self.sel, self.reveal) = (Some(i), true);
         }
     }
@@ -104,6 +172,10 @@ impl App {
         if rows.is_empty() {
             return;
         }
+        let rows = tidy(rows, |id| self.item(id));
+        if rows.is_empty() {
+            return self.note("Has quitado todos los elementos de este menú: vuelve a ponerlos en los ajustes");
+        }
         let mut l = Level::new(rows, at.or(self.menu_at).unwrap_or(pos2(200.0, 200.0)), 0);
         if at.is_none() {
             l.step(1);
@@ -111,8 +183,31 @@ impl App {
         self.menu = Some(Menu { levels: vec![l], mouse: None });
     }
 
-    fn act_row(&self, text: &str, a: Action) -> Row {
-        Row { key: self.cfg.key_text(a), ..row(text, vec![Cmd::Do(a)]) }
+    /// Si ese elemento del menu esta puesto.
+    pub fn item(&self, id: &str) -> bool {
+        ITEMS.iter().any(|i| i.0 == id && i.3) != self.prefs.menu_cambiado.iter().any(|c| c == id)
+    }
+
+    fn act_row(&self, id: &'static str, a: Action) -> Row {
+        let text = ITEMS.iter().find(|i| i.0 == id).map_or("", |i| i.1);
+        it(id, Row { key: self.cfg.key_text(a), ..row(text, vec![Cmd::Do(a)]) })
+    }
+
+    /// Pregunta que hacer con un archivo que se puede ejecutar.
+    #[cfg(target_os = "linux")]
+    pub fn ask_run(&mut self, p: &Path, r: platform::apps::Runs) {
+        use platform::apps::Runs;
+        let go = |t: &str, tool: Tool, how: Launch| Row { icon: Some(Icon::Tool(tool)), ..row(t, vec![Cmd::Run(p.into(), how)]) };
+        let mut v = vec![Row { what: What::Say, ..row(if r == Runs::Program(false) { format!("«{}» no tiene permiso para ejecutarse", name_of(p)) } else { format!("«{}» se puede ejecutar", name_of(p)) }, Vec::new()) }, split()];
+        match r {
+            Runs::Program(false) => v.push(go("Darle permiso y ejecutarlo", Tool::Run, Launch::Allow)),
+            Runs::Entry => v.extend([go("Ejecutar", Tool::Run, Launch::Direct), go("Abrir como texto", Tool::Open, Launch::Read)]),
+            _ => v.extend([go("Abrir", Tool::Open, Launch::Read), go("Ejecutar", Tool::Run, Launch::Direct), go("Ejecutar en una terminal", Tool::Terminal, Launch::Console)]),
+        }
+        v.push(Row { key: "Esc".into(), ..row("Nada", Vec::new()) });
+        let mut l = Level::new(v, self.menu_at.unwrap_or(self.ctx.content_rect().center() - vec2(150.0, 60.0)), 0);
+        l.step(1);
+        self.menu = Some(Menu { levels: vec![l], mouse: None });
     }
 
     fn pane_menu(&mut self) -> Vec<Row> {
@@ -129,49 +224,75 @@ impl App {
         let zip = (!is_dir).then(|| arch::enter(&p)).flatten();
         if is_dir {
             if flat {
-                v.push(row("Abrir", vec![Cmd::Go(side, p.clone())]));
+                v.push(it("abrir", row("Abrir", vec![Cmd::Go(side, p.clone())])));
             }
-            v.push(row("Abrir en otra pestaña", vec![Cmd::NewTab(side, p.clone())]));
-            v.push(row("Abrir en el otro panel", vec![Cmd::GoOther(side, p.clone())]));
+            v.push(it("pestana", row("Abrir en otra pestaña", vec![Cmd::NewTab(side, p.clone())])));
+            v.push(it("otro_panel", row("Abrir en el otro panel", vec![Cmd::GoOther(side, p.clone())])));
         } else if let Some(z) = &zip {
-            v.push(row("Entrar", vec![Cmd::Open(p.clone())]));
-            v.push(row("Abrir en otra pestaña", vec![Cmd::NewTab(side, z.clone())]));
+            v.push(it("abrir", row("Entrar", vec![Cmd::Open(p.clone())])));
+            v.push(it("pestana", row("Abrir en otra pestaña", vec![Cmd::NewTab(side, z.clone())])));
         } else {
-            v.push(row("Abrir", paths.iter().take(10).cloned().map(Cmd::OpenOut).collect()));
+            #[cfg(target_os = "linux")]
+            let runs = if paths.len() == 1 && local(&p) { platform::apps::runs(&p) } else { None };
+            #[cfg(not(target_os = "linux"))]
+            let runs: Option<()> = None;
+            match runs {
+                #[cfg(target_os = "linux")]
+                Some(r) => {
+                    use platform::apps::Runs;
+                    let go = |t: &str, how| row(t, vec![Cmd::Run(p.clone(), how)]);
+                    if !matches!(r, Runs::Program(_)) {
+                        v.push(it("abrir", go("Abrir", Launch::Read)));
+                    }
+                    v.push(it("ejecutar", if r == Runs::Program(false) { go("Darle permiso y ejecutarlo", Launch::Allow) } else { go("Ejecutar", Launch::Direct) }));
+                    if matches!(r, Runs::Program(true) | Runs::Script) {
+                        v.push(Row { icon: Some(Icon::Tool(Tool::Terminal)), ..it("ejecutar", go("Ejecutar en una terminal", Launch::Console)) });
+                    }
+                }
+                _ => v.push(it("abrir", row("Abrir", paths.iter().take(10).cloned().map(Cmd::OpenOut).collect()))),
+            }
         }
         if is_dir || zip.is_some() {
-            v.push(row("Abrir con el programa del sistema", vec![Cmd::OpenOut(p.clone())]));
+            v.push(it("sistema", row("Abrir con el programa del sistema", vec![Cmd::OpenOut(p.clone())])));
         }
         if files && (!is_dir || cfg!(target_os = "linux")) {
-            v.push(sub("Abrir con", Sub::With(paths.clone())));
+            v.push(it("con", sub("Abrir con", Sub::With(paths.clone()))));
         }
         let here = if is_dir { &p } else { &dir };
         if local(here) {
-            v.push(Row { key: if is_dir { String::new() } else { self.cfg.key_text(Action::Terminal) }, ..row("Abrir terminal aquí", vec![Cmd::Terminal(here.clone())]) });
+            v.push(it("terminal", Row { key: if is_dir { String::new() } else { self.cfg.key_text(Action::Terminal) }, ..row("Abrir terminal aquí", vec![Cmd::Terminal(here.clone())]) }));
         }
+        v.push(self.act_row("vista_previa", Action::Look));
         v.push(split());
-        v.extend([("Cortar", Action::Cut), ("Copiar", Action::Copy), ("Pegar", Action::Paste)].map(|(t, a)| self.act_row(t, a)));
+        v.extend([("cortar", Action::Cut), ("copiar", Action::Copy), ("pegar", Action::Paste), ("deshacer", Action::Undo)].map(|(t, a)| self.act_row(t, a)));
         v.push(split());
-        v.extend([("Renombrar", Action::Rename), ("Renombrar en bloque…", Action::RenameMany), ("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf)].map(|(t, a)| self.act_row(t, a)));
+        v.extend([("renombrar", Action::Rename), ("bloque", Action::RenameMany), ("ruta", Action::CopyPath), ("bandeja", Action::ToShelf)].map(|(t, a)| self.act_row(t, a)));
         if is_dir {
-            v.push(row("Añadir a Lugares", vec![Cmd::Favorite(p)]));
+            v.push(it("lugares", row("Añadir a Lugares", vec![Cmd::Favorite(p)])));
         }
         v.push(split());
-        v.push(self.act_row("Llevar a la papelera", Action::Trash));
+        v.extend([("papelera", Action::Trash), ("borrar", Action::Delete)].map(|(t, a)| self.act_row(t, a)));
+        v.extend(self.extra());
         v
+    }
+
+    /// Lo que no es de lo elegido, sino de la ventana. Solo sale si se pone en los ajustes.
+    fn extra(&self) -> Vec<Row> {
+        std::iter::once(split()).chain([("todo", Action::SelectAll), ("subir", Action::Up), ("buscar", Action::Search), ("dos_paneles", Action::Split), ("comparar", Action::Compare), ("ajustes", Action::Settings)].map(|(t, a)| self.act_row(t, a))).collect()
     }
 
     fn empty_menu(&self, dir: &Path) -> Vec<Row> {
         let hidden = self.loader.view.hidden;
-        let mut v = vec![self.act_row("Crear…", Action::New), self.act_row("Pegar", Action::Paste), split()];
+        let mut v = vec![self.act_row("crear", Action::New), self.act_row("pegar", Action::Paste), self.act_row("deshacer", Action::Undo), split()];
         if !core_remote::is_remote(dir) {
-            v.push(self.act_row("Abrir terminal aquí", Action::Terminal));
+            v.push(self.act_row("terminal", Action::Terminal));
         }
-        v.push(row("Añadir esta carpeta a Lugares", vec![Cmd::Favorite(dir.into())]));
+        v.push(it("lugares", row("Añadir esta carpeta a Lugares", vec![Cmd::Favorite(dir.into())])));
         v.push(split());
-        v.push(sub("Ordenar por", Sub::Sort));
-        v.push(Row { on: hidden, ..self.act_row("Mostrar archivos ocultos", Action::Hidden) });
-        v.push(self.act_row("Actualizar", Action::Reload));
+        v.push(it("ordenar", sub("Ordenar por", Sub::Sort)));
+        v.push(Row { on: hidden, ..self.act_row("ocultos", Action::Hidden) });
+        v.push(self.act_row("actualizar", Action::Reload));
+        v.extend(self.extra());
         v
     }
 
@@ -179,20 +300,20 @@ impl App {
         let Some((p, is_dir)) = self.found() else { return Vec::new() };
         let Some(dir) = self.found_dir() else { return Vec::new() };
         let key = |a| self.cfg.key_text(a);
-        let mut v = vec![Row { key: "Intro".into(), ..row("Abrir", vec![Cmd::Found(false)]) }, Row { key: "Ctrl+Intro".into(), ..row("Enseñar en su carpeta", vec![Cmd::Found(true)]) }];
+        let mut v = vec![it("abrir", Row { key: "Intro".into(), ..row("Abrir", vec![Cmd::Found(false)]) }), it("ensenar", Row { key: "Ctrl+Intro".into(), ..row("Enseñar en su carpeta", vec![Cmd::Found(true)]) })];
         if !is_dir || cfg!(target_os = "linux") && !core_remote::is_remote(&p) {
-            v.push(sub("Abrir con", Sub::With(vec![p])));
+            v.push(it("con", sub("Abrir con", Sub::With(vec![p]))));
         }
         if !core_remote::is_remote(&dir) {
-            v.push(Row { key: key(Action::Terminal), ..row("Abrir terminal aquí", vec![Cmd::Terminal(dir.clone())]) });
+            v.push(it("terminal", Row { key: key(Action::Terminal), ..row("Abrir terminal aquí", vec![Cmd::Terminal(dir.clone())]) }));
         }
         v.push(split());
-        v.extend([("Cortar", Action::Cut), ("Copiar", Action::Copy)].map(|(t, a)| Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) }));
+        v.extend([("cortar", "Cortar", Action::Cut), ("copiar", "Copiar", Action::Copy)].map(|(id, t, a)| it(id, Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) })));
         if !arch::is_arch(&dir) {
-            v.push(Row { key: key(Action::Paste), ..row(format!("Pegar en «{}»", name_of(&dir)), vec![Cmd::PasteInto(dir)]) });
+            v.push(it("pegar", Row { key: key(Action::Paste), ..row(format!("Pegar en «{}»", name_of(&dir)), vec![Cmd::PasteInto(dir)]) }));
         }
         v.push(split());
-        v.extend([("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf)].map(|(t, a)| Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) }));
+        v.extend([("ruta", "Copiar la ruta", Action::CopyPath), ("bandeja", "Añadir a la bandeja", Action::ToShelf)].map(|(id, t, a)| it(id, Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) })));
         v
     }
 
@@ -231,7 +352,7 @@ impl App {
         let l = &mut m.levels[n];
         let Some(i) = l.sel else { return };
         match &mut l.rows[i].what {
-            What::Line => {}
+            What::Line | What::Say => {}
             What::Do(c) => {
                 let c = std::mem::take(c);
                 self.menu = None;
@@ -347,6 +468,10 @@ impl App {
                         p.hline(rr.x_range(), rr.center().y.round() + 0.5, Stroke::new(1.0, LINE));
                         continue;
                     }
+                    if matches!(row.what, What::Say) {
+                        line(&p, pos2(rr.left() + 12.0, rr.center().y), &row.text, sans(12.5), DIM, w - 20.0);
+                        continue;
+                    }
                     let resp = ui.interact(rr.intersect(r), ui.scope_id().with(i), Sense::click());
                     if moved && resp.hovered() && l.sel != Some(i) {
                         l.sel = Some(i);
@@ -361,7 +486,7 @@ impl App {
                         p.rect_filled(rr, 0.0, HOVER);
                     }
                     let c = rr.center().y;
-                    if let Some(ic) = &row.icon {
+                    if let Some(ic) = row.icon.as_ref().filter(|_| !row.on) {
                         icons.draw(&p, pos2(rr.left() + 18.0, c), 16.0, ic.clone(), false);
                     } else if row.on {
                         let b = pos2(rr.left() + 18.0, c);
@@ -417,5 +542,17 @@ mod tests {
         assert_eq!(l.sel, Some(3));
         l.letter('z');
         assert_eq!((l.sel, l.height()), (Some(3), 3.0 * ROW + 2.0 * GAP));
+    }
+    #[test]
+    fn quitar_elementos() {
+        let all = || vec![it("abrir", row("Abrir", vec![])), split(), it("copiar", row("Copiar", vec![])), split(), it("papelera", row("Papelera", vec![])), row("fijo", vec![])];
+        let names = |off: &[&str]| tidy(all(), |id| !off.contains(&id)).iter().map(|r| if matches!(r.what, What::Line) { "-".into() } else { r.text.clone() }).collect::<Vec<_>>().join(" ");
+        assert_eq!(names(&[]), "Abrir - Copiar - Papelera fijo");
+        assert_eq!(names(&["copiar"]), "Abrir - Papelera fijo");
+        assert_eq!(names(&["abrir", "copiar", "papelera"]), "fijo");
+        let mut ids: Vec<_> = ITEMS.iter().map(|i| i.0).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), ITEMS.len());
     }
 }

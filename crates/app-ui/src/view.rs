@@ -137,8 +137,15 @@ impl App {
             if self.layout.group(s).tab().mode == Mode::Columns { self.columns(ui, s, body) } else { self.flat(ui, s, body) }
             self.tab_bar(ui, s, bars[s]);
             // El panel que no se usa, con menos fuerza.
+            let spot = self.looks[s].spot.take();
             if split.is_some() && s != self.focus && self.prefs.apagar_panel {
-                ui.painter().rect_filled(pane, 0.0, BG.gamma_multiply(0.4));
+                // Menos la vista previa: se tienen dos a la vez para compararlas.
+                let v = spot.filter(|v| v.is_positive()).unwrap_or(Rect::from_min_size(pane.right_bottom(), vec2(0.0, 0.0)));
+                let (l, r) = (pane.with_max_x(v.left()), pane.with_min_x(v.right()));
+                let mid = Rect::from_x_y_ranges(v.x_range(), pane.y_range());
+                for d in [l, r, mid.with_max_y(v.top()), mid.with_min_y(v.bottom())].into_iter().filter(|d| d.is_positive()) {
+                    ui.painter().rect_filled(d, 0.0, BG.gamma_multiply(0.4));
+                }
             }
         }
         if let Some(x) = split {
@@ -177,6 +184,7 @@ impl App {
         self.drop_menu_box(ui);
         self.finder_box(ui, main);
         self.settings_box(ui, main);
+        self.tune_box(ui, main);
         self.connect_box(ui, main);
         self.bulk_box(ui, main);
         self.compare_box(ui, main);
@@ -329,7 +337,7 @@ impl App {
         let row_h = (fs * 1.55).max(pic + 4.0).round().max(22.0);
         let k = fs / 13.0;
         let t = self.layout.group(side).tab();
-        let look = self.look.path().is_some_and(|p| {
+        let look = self.looks[side].path().is_some_and(|p| {
             let c = &t.cols[t.active];
             self.last_col && c.sel.len() == 1 && c.sel.first().and_then(|i| c.path(*i)).as_deref() == Some(p) && c.sel.first().is_some_and(|i| !c.entries[*i].dir)
         });
@@ -463,11 +471,11 @@ impl App {
                     }
                     if info {
                         let r = Rect::from_min_size(pos2(origin.x + n as f32 * col_w, area.top()), vec2(info_w, area.height()));
-                        if look && focused {
+                        if look {
                             if r.left() < area.right() {
                                 ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("vista"), |ui| {
                                     ui.set_clip_rect(r.intersect(area));
-                                    self.look.draw(ui, r, "columna", accent);
+                                    self.looks[side].draw(ui, r, "columna", accent);
                                 });
                             }
                             return;
@@ -551,12 +559,20 @@ impl App {
         if !jobs.is_empty() {
             let sum = |f: fn(&core_ops::Progress) -> u64| jobs.iter().map(|j| f(&j.progress)).sum::<u64>();
             let (done, total) = (sum(|p| p.done.load(Relaxed)), sum(|p| p.total.load(Relaxed)));
-            let bar = Rect::from_min_size(pos2(right - 120.0, y - 2.0), vec2(120.0, 4.0));
+            let bar = Rect::from_min_size(pos2(right - 170.0, y - 4.0), vec2(170.0, 8.0));
             p.rect_filled(bar, 0.0, LINE);
             p.rect_filled(bar.with_max_x(bar.left() + bar.width() * (done as f32 / total.max(1) as f32).min(1.0)), 0.0, self.cfg.accent);
             let paused = jobs.iter().any(|j| j.progress.pause.load(Relaxed));
             let rate = self.speed.values().map(|s| s.rate).sum::<f64>();
-            let s = format!("{}{}", plural(jobs.len(), "trabajo", "trabajos"), if paused { ", en pausa".into() } else if rate > 0.0 { format!(", {}/s", size(rate as u64)) } else { String::new() });
+            let what = match &jobs[..] {
+                [j] => {
+                    let t: String = j.title.chars().take(44).collect();
+                    if t.len() < j.title.len() { format!("{}…", t.trim_end()) } else { t }
+                }
+                v => plural(v.len(), "trabajo", "trabajos"),
+            };
+            let what = if total > 0 { format!("{what}   {:.0} %", (done as f64 / total as f64).min(1.0) * 100.0) } else { what };
+            let s = format!("{what}{}", if paused { ", en pausa".into() } else if rate > 0.0 { format!(", {}/s", size(rate as u64)) } else { String::new() });
             let g = p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, s, sans(12.5), TEXT);
             right = g.left() - 14.0;
             let b = ui.interact(r.with_min_x(right), ui.scope_id().with("trabajos"), Sense::click()).on_hover_text("Ver, pausar o cancelar");

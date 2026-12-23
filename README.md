@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.8.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.8.2 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -13,7 +13,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Las carpetas se actualizan solas cuando algo cambia en el disco.
 - Barra de botones: atrás, adelante, subir, inicio, dos paneles, vista previa, buscar y ajustes.
 - Barra lateral por secciones (Lugares, Remotos, Recientes y Dispositivos) que se pliegan y se ocultan. Los lugares se arrastran para ordenarlos y se les puede cambiar el nombre. Se importan los de Dolphin, sin tocar Dolphin.
-- Los iconos del sistema: los de tu tema en Linux y los del Explorador en Windows.
+- Los iconos del sistema: los de tu tema en Linux, con los colores de KDE, y los del Explorador en Windows. En Linux se puede elegir otro tema en los ajustes.
 - Letra y tamaño a tu gusto, por separado para la interfaz y para los paneles. DejaVu Sans Mono va incluida.
 - Empezar donde lo dejaste o siempre en una carpeta, con uno o dos paneles.
 - Entrar en ZIP, 7Z, RAR y TAR (también GZ, BZ2, XZ y ZST) como si fueran carpetas.
@@ -121,6 +121,7 @@ Con dos paneles, `Ctrl+D` compara la carpeta de uno con la del otro, con todo lo
 - Antes de borrar o de sustituir sin vuelta atrás, pregunta. En este equipo, lo borrado y lo sustituido va a la papelera y todo se deshace con `Ctrl+Z`. **En un servidor no hay papelera ni se puede deshacer.**
 - Lo que cambie entre la comparación y la copia no se toca: se avisa. Si algo no se puede copiar, no se borra nada.
 - Una carpeta que no se puede leer se deja como está en los dos lados.
+- Mientras se copia, abajo sale lo que lleva, la velocidad y lo que falta, con los botones para pausar y cancelar.
 
 Muchos servidores FTP ponen a cada archivo la fecha en que se subió. Por eso, si ocupa lo mismo y el más nuevo es el del FTP, se da por igual.
 
@@ -139,6 +140,8 @@ El tamaño de los iconos se cambia con `Ctrl` y la rueda, con `Ctrl` y `+` o `-`
 
 Las miniaturas se guardan solo en la memoria, y solo las de lo que se ve y poco más. En Linux se aprovechan las que ya hayan hecho Dolphin u otros programas, y en Windows, las del Explorador. En los servidores vienen quitadas, porque para hacerlas hay que traer cada foto entera; se activan en los ajustes, y nunca se hacen de los vídeos.
 
+En los ajustes se puede pedir que las carpetas vayan siempre delante y de la A a la Z, aunque los archivos se ordenen por fecha, tamaño o tipo.
+
 ## Barra lateral y dispositivos
 
 Para añadir una carpeta a Lugares se arrastra hasta el título de la sección o entre dos lugares, donde sale una línea. Soltada encima de un lugar, pregunta si copiarla o moverla dentro, o ponerla en la barra.
@@ -148,6 +151,10 @@ En Linux, Dispositivos enseña todas las particiones con archivos. Las que no es
 ## Menú y otros programas
 
 El menú sale con el botón derecho, con la tecla `Menú` o con `Mayús+F10`, también en el buscador. Se maneja con las flechas, `Intro` y `Esc`, y una letra lleva a lo que empieza por ella.
+
+Sus elementos se eligen en los ajustes, donde hay algunos más que vienen quitados: vista previa, deshacer, borrar para siempre, seleccionar todo, subir, buscar, dividir, comparar y ajustes.
+
+En Linux, un programa se ejecuta al abrirlo, desde su carpeta. Si no tiene permiso para ejecutarse, pregunta si dárselo. Con un guion (`.sh` y similares) pregunta si abrirlo, ejecutarlo o ejecutarlo en una terminal, y con un acceso directo (`.desktop`), si ejecutarlo o verlo como texto. Los programas de Windows necesitan Wine.
 
 «Abrir con» enseña los programas que sirven para ese archivo, con los más usados para ese tipo delante. «Abrir terminal aquí» usa la terminal predeterminada (en Windows, Windows Terminal o PowerShell).
 
@@ -177,7 +184,7 @@ El menú sale con el botón derecho, con la tecla `Menú` o con `Mayús+F10`, ta
 | `Alt+←` / `Alt+→` / `Alt+↑` | Atrás, adelante y subir una carpeta |
 | `Alt+Inicio` | Ir a la carpeta de inicio |
 | `F9` | Mostrar u ocultar la barra lateral |
-| `F11` | Vista previa en la última columna o, en las demás vistas, al lado de la lista |
+| `F11` | Vista previa en la última columna o, en las demás vistas, al lado de la lista. Con dos paneles, cada uno tiene la suya |
 | `F2` | Renombrar |
 | `Mayús+F2` | Renombrar en bloque |
 | `Ctrl+N` | Crear archivo o carpeta |
@@ -189,7 +196,7 @@ El menú sale con el botón derecho, con la tecla `Menú` o con `Mayús+F10`, ta
 | `Ctrl+T` / `Ctrl+W` | Abrir o cerrar pestaña |
 | `Ctrl+Tab` | Pestaña siguiente |
 | `Ctrl+Mayús+P` | Fijar la pestaña |
-| `Ctrl+\` | Uno o dos paneles |
+| `F3`, `Ctrl+\` | Uno o dos paneles |
 | `Menú`, `Mayús+F10` | Menú de lo elegido |
 | `Ctrl+Mayús+T` | Abrir una terminal en esta carpeta |
 | `Ctrl+D` | Comparar los dos paneles y sincronizarlos |
@@ -212,7 +219,7 @@ En `Ctrl+F` y `Ctrl+P`, con lo elegido:
 | `Ctrl+Mayús+B` | A la bandeja |
 | `Ctrl+Mayús+C` | Copiar su ruta |
 
-Se cambian en `config.toml`, que se crea la primera vez que se abre el programa. Con `modo_vim = true`, `H J K L` mueven como las flechas y el filtro empieza por `/`.
+Se cambian en los ajustes (`Ctrl+,`, «Atajos de teclado»): `Intro` y la combinación nueva. Una acción puede tener varias, y si la combinación ya es de otra, pregunta. Quedan apuntados en `config.toml`, que también se puede editar a mano. No se cambian las teclas de moverse, `Intro`, `Esc`, las letras sueltas (sirven para filtrar) ni las propias de cada ventana. Con `modo_vim = true`, `H J K L` mueven como las flechas y el filtro empieza por `/`.
 
 ## Modo portable
 

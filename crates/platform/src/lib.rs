@@ -266,7 +266,9 @@ mod sys {
     }
 
     pub fn open(p: &Path) -> Result<(), String> {
-        let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(p), None, None, SW_SHOWNORMAL) };
+        // Un programa empieza en su carpeta, como en el Explorador.
+        let dir = HSTRING::from(p.parent().filter(|d| d.is_dir()).unwrap_or(Path::new("")));
+        let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(p), None, &dir, SW_SHOWNORMAL) };
         if r.0 as usize > 32 { Ok(()) } else { Err("Windows no sabe con qué abrirlo".into()) }
     }
 

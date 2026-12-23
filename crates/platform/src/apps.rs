@@ -248,7 +248,7 @@ fn spawn(v: &[std::ffi::OsString], dir: Option<&Path>) -> Result<(), String> {
     if let Some(d) = dir.filter(|d| d.is_dir()) {
         c.current_dir(d);
     }
-    let mut c = c.spawn().map_err(|e| format!("{}: {}", cmd.to_string_lossy(), if e.kind() == std::io::ErrorKind::NotFound { "no está instalado".into() } else { e.to_string() }))?;
+    let mut c = c.spawn().map_err(|e| format!("{}: {}", cmd.to_string_lossy(), if e.kind() == std::io::ErrorKind::NotFound { "no está instalado".into() } else if e.kind() == std::io::ErrorKind::PermissionDenied { "no tiene permiso para ejecutarse, o el disco en el que está no lo deja".into() } else if e.raw_os_error() == Some(8) { "no es un programa para este equipo".into() } else { e.to_string() }))?;
     std::thread::spawn(move || c.wait());
     Ok(())
 }
@@ -263,6 +263,80 @@ pub fn launch(a: &Program, files: &[PathBuf]) -> Result<(), String> {
         spawn(&v, dir)?;
     }
     Ok(())
+}
+
+/// Lo que se puede ejecutar, y no solo abrir.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Runs {
+    /// Un programa, y si tiene permiso para ejecutarse.
+    Program(bool),
+    /// Un guion con permiso.
+    Script,
+    /// Un acceso directo a un programa.
+    Entry,
+}
+
+/// Si ese archivo es algo que se ejecuta. En una particion de Windows todos los archivos tienen permiso, asi que no basta con mirarlo.
+pub fn runs(p: &Path) -> Option<Runs> {
+    use std::os::unix::fs::PermissionsExt;
+    let m = fs::metadata(p).ok().filter(|m| m.is_file())?;
+    let on = m.permissions().mode() & 0o111 != 0;
+    let name = p.file_name()?.to_string_lossy().to_lowercase();
+    if name.ends_with(".desktop") {
+        return fs::read_to_string(p).ok().and_then(|t| desktop(&t, &name, p)).map(|_| Runs::Entry);
+    }
+    let mut b = [0; 18];
+    fs::File::open(p).and_then(|mut f| f.read(&mut b)).ok()?;
+    // Programas y programas que se pueden cargar en cualquier sitio, que es lo que son tambien las bibliotecas.
+    let library = name.ends_with(".so") || name.contains(".so.");
+    if b.starts_with(b"\x7fELF") && matches!(u16::from_le_bytes([b[16], b[17]]), 2 | 3) && !library {
+        return Some(Runs::Program(on));
+    }
+    (on && (b.starts_with(b"#!") || name.ends_with(".sh"))).then_some(Runs::Script)
+}
+
+fn shebang(p: &Path) -> bool {
+    let mut b = [0; 2];
+    fs::File::open(p).and_then(|mut f| f.read_exact(&mut b)).is_ok() && &b == b"#!"
+}
+
+/// Le da permiso de ejecucion a su dueño.
+pub fn allow(p: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut m = fs::metadata(p).map_err(|e| e.to_string())?.permissions();
+    m.set_mode(m.mode() | 0o100);
+    fs::set_permissions(p, m).map_err(|e| e.to_string())
+}
+
+/// Ejecuta un archivo desde su carpeta. En una terminal, que se queda abierta al terminar para poder leer lo que haya dicho.
+pub fn run(p: &Path, console_too: bool) -> Result<(), String> {
+    if runs(p) == Some(Runs::Entry) {
+        let a = fs::read_to_string(p).ok().and_then(|t| desktop(&t, "", p)).ok_or("no se entiende el acceso directo")?;
+        let mut v = orders(&a, &[]).into_iter().next().ok_or("no dice qué programa es")?;
+        if a.terminal {
+            let (t, how) = console().ok_or("no se encuentra ninguna terminal")?;
+            v.splice(0..0, std::iter::once(t.into_os_string()).chain(how.run.iter().map(Into::into)));
+        }
+        return spawn(&v, Some(&home()));
+    }
+    let dir = p.parent();
+    // Un guion que no dice con que se ejecuta es del interprete normal.
+    let bare = runs(p) == Some(Runs::Script) && !shebang(p);
+    if !console_too {
+        return if bare { spawn(&["sh".into(), p.into()], dir) } else { spawn(&[p.into()], dir) };
+    }
+    let (t, how) = console().ok_or("no se encuentra ninguna terminal")?;
+    let mut v = vec![t.into_os_string()];
+    v.extend(how.run.iter().map(Into::into));
+    let wait = r#"$0 "$1"; r=$?; printf '\n[Ha terminado con el código %s. Pulsa Intro para cerrar]' "$r"; read -r _"#;
+    v.extend(["sh".into(), "-c".into(), wait.into(), if bare { "sh" } else { "env" }.into(), p.into()]);
+    spawn(&v, dir)
+}
+
+/// Abre con su programa un archivo que KDE se niega a abrir porque ademas se puede ejecutar.
+pub fn read(p: &Path) -> Result<(), String> {
+    let a = programs(p).into_iter().next().ok_or("no hay ningún programa para abrirlo")?;
+    launch(&a, &[p.into()])
 }
 
 /// Como se le pide a cada terminal que empiece en una carpeta, y que ejecute algo.
@@ -337,6 +411,38 @@ mod tests {
         let t = |n: &str| by_name(g, n).join(" ");
         assert_eq!([t("a.tar.GZ"), t("b.gz"), t("m.c"), t("m.C"), t("Makefile"), t("f.JPG"), t("nada")], ["application/x-compressed-tar", "application/gzip", "text/x-csrc", "text/x-c++src", "text/x-makefile", "image/jpeg", ""]);
         assert_eq!(related(vec!["text/markdown".into()], "text/x-markdown text/markdown\n", "text/markdown text/plain\ntext/plain application/octet-stream\n"), ["text/markdown", "text/x-markdown", "text/plain"]);
+    }
+
+    #[test]
+    fn lo_que_se_ejecuta() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("runs-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let mut elf = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0>\0".to_vec();
+        let is = |n: &str, b: &[u8], mode: u32| {
+            fs::write(d.join(n), b).unwrap();
+            fs::set_permissions(d.join(n), fs::Permissions::from_mode(mode)).unwrap();
+            runs(&d.join(n))
+        };
+        assert_eq!(is("prog", &elf, 0o755), Some(Runs::Program(true)));
+        assert_eq!(is("prog2", &elf, 0o644), Some(Runs::Program(false)));
+        assert_eq!(is("libx.so.6", &elf, 0o755), None);
+        elf[16] = 1;
+        assert_eq!(is("objeto.o", &elf, 0o755), None);
+        assert_eq!(is("guion", b"#!/bin/sh\necho $PWD > salida\n", 0o755), Some(Runs::Script));
+        assert_eq!(is("guion.txt", b"#!/bin/sh\n", 0o644), None);
+        assert_eq!(is("texto de una particion de Windows.txt", b"hola", 0o777), None);
+        assert_eq!(is("vacio", b"", 0o755), None);
+        assert_eq!(is("a.desktop", b"[Desktop Entry]\nName=A\nExec=true\n", 0o644), Some(Runs::Entry));
+        run(&d.join("guion"), false).unwrap();
+        for _ in 0..100 {
+            if fs::read_to_string(d.join("salida")).is_ok_and(|s| s.trim_end() == d.canonicalize().unwrap().to_str().unwrap()) {
+                fs::remove_dir_all(&d).unwrap();
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("no se ha ejecutado en su carpeta");
     }
 
     #[test]

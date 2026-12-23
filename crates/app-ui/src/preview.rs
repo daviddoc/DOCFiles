@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use core_preview::{How, Names, Player, Preview, Previewer, Raster, Rasters, Sheet, Source, Sum, Tint, Video, What, KINDS};
-use core_vfs::View;
+use core_vfs::{Changed, View};
 use eframe::egui::scroll_area::ScrollSource;
 use eframe::egui::text::{LayoutJob, LayoutSection, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, ScrollArea, Sense, Stroke, TextureHandle, UiBuilder, Vec2};
@@ -118,6 +118,8 @@ pub struct Look {
     /// Los puntos que hay para el video.
     room: (u32, u32),
     volume: f32,
+    /// Donde se ha dibujado en este fotograma.
+    pub spot: Option<Rect>,
 }
 
 /// Lo que esta sonando o viendose.
@@ -199,7 +201,7 @@ impl Look {
         let dirs = Self::dirs(config);
         let c = ctx.clone();
         let prev = Previewer::new(dirs.clone(), move || c.request_repaint());
-        Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, media: None, film: None, eager: false, cued: false, room: (1280, 720), volume: 0.8 }
+        Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, media: None, film: None, eager: false, cued: false, room: (1280, 720), volume: 0.8, spot: None }
     }
 
     /// Una vez por fotograma, antes de dibujar.
@@ -242,8 +244,9 @@ impl Look {
         self.prev.again();
     }
     /// Ha cambiado algo en esa carpeta. De una que se esta sumando no se hace caso: volveria a empezar una y otra vez.
-    pub fn changed(&mut self, dir: &Path) {
-        if self.want.as_ref().is_some_and(|(p, deep)| p.parent() == Some(dir) || p == dir && !deep) {
+    pub fn changed(&mut self, dir: &Path, names: &Changed) {
+        let one = |p: &Path| names.as_ref().is_none_or(|n| p.file_name().is_some_and(|f| n.contains(f)));
+        if self.want.as_ref().is_some_and(|(p, deep)| p.parent() == Some(dir) && one(p) || p == dir && !deep) {
             self.prev.again();
         }
     }
@@ -364,6 +367,7 @@ impl Look {
 
     /// `place` distingue dos dibujos a la vez del mismo archivo.
     pub fn draw(&mut self, ui: &mut egui::Ui, r: Rect, place: &'static str, accent: Color32) {
+        self.spot = Some(r.intersect(ui.clip_rect()));
         let Some((want, _)) = self.want.clone() else { return };
         let got = self.prev.get();
         let old = got.as_ref().is_some_and(|v| v.path != want);

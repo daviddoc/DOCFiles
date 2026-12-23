@@ -94,7 +94,7 @@ fn file(path: PathBuf, e: &Entry) -> Option<File> {
 
 /// Lo elegido o, con `deep`, los archivos de dentro de las carpetas elegidas; y lo que ya hay en cada carpeta.
 fn load(src: &[PathBuf], deep: bool, stop: &AtomicBool) -> Loaded {
-    let view = |hidden| View { by: SortBy::Name, desc: false, hidden, dirs_first: false };
+    let view = |hidden| View { by: SortBy::Name, desc: false, hidden, dirs_first: false, dirs_az: false };
     let (mut files, mut odd, mut failed, mut full) = (Vec::new(), 0, 0, false);
     let mut add = |files: &mut Vec<File>, p: PathBuf, e: &Entry| match file(p, e) {
         Some(f) => files.push(f),

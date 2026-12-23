@@ -16,6 +16,7 @@ mod side;
 mod start;
 mod sync;
 mod tab;
+mod tune;
 mod view;
 mod views;
 

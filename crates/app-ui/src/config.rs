@@ -1,4 +1,4 @@
-//! `config.toml` lo escribe el usuario y el programa solo lo lee. Lo que cambia con el uso va a `sesion.toml`, a su lado.
+//! `config.toml` lo escribe el usuario; el programa solo cambia en el la linea de un atajo cuando se cambia desde los ajustes. Lo que cambia con el uso va a `sesion.toml`, a su lado.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -22,7 +22,8 @@ al_soltar = "preguntar"
 # Con true, las teclas H J K L mueven como las flechas y para filtrar hay que empezar por /.
 modo_vim = false
 
-# Atajos: quita la almohadilla de una línea para cambiarla.
+# Atajos: también se cambian desde los ajustes. A mano, quita la almohadilla de una línea y cámbiala. Varios para lo mismo, separados por « | »;
+# con unas comillas vacías se queda sin atajo.
 [atajos]
 "##;
 
@@ -85,7 +86,7 @@ pub const ACTIONS: [(Action, &str, &str, &str); 46] = [
     (Action::Forward, "adelante", "Alt+Right", "Adelante"),
     (Action::Up, "subir", "Alt+Up", "Subir una carpeta"),
     (Action::PinTab, "fijar_pestana", "Ctrl+Shift+P", "Fijar o soltar la pestaña"),
-    (Action::Split, "dos_paneles", "Ctrl+\\", "Uno o dos paneles"),
+    (Action::Split, "dos_paneles", "F3 | Ctrl+\\", "Uno o dos paneles"),
     (Action::OtherPane, "otro_panel", "Tab", "Pasar al otro panel"),
     (Action::EditPath, "editar_ruta", "Ctrl+L", "Escribir la ruta"),
     (Action::Hidden, "ocultos", "Ctrl+H", "Mostrar u ocultar archivos ocultos"),
@@ -142,6 +143,8 @@ pub struct Config {
     pub on_drop: Option<bool>,
     pub vim: bool,
     keys: Vec<(Shortcut, Action)>,
+    /// Los que ha puesto el usuario.
+    own: BTreeMap<String, String>,
     /// Donde se guarda todo. `None`: no se puede escribir y no se guarda nada.
     pub dir: Option<PathBuf>,
     pub portable: bool,
@@ -155,7 +158,7 @@ impl Config {
     }
 
     pub fn from_dir(dir: Option<PathBuf>, portable: bool) -> Self {
-        let mut c = Self { accent: Color32::from_rgb(0x3B, 0x82, 0xF6), on_drop: None, vim: false, keys: Vec::new(), dir: None, portable, notices: Vec::new() };
+        let mut c = Self { accent: Color32::from_rgb(0x3B, 0x82, 0xF6), on_drop: None, vim: false, keys: Vec::new(), own: BTreeMap::new(), dir: None, portable, notices: Vec::new() };
         let mut raw = Raw::default();
         if let Some(d) = dir {
             let _ = std::fs::create_dir_all(&d);
@@ -198,24 +201,75 @@ impl Config {
         for id in raw.atajos.keys().filter(|k| !ACTIONS.iter().any(|a| a.1 == k.as_str())) {
             c.notices.push(format!("config.toml: no existe el atajo «{id}»"));
         }
-        for (act, id, default, _) in ACTIONS {
-            let text = raw.atajos.get(id).map_or(default, String::as_str);
-            // Vacio: sin atajo.
-            if text.is_empty() {
-                continue;
-            }
-            let key = parse_key(text).unwrap_or_else(|| {
-                c.notices.push(format!("config.toml: no entiendo el atajo «{text}» de {id}"));
-                parse_key(default).unwrap()
-            });
-            if let Some((_, other)) = c.keys.iter().find(|(k, _)| *k == key) {
-                let other = ACTIONS.iter().find(|a| a.0 == *other).unwrap().1;
-                c.notices.push(format!("El atajo {text} está repetido en {other} y {id}: vale para {other}"));
-                continue;
-            }
-            c.keys.push((key, act));
-        }
+        c.own = raw.atajos;
+        let bad = c.bind();
+        c.notices.extend(bad);
         c
+    }
+
+    /// Pone los atajos y devuelve lo que no cuadre.
+    fn bind(&mut self) -> Vec<String> {
+        let mut bad = Vec::new();
+        self.keys.clear();
+        // Los que ha puesto el usuario mandan sobre los normales de otras acciones.
+        let mut all: Vec<_> = ACTIONS.iter().map(|a| (a, self.own.get(a.1).cloned())).collect();
+        all.sort_by_key(|a| a.1.is_none());
+        for ((act, id, default, _), own) in all {
+            let mine = own.is_some();
+            // Vacio: sin atajo.
+            let text = own.unwrap_or_else(|| default.to_string());
+            for one in text.split(" | ").map(str::trim).filter(|t| !t.is_empty()) {
+                let Some(key) = parse_key(one) else {
+                    bad.push(format!("config.toml: no entiendo el atajo «{one}» de {id}"));
+                    // Sin entenderlo, el de siempre, si sigue libre.
+                    let free: Vec<_> = default.split(" | ").filter_map(parse_key).filter(|k| !self.keys.iter().any(|x| x.0 == *k)).collect();
+                    self.keys.extend(free.into_iter().map(|k| (k, *act)));
+                    break;
+                };
+                match self.keys.iter().find(|(k, _)| *k == key) {
+                    Some((_, other)) if other == act => {}
+                    Some((_, other)) if mine => {
+                        let other = ACTIONS.iter().find(|a| a.0 == *other).unwrap().1;
+                        bad.push(format!("El atajo {one} está repetido en {other} y {id}: vale para {other}"));
+                    }
+                    // Otra accion se ha quedado con el normal de esta.
+                    Some(_) => {}
+                    None => self.keys.push((key, *act)),
+                }
+            }
+        }
+        bad
+    }
+
+    /// Los atajos de una accion.
+    pub fn keys_of(&self, a: Action) -> Vec<Shortcut> {
+        self.keys.iter().filter(|x| x.1 == a).map(|x| x.0).collect()
+    }
+    /// Si lo ha cambiado el usuario.
+    pub fn changed(&self, a: Action) -> bool {
+        ACTIONS.iter().any(|x| x.0 == a && self.own.contains_key(x.1))
+    }
+
+    /// Cambia los atajos de una accion y lo apunta en `config.toml`, sin tocar nada mas de lo que haya en el. `None`: los de siempre.
+    pub fn set_keys(&mut self, a: Action, keys: Option<&[Shortcut]>) -> Result<(), String> {
+        let id = ACTIONS.iter().find(|x| x.0 == a).unwrap().1;
+        let text = keys.map(|k| k.iter().map(|k| written(*k)).collect::<Vec<_>>().join(" | "));
+        if let Some(d) = &self.dir {
+            let f = d.join("config.toml");
+            let old = match std::fs::read_to_string(&f) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => TEMPLATE.to_string(),
+                r => r.map_err(|e| format!("no se puede leer config.toml: {e}"))?,
+            };
+            let new = put(&old, id, text.as_deref()).ok_or("config.toml tiene un error: arréglalo antes o bórralo")?;
+            let tmp = d.join("config.toml.tmp");
+            std::fs::write(&tmp, new).and_then(|()| std::fs::rename(&tmp, &f)).map_err(|e| format!("no se puede escribir config.toml: {e}"))?;
+        }
+        match text {
+            Some(t) => self.own.insert(id.into(), t),
+            None => self.own.remove(id),
+        };
+        self.bind();
+        Ok(())
     }
 
     pub fn action(&self, m: Modifiers, k: Key) -> Option<Action> {
@@ -226,23 +280,7 @@ impl Config {
 
     /// El atajo de una accion, como se escribe en un menu.
     pub fn key_text(&self, a: Action) -> String {
-        let Some(((m, k), _)) = self.keys.iter().find(|x| x.1 == a) else { return String::new() };
-        let k = match k {
-            Key::Delete => "Supr",
-            Key::Enter => "Intro",
-            Key::Home => "Inicio",
-            Key::End => "Fin",
-            Key::Space => "Espacio",
-            Key::ArrowLeft => "←",
-            Key::ArrowRight => "→",
-            Key::ArrowUp => "↑",
-            Key::ArrowDown => "↓",
-            Key::Slash => "/",
-            Key::Comma => ",",
-            Key::Backslash => "\\",
-            k => k.name(),
-        };
-        format!("{}{}{}{k}", if m.ctrl { "Ctrl+" } else { "" }, if m.alt { "Alt+" } else { "" }, if m.shift { "Mayús+" } else { "" })
+        self.keys_of(a).first().map(|k| shown(*k)).unwrap_or_default()
     }
 
     pub fn session(&self) -> Session {
@@ -276,7 +314,7 @@ fn user_dir() -> Option<PathBuf> {
 }
 
 /// Solo Ctrl, Mayus y Alt, sin los duplicados que egui anade para macOS.
-fn plain(m: Modifiers) -> Modifiers {
+pub fn plain(m: Modifiers) -> Modifiers {
     Modifiers { alt: m.alt, ctrl: m.ctrl || m.command, shift: m.shift, mac_cmd: false, command: false }
 }
 
@@ -304,6 +342,57 @@ fn parse_key(s: &str) -> Option<Shortcut> {
     };
     let up = k.to_uppercase();
     Some((m, Key::from_name(k).or_else(|| Key::from_name(&up)).or_else(|| Key::ALL.iter().copied().find(|x| x.name().eq_ignore_ascii_case(k)))?))
+}
+
+/// Un atajo, como se escribe en un menu.
+pub fn shown((m, k): Shortcut) -> String {
+    let k = match k {
+        Key::Delete => "Supr",
+        Key::Enter => "Intro",
+        Key::Home => "Inicio",
+        Key::End => "Fin",
+        Key::Space => "Espacio",
+        Key::ArrowLeft => "←",
+        Key::ArrowRight => "→",
+        Key::ArrowUp => "↑",
+        Key::ArrowDown => "↓",
+        Key::Slash => "/",
+        Key::Comma => ",",
+        Key::Backslash => "\\",
+        k => k.name(),
+    };
+    format!("{}{}{}{k}", if m.ctrl { "Ctrl+" } else { "" }, if m.alt { "Alt+" } else { "" }, if m.shift { "Mayús+" } else { "" })
+}
+
+/// Un atajo, como se escribe en `config.toml`.
+fn written((m, k): Shortcut) -> String {
+    format!("{}{}{}{}", if m.ctrl { "Ctrl+" } else { "" }, if m.alt { "Alt+" } else { "" }, if m.shift { "Shift+" } else { "" }, k.name())
+}
+
+/// Pone el atajo de `id` en el texto de `config.toml`, o lo deja como de fabrica. `None`: el texto no se entiende y no se toca.
+fn put(text: &str, id: &str, keys: Option<&str>) -> Option<String> {
+    toml::from_str::<Raw>(text).ok()?;
+    let normal = ACTIONS.iter().find(|a| a.1 == id)?;
+    let line = match keys {
+        Some(k) => format!("{id} = {k:?}"),
+        None => format!("# {id} = {:?}  # {}", normal.2, normal.3),
+    };
+    let mut v: Vec<&str> = text.lines().collect();
+    let head = v.iter().position(|l| l.trim() == "[atajos]");
+    let Some(head) = head else {
+        return Some(if keys.is_none() { text.into() } else { format!("{}\n\n[atajos]\n{line}\n", text.trim_end()) });
+    };
+    let end = v[head + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(v.len(), |i| head + 1 + i);
+    let is = |l: &str| l.split_once('=').is_some_and(|(k, _)| k.trim() == id);
+    let at = (head + 1..end).find(|i| is(v[*i])).or_else(|| (head + 1..end).find(|i| v[*i].trim_start().strip_prefix('#').is_some_and(is)));
+    match at {
+        Some(i) => v[i] = &line,
+        None if keys.is_none() => return Some(text.into()),
+        None => v.insert(head + 1, &line),
+    }
+    let out = v.join("\n") + "\n";
+    // Si algo raro lo ha estropeado, mejor no escribirlo.
+    toml::from_str::<Raw>(&out).ok().map(|_| out)
 }
 
 /// Lo del cuadro de ajustes.
@@ -339,11 +428,17 @@ pub struct Prefs {
     pub ancho_tipo: f32,
     /// Con dos paneles, el que no se usa se ve con menos fuerza.
     pub apagar_panel: bool,
+    /// Las carpetas, de la A a la Z aunque los archivos vayan por otro orden.
+    pub carpetas_az: bool,
+    /// La carpeta del tema de iconos. `None`: el del escritorio.
+    pub iconos_tema: Option<String>,
+    /// Los elementos del menu que no estan como vienen: quitados o puestos.
+    pub menu_cambiado: Vec<String>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new() }
     }
 }
 
@@ -439,7 +534,7 @@ mod tests {
         let d = dir("a");
         let c = Config::from_dir(Some(d.clone()), true);
         assert_eq!(c.notices, Vec::<String>::new());
-        assert_eq!(c.keys.len(), ACTIONS.len());
+        assert_eq!(c.keys.len(), ACTIONS.len() + 1);
         assert_eq!(c.action(Modifiers::CTRL | Modifiers::COMMAND, Key::T), Some(Action::NewTab));
         assert_eq!(c.action(Modifiers::NONE, Key::T), None);
         // La plantilla que se acaba de crear es valida.
@@ -449,16 +544,52 @@ mod tests {
     #[test]
     fn avisa_de_repetidos_y_errores_sin_tocar_el_archivo() {
         let d = dir("b");
-        let text = "acento = \"#EAB308\"\n[atajos]\ncerrar_pestana = \"ctrl+t\"\nocultos = \"Ctrl+Pepe\"\nnada = \"F1\"\n";
+        let text = "acento = \"#EAB308\"\n[atajos]\ncerrar_pestana = \"ctrl+t\"\npestana_siguiente = \"Ctrl+T\"\nocultos = \"Ctrl+Pepe\"\nnada = \"F1\"\n";
         std::fs::write(d.join("config.toml"), text).unwrap();
         let c = Config::from_dir(Some(d.clone()), true);
         assert_eq!(c.accent, Color32::from_rgb(0xEA, 0xB3, 0x08));
         assert_eq!(c.notices.len(), 3, "{:?}", c.notices);
+        // Lo puesto a mano manda sobre lo de siempre de otra accion, sin avisar.
+        assert_eq!(c.action(Modifiers::CTRL, Key::T), Some(Action::CloseTab));
         assert_eq!(c.action(Modifiers::CTRL, Key::H), Some(Action::Hidden));
         std::fs::write(d.join("config.toml"), "roto = [").unwrap();
         assert_eq!(Config::from_dir(Some(d.clone()), true).notices.len(), 1);
         assert_eq!(std::fs::read_to_string(d.join("config.toml")).unwrap(), "roto = [");
         std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn cambiar_un_atajo() {
+        let d = dir("k");
+        let f = d.join("config.toml");
+        let mut c = Config::from_dir(Some(d.clone()), true);
+        let before = std::fs::read_to_string(&f).unwrap();
+        assert_eq!((c.action(Modifiers::NONE, Key::F3), c.action(Modifiers::CTRL, Key::Backslash)), (Some(Action::Split), Some(Action::Split)));
+        // Se queda con el de otra, que pierde solo ese.
+        c.set_keys(Action::New, Some(&[(Modifiers::NONE, Key::F3), (Modifiers::CTRL | Modifiers::SHIFT, Key::Comma)])).unwrap();
+        assert_eq!((c.action(Modifiers::NONE, Key::F3), c.action(Modifiers::CTRL, Key::Backslash), c.action(Modifiers::CTRL, Key::N)), (Some(Action::New), Some(Action::Split), None));
+        c.set_keys(Action::Copy, Some(&[])).unwrap();
+        // Lo mismo al volver a abrirlo.
+        let mut c = Config::from_dir(Some(d.clone()), true);
+        assert_eq!(c.notices, Vec::<String>::new());
+        assert_eq!((c.key_text(Action::New), c.keys_of(Action::New).len(), c.key_text(Action::Copy)), ("F3".into(), 2, String::new()));
+        assert!(c.changed(Action::New) && !c.changed(Action::Split));
+        c.set_keys(Action::New, None).unwrap();
+        c.set_keys(Action::Copy, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), before);
+        // Todas las teclas se escriben de forma que luego se entiendan.
+        for k in Key::ALL {
+            let k = (Modifiers::CTRL | Modifiers::ALT, *k);
+            assert_eq!(parse_key(&written(k)), Some(k));
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn lo_escrito_a_mano_se_respeta() {
+        assert_eq!(put("a = 1\n[atajos]\ncopiar = \"F5\" # mio\n[otra]\nx = 1\n", "copiar", Some("F6")).unwrap(), "a = 1\n[atajos]\ncopiar = \"F6\"\n[otra]\nx = 1\n");
+        assert_eq!(put("a = 1\n", "copiar", Some("F6")).unwrap(), "a = 1\n\n[atajos]\ncopiar = \"F6\"\n");
+        assert_eq!(put("[atajos]\n[otra]\n", "copiar", Some("F6")).unwrap(), "[atajos]\ncopiar = \"F6\"\n[otra]\n");
+        assert_eq!(put("a = 1\n", "copiar", None).unwrap(), "a = 1\n");
+        assert_eq!(put("roto = [", "copiar", Some("F6")), None);
     }
     #[test]
     fn la_sesion_va_y_vuelve() {

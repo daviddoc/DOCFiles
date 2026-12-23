@@ -25,7 +25,7 @@ Construir un gestor de archivos multiplataforma orientado a la **eficiencia extr
 | **Memoria privada en la vista de iconos con miniaturas** | **≤ 100 MB** | Solo se guardan las miniaturas de la pantalla y las de una pantalla antes y otra después. Se sueltan al cambiar de vista o de carpeta. |
 | **Fluidez de interfaz** | **60 – 120 FPS** | Renderizado directo en GPU (`wgpu`/`glow`) con virtualización estricta (soporte fluido para +100.000 archivos por carpeta). |
 | **Tiempo de arranque** | **< 150 ms** | Carga perezosa (*lazy loading*) de conexiones de red, plugins externos e índice de *frecency*. |
-| **Portabilidad** | **100% Real, desde la fase 1** | Modo portable automático si existe `config.toml` o `portable.flag` junto al ejecutable: configuración, *frecency*, sesiones, historial y cachés se guardan a su lado (cero escritura en Registro o `~/.config`). El programa solo lee `config.toml`; lo que cambia con el uso (pestañas, favoritos, orden) va a `sesion.toml`. Si esa carpeta es de solo lectura, se avisa y no se escribe en otro sitio. |
+| **Portabilidad** | **100% Real, desde la fase 1** | Modo portable automático si existe `config.toml` o `portable.flag` junto al ejecutable: configuración, *frecency*, sesiones, historial y cachés se guardan a su lado (cero escritura en Registro o `~/.config`). El programa solo cambia en `config.toml` la línea de un atajo cuando se cambia desde los ajustes; lo que cambia con el uso (pestañas, favoritos, orden) va a `sesion.toml`. Si esa carpeta es de solo lectura, se avisa y no se escribe en otro sitio. |
 
 ---
 
@@ -207,7 +207,7 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Ctrl+,` | Ajustes |
 | **Pestañas y Paneles** | `Ctrl+T` / `Ctrl+W` | Nueva pestaña / Cerrar pestaña |
 |  | `Tab` | Cambiar foco entre panel izquierdo y derecho (en Dual Pane) |
-|  | `Ctrl+\` | Alternar Dual Pane por teclado (complemento al drag-to-split) |
+|  | `F3`, `Ctrl+\` | Alternar Dual Pane por teclado (complemento al drag-to-split) |
 | **Operaciones** | `Ctrl+N` | Crear archivo o carpeta (soporta rutas anidadas `a/b/c.txt`) |
 |  | `F2` | Renombrado *inline* (`Shift+F2` para renombrar en bloque) |
 |  | `Ctrl+C` / `X` / `V` | Copiar / Cortar / Pegar (o crear archivo desde portapapeles) |
@@ -218,7 +218,7 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Ctrl+Shift+T` | Abrir terminal del sistema en la carpeta actual |
 |  | `Menú`, `Shift+F10` | Menú contextual, también en el buscador |
 
-Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten atajo, el programa lo avisa al arrancar.
+Todos los atajos de acciones se pueden cambiar en los ajustes o en `config.toml`. Si dos puestos a mano coinciden, el programa lo avisa al arrancar.
 
 ---
 
@@ -358,6 +358,15 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.8.2 (detalles), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Actualizar una carpeta de 4.000 archivos en una partición NTFS (`ntfs-3g`) al crear o borrar uno | Antes, unos 200 ms y 4.000 consultas al disco por panel; ahora, 1 ms y unas pocas |
+| Crear, renombrar o tirar un archivo en esa partición | Entre 0,2 y 2 ms: lo lento era volver a leer la carpeta |
+| Memoria privada con dos paneles y sus dos vistas previas | 68 MB |
+| Tamaño del ejecutable de Linux | 17,7 MB |
+
 ### Versión 0.8.1 (menú, particiones y programas), en el entorno de desarrollo
 
 | Prueba | Resultado |
@@ -484,6 +493,11 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | En Windows, al cerrar se termina el proceso en cuanto está todo guardado | Lo que Windows carga para las miniaturas y los PDF fallaba a veces al descargarse |
 | Los favoritos pasan a ser «Lugares», con nombre e icono propios | Así caben los de Dolphin, y todo se ordena junto |
 | Los iconos son los del sistema; donde no hay uno, se dibuja con trazo propio | Petición del usuario. No ocupan en el ejecutable |
+| Al cambiar algo en una carpeta solo se pregunta por lo que ha cambiado | En las particiones de Windows vistas desde Linux, preguntar por todos los archivos era casi todo lo que se tardaba |
+| Una acción puede tener varios atajos, y se cambian desde los ajustes | Petición del usuario. El programa pasa a escribir en `config.toml`, pero solo la línea de ese atajo |
+| Los programas y los guiones los ejecuta DOCFiles, no `xdg-open` | KDE se niega a ejecutar lo que le pasa otro programa |
+| Cada panel tiene su propia vista previa | Petición del usuario: comparar dos archivos |
+| Los iconos toman los colores de KDE y no el de realce de DOCFiles, y las carpetas pequeñas son de color | Petición del usuario: no se parecían a los de Dolphin |
 | El aspecto se acerca a Dolphin, y las columnas pasan a ser una vista entre cuatro; de entrada, la detallada | Petición del usuario |
 | El espejo borra del todo lo que sobra en un servidor, tras enseñarlo y confirmarlo | Decisión del usuario |
 | Los vídeos de un servidor se leen a trozos por una dirección de `127.0.0.1`, con una clave al azar en cada una | Abrir una película de 4 GB obligaba a copiarla entera |

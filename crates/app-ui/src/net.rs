@@ -205,6 +205,11 @@ impl App {
         if let Some(a) = self.open_with.remove(remote) {
             return self.start_with(a, &[local.into()]);
         }
+        #[cfg(target_os = "linux")]
+        if platform::apps::runs(local).is_some() {
+            // Uno traido de fuera no se ejecuta sin mas.
+            return self.note("Es un programa: cópialo a este equipo para ejecutarlo");
+        }
         if let Err(e) = platform::open(local) {
             self.note(format!("No se pudo abrir: {e}"));
         }

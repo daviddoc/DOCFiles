@@ -10,12 +10,14 @@ use std::time::{Duration, Instant};
 use core_remote::arch::is_arch;
 use core_ops::{Choice, Done, Kind, Queue, Step, Task};
 use core_search::Frecency;
-use core_vfs::{SortBy, View, Watcher};
+use core_vfs::{Changed, SortBy, View, Watcher};
 use eframe::egui::{self, pos2, Key, Modifiers, Pos2, Rect};
 use platform::dnd::{self, Clip, Dnd, Ev};
 use platform::{Drive, Place};
 
 use crate::icons::Icons;
+#[cfg(target_os = "linux")]
+use crate::menu::Launch;
 use crate::paper::Face;
 use crate::side::Mark;
 use crate::config::{Use, FolderView, Prefs, Action, Config, PaneSession, Session, TabSession};
@@ -23,11 +25,11 @@ use crate::find::{Finder, Mode};
 use crate::preview::{Act, Look};
 use crate::panels::{Clash, DropMenu, Meta, Speed};
 use crate::net::{Connect, Opened};
-use crate::tab::{join, Ask, Loader, PaneLayout, Mode as Show, Tab, TabGroup, Views};
+use crate::tab::{both, join, Ask, Loader, PaneLayout, Mode as Show, Tab, TabGroup, Views};
 
 /// Lo que llega de los hilos de trabajo.
 pub enum Msg {
-    Changed(PathBuf),
+    Changed(PathBuf, Changed),
     Done(Done, Vec<Clash>),
     Note(String),
     Places(Vec<Place>),
@@ -110,6 +112,8 @@ pub enum Cmd {
     #[cfg(windows)]
     Choose(PathBuf),
     Terminal(PathBuf),
+    #[cfg(target_os = "linux")]
+    Run(PathBuf, Launch),
     PasteInto(PathBuf),
     /// Abrir lo elegido en el buscador, o enseñarlo en su carpeta.
     Found(bool),
@@ -185,6 +189,7 @@ pub struct App {
     pub wheel: f32,
     pub icons: std::rc::Rc<Icons>,
     pub fonts: Option<crate::settings::Fonts>,
+    pub tune: Option<crate::tune::Tune>,
     /// Las letras del sistema, cuando se han pedido.
     pub families: Vec<(String, bool)>,
     pub settings_moved: bool,
@@ -213,14 +218,17 @@ pub struct App {
     watcher: Watcher,
     pub tx: Sender<Msg>,
     rx: Receiver<Msg>,
-    dirty: HashSet<PathBuf>,
+    dirty: HashMap<PathBuf, Changed>,
     flushed: Instant,
     keys: Vec<Press>,
     /// La columna en la que se esta escribiendo el filtro.
     pub typing: Option<u64>,
     pub finder: Option<Finder>,
     pub found_dirs_first: bool,
+    /// La del visor y la del buscador.
     pub look: Look,
+    /// La de cada panel, al lado de su lista.
+    pub looks: [Look; 2],
     /// El visor rapido esta abierto.
     pub quick: bool,
     /// Vista previa en la ultima columna.
@@ -255,6 +263,8 @@ pub struct App {
     pub clash_all: bool,
     pub drop_menu: Option<DropMenu>,
     pub jobs_open: bool,
+    /// Una sincronizacion recien empezada: si dura, se enseña lo que lleva.
+    pub syncing: Option<Instant>,
     pub shelf: Vec<PathBuf>,
     pub shelf_open: bool,
     pub shelf_rect: Option<Rect>,
@@ -301,7 +311,7 @@ impl App {
             "tipo" => SortBy::Type,
             _ => SortBy::Name,
         };
-        let mut loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero }, wake.clone());
+        let mut loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero, dirs_az: s.ajustes.carpetas_az }, wake.clone());
         loader.views = Views { normal: prefs.vista, seen: s.vistas.iter().map(|v| (v.carpeta.clone(), v.vista)).collect() };
         let mut panes: Vec<TabGroup> = s
             .paneles
@@ -365,8 +375,8 @@ impl App {
         };
         let watcher = {
             let (tx, w) = (tx.clone(), wake.clone());
-            Watcher::new(move |d| {
-                let _ = tx.send(Msg::Changed(d));
+            Watcher::new(move |d, names| {
+                let _ = tx.send(Msg::Changed(d, names));
                 w();
             })
         };
@@ -391,7 +401,6 @@ impl App {
                 }
             });
         }
-        let cfg_accent = cfg.accent;
         #[cfg_attr(not(windows), allow(unused_mut))]
         let mut gpu = cc.gl.as_ref().map_or("?".into(), |gl| {
             use eframe::glow::HasContext;
@@ -404,11 +413,11 @@ impl App {
         }
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
-            typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, cfg_accent), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, families: Vec::new(), settings_moved: false,
-            drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
+            typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
+            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, families: Vec::new(), settings_moved: false,
+            drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
-            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
+            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
         };
@@ -475,7 +484,7 @@ impl App {
         }
         while let Ok(m) = self.rx.try_recv() {
             match m {
-                Msg::Changed(d) => drop(self.dirty.insert(d)),
+                Msg::Changed(d, names) => self.touch(d, names),
                 Msg::Note(s) => self.note(s),
                 Msg::Places(p) => self.system_places(p),
                 Msg::Families(v) => self.families = v,
@@ -537,7 +546,12 @@ impl App {
             if wait.is_zero() {
                 let dirty = std::mem::take(&mut self.dirty);
                 self.flushed = Instant::now();
-                dirty.iter().for_each(|d| self.look.changed(d));
+                if dirty.contains_key(Path::new("")) {
+                    self.reload_all();
+                }
+                for l in std::iter::once(&mut self.look).chain(&mut self.looks) {
+                    dirty.iter().for_each(|(d, names)| l.changed(d, names));
+                }
                 for t in self.layout.tabs_mut() {
                     t.cols.iter_mut().for_each(|c| c.refresh(&dirty, &self.loader));
                 }
@@ -768,6 +782,17 @@ impl App {
         self.queue.add(Task::Rename { from: join(&i.place, from), name: i.text });
     }
 
+    /// Una carpeta que hay que volver a leer, y que ha cambiado en ella.
+    fn touch(&mut self, d: PathBuf, names: Changed) {
+        let was = self.dirty.remove(&d);
+        self.dirty.insert(d, both(was, names));
+    }
+    fn touch_one(&mut self, p: &Path) {
+        if let (Some(d), Some(n)) = (core_vfs::up(p), core_vfs::base(p)) {
+            self.touch(d, Some(HashSet::from([n])));
+        }
+    }
+
     fn finished(&mut self, d: Done, clashes: Vec<Clash>) {
         if let Some((asked, got)) = d.out {
             if got.is_empty() && self.clip.is_some() {
@@ -785,15 +810,14 @@ impl App {
             return;
         }
         // Donde no hay avisos del sistema (red), se releen las carpetas tocadas.
-        let up = |p: &Path| core_vfs::up(p);
-        self.dirty.extend(d.touched.iter().cloned());
+        d.touched.iter().for_each(|d| self.touch(d.clone(), None));
         if let Some((local, remote)) = &d.open {
             self.open_copy(local, remote);
         }
         for s in d.steps.iter().take(500) {
             match s {
-                Step::Moved { from, to } => self.dirty.extend([up(from), up(to)].into_iter().flatten()),
-                Step::Created(p) | Step::MadeDir(p) | Step::RemovedDir(p) | Step::Trashed { path: p, .. } => self.dirty.extend(up(p)),
+                Step::Moved { from, to } => [from, to].into_iter().for_each(|p| self.touch_one(p)),
+                Step::Created(p) | Step::MadeDir(p) | Step::RemovedDir(p) | Step::Trashed { path: p, .. } => self.touch_one(p),
             }
         }
         let name = d.title.strip_prefix("Deshacer: ").unwrap_or(&d.title);
@@ -825,7 +849,6 @@ impl App {
         }
         self.clashes.extend(clashes);
         if !d.steps.is_empty() || !d.touched.is_empty() {
-            self.look.again();
             self.search_again();
         }
         if let Some((dir, name)) = d.select.as_ref().and_then(|p| Some((core_vfs::up(p)?, core_vfs::base(p)?))) {
@@ -870,6 +893,12 @@ impl App {
             }
             let (m, k) = match p {
                 Press::Text(t) => {
+                    if self.tune.is_some() {
+                        if !std::mem::take(&mut used) {
+                            self.tune_text(&t);
+                        }
+                        continue;
+                    }
                     if self.menu.is_some() {
                         if !std::mem::take(&mut used) {
                             self.menu_text(&t);
@@ -884,6 +913,10 @@ impl App {
                 Press::Key(m, k) => (m, k),
             };
             used = false;
+            if self.tune.is_some() {
+                used = self.tune_key(m, k);
+                continue;
+            }
             if self.menu.is_some() {
                 self.menu_key(k);
                 used = k == Key::Space;
@@ -916,8 +949,8 @@ impl App {
                 continue;
             }
             // Con algo sonando, las flechas con Ctrl lo adelantan o lo atrasan.
-            if (m.ctrl || m.command) && !m.alt && !m.shift && self.look.on() && matches!(k, Key::ArrowLeft | Key::ArrowRight) {
-                self.look.skip(if k == Key::ArrowLeft { -5.0 } else { 5.0 });
+            if (m.ctrl || m.command) && !m.alt && !m.shift && self.eye().on() && matches!(k, Key::ArrowLeft | Key::ArrowRight) {
+                self.eye().skip(if k == Key::ArrowLeft { -5.0 } else { 5.0 });
                 used = true;
                 continue;
             }
@@ -935,7 +968,7 @@ impl App {
                     continue;
                 }
                 let place = if self.quick { "visor" } else { "columna" };
-                self.look.act(place, a);
+                self.eye().act(place, a);
                 used = true;
                 continue;
             }
@@ -1134,17 +1167,26 @@ impl App {
         if w.is_none() && self.quick {
             w = self.under_cursor().map(|p| (p, true));
         }
-        let beside = if self.tab().mode == Show::Columns { self.last_col } else { self.prefs.vista_previa_lado };
-        if w.is_none() && beside {
-            let c = self.tab().col();
-            w = c.sel.first().filter(|_| c.sel.len() == 1).and_then(|i| c.entries.get(*i)).filter(|e| !e.dir).map(|e| (join(&c.dir, &e.name), false));
-        }
         self.look.want(w, self.loader.view);
+        for side in 0..2 {
+            let w = (side < self.layout.count()).then(|| {
+                let t = self.layout.group(side).tab();
+                let beside = if t.mode == Show::Columns { self.last_col } else { self.prefs.vista_previa_lado };
+                let c = t.col();
+                c.sel.first().filter(|_| beside && c.sel.len() == 1).and_then(|i| c.entries.get(*i)).filter(|e| !e.dir).map(|e| (join(&c.dir, &e.name), false))
+            });
+            self.looks[side].want(w.flatten(), self.loader.view);
+        }
     }
 
     /// Se esta viendo un archivo en el visor o al lado de la lista.
     fn looking(&mut self) -> bool {
-        self.quick || self.tab().mode == Show::Columns || self.look.path().is_some()
+        self.quick || self.tab().mode == Show::Columns || self.looks[self.focus].path().is_some()
+    }
+
+    /// La vista previa con la que se trabaja: la que esta encima de todo o la del panel activo.
+    fn eye(&mut self) -> &mut Look {
+        if self.quick { &mut self.look } else { &mut self.looks[self.focus] }
     }
 
     pub fn open(&mut self, p: &Path) {
@@ -1157,7 +1199,12 @@ impl App {
             self.note(format!("{} «{}»…", if is_arch(p) { "Sacando" } else { "Trayendo del servidor" }, crate::tab::name_of(p)));
             return self.queue.add(Task::Fetch(p.into()));
         }
-        match platform::open(p) {
+        #[cfg(target_os = "linux")]
+        if let Some(r) = platform::apps::runs(p) {
+            // KDE se niega a abrir desde otro programa algo que se ejecuta.
+            return if r == platform::apps::Runs::Program(true) { self.launch(p, Launch::Direct) } else { self.ask_run(p, r) };
+        }
+        match open_plain(p) {
             Ok(()) => {
                 self.frequent.visit(p, false);
                 if let Some(d) = core_vfs::up(p) {
@@ -1165,6 +1212,29 @@ impl App {
                 }
             }
             Err(e) => self.note(format!("No se pudo abrir: {e}")),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn launch(&mut self, p: &Path, how: Launch) {
+        use platform::apps::{allow, read, run};
+        let r = match how {
+            Launch::Direct => run(p, false),
+            Launch::Console => run(p, true),
+            Launch::Allow => allow(p).and_then(|()| match platform::apps::runs(p) {
+                Some(platform::apps::Runs::Program(true)) => run(p, false),
+                _ => Err("este disco no guarda ese permiso".into()),
+            }),
+            Launch::Read => read(p),
+        };
+        match r {
+            Ok(()) => {
+                self.frequent.visit(p, false);
+                if how != Launch::Read {
+                    self.note(format!("En marcha: «{}»", crate::tab::name_of(p)));
+                }
+            }
+            Err(e) => self.note(format!("No se pudo {}: {e}", if how == Launch::Read { "abrir" } else { "ejecutar" })),
         }
     }
 
@@ -1412,11 +1482,11 @@ impl App {
                 }
             }
             Action::Play => {
-                if !self.look.play() {
+                if !self.eye().play() {
                     self.note("No hay ningún audio ni vídeo en la vista previa");
                 }
             }
-            Action::Source => self.look.code(),
+            Action::Source => self.eye().code(),
             Action::Connect => self.connect = if self.connect.is_some() { None } else { Some(Connect::new()) },
             Action::Settings => self.open_settings(),
             Action::Shelf => self.shelf_open ^= true,
@@ -1488,6 +1558,8 @@ impl App {
                     self.note(format!("No se pudo abrir la terminal: {e}"));
                 }
             }
+            #[cfg(target_os = "linux")]
+            Cmd::Run(p, how) => self.launch(&p, how),
             Cmd::PasteInto(d) => self.paste_into(d),
             Cmd::Found(show) => self.found_open(show),
             Cmd::FoundDo(a) => self.found_do(a),
@@ -1821,6 +1893,15 @@ impl App {
             Err(e) => self.note(format!("No se pudo guardar el informe: {}", core_ops::explain(&e))),
         }
     }
+}
+
+/// Con el programa del sistema.
+fn open_plain(p: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if ["exe", "msi"].contains(&core_preview::ext(p).as_str()) {
+        return platform::apps::read(p).map_err(|_| "es un programa de Windows y hace falta Wine".into());
+    }
+    platform::open(p)
 }
 
 /// Las teclas de la vista previa. Con Ctrl valen siempre; en el visor, tambien solas.

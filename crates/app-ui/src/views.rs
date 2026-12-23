@@ -195,10 +195,10 @@ impl App {
             };
             let c = self.layout.group(side).tab().col();
             let one = c.sel.first().filter(|_| c.sel.len() == 1).copied().filter(|i| c.entries.get(*i).is_some_and(|e| !e.dir)).and_then(|i| c.path(i));
-            if focused && one.is_some() && self.look.path() == one.as_deref() {
+            if one.is_some() && self.looks[side].path() == one.as_deref() {
                 ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("vista"), |ui| {
                     ui.set_clip_rect(r);
-                    self.look.draw(ui, r, "columna", accent);
+                    self.looks[side].draw(ui, r, "columna", accent);
                 });
             } else {
                 let c = self.layout.group(side).tab().col();

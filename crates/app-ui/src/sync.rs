@@ -217,6 +217,7 @@ impl App {
             .collect();
         if !ops.is_empty() {
             self.queue.add(Task::Sync { from: c.from().into(), to: c.to().into(), ops });
+            self.syncing = Some(std::time::Instant::now());
         }
     }
 

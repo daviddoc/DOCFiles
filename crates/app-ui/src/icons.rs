@@ -41,6 +41,29 @@ pub enum Tool {
     List,
     Icons,
     Compare,
+    // Los del menu.
+    Open,
+    Tab,
+    With,
+    Run,
+    Terminal,
+    Cut,
+    Copy,
+    Paste,
+    Rename,
+    Bulk,
+    Path,
+    Shelf,
+    Star,
+    Bin,
+    Delete,
+    New,
+    Sort,
+    Eye,
+    Reload,
+    Show,
+    All,
+    Undo,
 }
 
 type Key = (Icon, u32, u32);
@@ -59,7 +82,8 @@ pub struct Icons {
 }
 
 impl Icons {
-    pub fn new(ctx: &egui::Context, accent: Color32) -> Rc<Self> {
+    /// `theme`: la carpeta del tema elegido. `None`: el del escritorio.
+    pub fn new(ctx: &egui::Context, theme: Option<String>) -> Rc<Self> {
         let (ask, todo) = std::sync::mpsc::channel::<Key>();
         let (tx, got) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
@@ -69,9 +93,9 @@ impl Icons {
                 // Leer que hay en el tema se hace una vez, y solo si hace falta.
                 let mut source = None;
                 while let Ok(k) = todo.recv() {
-                    let s = source.get_or_insert_with(Source::load);
+                    let s = source.get_or_insert_with(|| Source::load(theme.as_deref()));
                     // Un icono dañado no puede dejar sin los demas.
-                    let p = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.draw(&k, accent))).ok().flatten();
+                    let p = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.draw(&k))).ok().flatten();
                     if tx.send((k, p)).is_err() {
                         return;
                     }
@@ -204,6 +228,94 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                     p.rect_stroke(Rect::from_center_size(c + vec2(x, y) * k, vec2(6.0, 6.0) * k), 0.0, s, StrokeKind::Inside);
                 }
             }
+            Tool::Open | Tool::Show => {
+                line(&[(7.0, -1.5), (7.0, -4.5), (-0.5, -4.5), (-2.0, -6.5), (-7.5, -6.5), (-7.5, 6.5)]);
+                line(&[(-7.5, 6.5), (-4.5, -1.5), (9.0, -1.5), (6.0, 6.5), (-7.5, 6.5)]);
+            }
+            Tool::Tab => {
+                line(&[(8.0, 6.5), (8.0, -3.5), (1.5, -3.5), (1.5, -6.5), (-8.0, -6.5), (-8.0, 6.5), (8.0, 6.5)]);
+                line(&[(-3.0, 2.0), (3.0, 2.0)]);
+                line(&[(0.0, -1.0), (0.0, 5.0)]);
+            }
+            Tool::With => {
+                for (x, y) in [(-4.2, -4.2), (4.2, -4.2), (-4.2, 4.2)] {
+                    p.rect_stroke(Rect::from_center_size(c + vec2(x, y) * k, vec2(6.0, 6.0) * k), 0.0, s, StrokeKind::Inside);
+                }
+                line(&[(1.5, 4.2), (7.0, 4.2)]);
+                line(&[(4.2, 1.5), (4.2, 7.0)]);
+            }
+            Tool::Run => drop(line(&[(-5.0, -7.0), (7.0, 0.0), (-5.0, 7.0), (-5.0, -7.0)])),
+            Tool::Terminal => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(16.0, 13.0) * k), 0.0, s, StrokeKind::Inside);
+                line(&[(-5.0, -3.0), (-2.0, 0.0), (-5.0, 3.0)]);
+                line(&[(0.0, 3.0), (5.0, 3.0)]);
+            }
+            Tool::Cut => {
+                line(&[(-5.0, -8.0), (3.0, 3.5)]);
+                line(&[(5.0, -8.0), (-3.0, 3.5)]);
+                p.circle_stroke(c + vec2(-4.5, 5.5) * k, 2.4 * k, s);
+                p.circle_stroke(c + vec2(4.5, 5.5) * k, 2.4 * k, s);
+            }
+            Tool::Copy => {
+                line(&[(-3.0, 4.0), (-7.0, 4.0), (-7.0, -8.0), (3.0, -8.0), (3.0, -4.0)]);
+                line(&[(-3.0, -4.0), (7.0, -4.0), (7.0, 8.0), (-3.0, 8.0), (-3.0, -4.0)]);
+            }
+            Tool::Paste => {
+                line(&[(-3.0, -6.0), (-7.0, -6.0), (-7.0, 8.0), (7.0, 8.0), (7.0, -6.0), (3.0, -6.0)]);
+                line(&[(-3.0, -4.5), (-3.0, -8.0), (3.0, -8.0), (3.0, -4.5), (-3.0, -4.5)]);
+            }
+            Tool::Rename | Tool::Bulk => {
+                line(&[(-7.0, 7.0), (-6.0, 3.0), (4.0, -7.0), (7.0, -4.0), (-3.0, 6.0), (-7.0, 7.0)]);
+                if *t == Tool::Bulk {
+                    line(&[(1.0, 7.0), (8.0, 7.0)]);
+                }
+            }
+            Tool::Path => {
+                line(&[(-1.0, -4.0), (-4.5, -4.0), (-8.0, 0.0), (-4.5, 4.0), (-1.0, 4.0)]);
+                line(&[(1.0, -4.0), (4.5, -4.0), (8.0, 0.0), (4.5, 4.0), (1.0, 4.0)]);
+                line(&[(-4.0, 0.0), (4.0, 0.0)]);
+            }
+            Tool::Shelf => {
+                line(&[(-8.0, 1.0), (-8.0, 7.0), (8.0, 7.0), (8.0, 1.0)]);
+                line(&[(0.0, -8.0), (0.0, 3.0)]);
+                line(&[(-3.5, -0.5), (0.0, 3.0), (3.5, -0.5)]);
+            }
+            Tool::Star => drop(line(&[(-5.0, 8.0), (-5.0, -8.0), (5.0, -8.0), (5.0, 8.0), (0.0, 3.5), (-5.0, 8.0)])),
+            Tool::Bin => {
+                line(&[(-7.0, -6.0), (7.0, -6.0)]);
+                line(&[(-2.5, -6.0), (-2.5, -8.0), (2.5, -8.0), (2.5, -6.0)]);
+                line(&[(-5.5, -6.0), (-4.5, 8.0), (4.5, 8.0), (5.5, -6.0)]);
+            }
+            Tool::Delete => {
+                line(&[(-6.0, -6.0), (6.0, 6.0)]);
+                line(&[(6.0, -6.0), (-6.0, 6.0)]);
+            }
+            Tool::New => {
+                line(&[(1.0, 8.0), (-6.0, 8.0), (-6.0, -8.0), (3.0, -8.0), (6.0, -5.0), (6.0, 0.0)]);
+                line(&[(3.0, 5.0), (9.0, 5.0)]);
+                line(&[(6.0, 2.0), (6.0, 8.0)]);
+            }
+            Tool::Sort => {
+                for (y, x) in [(-5.0, 7.0), (0.0, 3.0), (5.0, -1.0)] {
+                    line(&[(-7.0, y), (x, y)]);
+                }
+            }
+            Tool::Eye => {
+                line(&[(-9.0, 0.0), (-4.5, -4.5), (0.0, -5.5), (4.5, -4.5), (9.0, 0.0), (4.5, 4.5), (0.0, 5.5), (-4.5, 4.5), (-9.0, 0.0)]);
+                p.circle_stroke(c, 2.4 * k, s);
+            }
+            Tool::Reload => {
+                line(&(0..=10).map(|i| (-0.3 + i as f32 * 0.52_f32).sin_cos()).map(|(y, x)| (x * 7.0, y * 7.0)).collect::<Vec<_>>());
+                line(&[(3.0, -7.5), (4.0, -2.8), (8.7, -3.6)]);
+            }
+            Tool::All => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(15.0, 15.0) * k), 0.0, s, StrokeKind::Inside);
+                line(&[(-4.0, 0.0), (-1.0, 3.5), (4.5, -3.5)]);
+            }
+            Tool::Undo => {
+                line(&[(-3.0, -7.5), (-7.5, -3.0), (-3.0, 1.5)]);
+                line(&[(-7.5, -3.0), (3.0, -3.0), (6.5, -1.0), (7.5, 2.0), (6.5, 5.0), (3.0, 7.0), (-2.0, 7.0)]);
+            }
             Tool::Settings => {
                 for (y, x) in [(-5.0, 3.0), (0.0, -3.0), (5.0, 2.0)] {
                     line(&[(-8.0, y), (8.0, y)]);
@@ -218,18 +330,24 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
 struct Source {
     #[cfg(target_os = "linux")]
     theme: platform::theme::Theme,
+    /// Los de lo elegido y el realce en el escritorio.
+    #[cfg(target_os = "linux")]
+    colors: [Color32; 2],
 }
 
 impl Source {
-    fn load() -> Self {
+    fn load(_theme: Option<&str>) -> Self {
         Self {
             #[cfg(target_os = "linux")]
-            theme: platform::theme::Theme::load(),
+            theme: platform::theme::Theme::load(_theme),
+            // Sin KDE, el azul que traen los iconos de Breeze.
+            #[cfg(target_os = "linux")]
+            colors: platform::theme::colors().map(|c| c.map_or(Color32::from_rgb(0x3d, 0xae, 0xe9), |[r, g, b]| Color32::from_rgb(r, g, b))),
         }
     }
 
     #[cfg(windows)]
-    fn draw(&self, (i, _, px): &Key, _: Color32) -> Option<Pixels> {
+    fn draw(&self, (i, _, px): &Key) -> Option<Pixels> {
         use platform::shell::{icon, Of};
         match i {
             Icon::File(e) => icon(Of::Ext(e), *px),
@@ -241,7 +359,7 @@ impl Source {
     }
 
     #[cfg(target_os = "linux")]
-    fn draw(&self, (i, size, px): &Key, accent: Color32) -> Option<Pixels> {
+    fn draw(&self, (i, size, px): &Key) -> Option<Pixels> {
         let v = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         let names = match i {
             Icon::File(e) => self.theme.names(e),
@@ -269,25 +387,49 @@ impl Source {
                 Tool::List => &["view-list-details", "view-list-text"],
                 Tool::Compare => &["folder-sync", "vcs-diff", "document-compare"],
                 Tool::Icons => &["view-list-icons", "view-grid"],
+                Tool::Open => &["document-open"],
+                Tool::Tab => &["tab-new"],
+                Tool::With => &["document-open-with", "applications-all", "system-run"],
+                Tool::Run => &["system-run", "media-playback-start"],
+                Tool::Terminal => &["utilities-terminal", "terminal", "dialog-scripts"],
+                Tool::Cut => &["edit-cut"],
+                Tool::Copy => &["edit-copy"],
+                Tool::Paste => &["edit-paste"],
+                Tool::Rename => &["edit-rename", "document-edit"],
+                Tool::Bulk => &["document-edit", "edit-rename"],
+                Tool::Path => &["edit-copy-path", "link", "insert-link"],
+                Tool::Shelf => &["archive-insert", "list-add"],
+                Tool::Star => &["bookmark-new", "bookmarks"],
+                Tool::Bin => &["user-trash", "edit-delete"],
+                Tool::Delete => &["edit-delete", "edit-delete-shred"],
+                Tool::New => &["document-new", "list-add"],
+                Tool::Sort => &["view-sort", "view-sort-ascending"],
+                Tool::Eye => &["view-visible", "view-hidden"],
+                Tool::Reload => &["view-refresh"],
+                Tool::Show => &["document-open-folder", "folder-open"],
+                Tool::All => &["edit-select-all"],
+                Tool::Undo => &["edit-undo"],
                 Tool::Settings => &["configure", "preferences-system", "settings-configure"],
             }),
         };
-        let f = self.theme.find(&names, *size, (*px as f32 / *size as f32).round().max(1.0) as u32)?;
+        // Breeze dibuja las carpetas pequeñas solo con un trazo: en los paneles se usa siempre la de color, que se distingue mejor.
+        let size = if *i == Icon::Folder { (*size).max(32) } else { *size };
+        let f = self.theme.find(&names, size, (*px as f32 / size as f32).round().max(1.0) as u32)?;
         let b = std::fs::read(&f).ok()?;
         if f.extension().is_some_and(|e| e == "png") {
             return core_preview::png(&b);
         }
-        core_preview::svg_icon(tint(&String::from_utf8_lossy(&b), accent).as_bytes(), *px)
+        core_preview::svg_icon(tint(&String::from_utf8_lossy(&b), self.colors).as_bytes(), *px)
     }
 }
 
 /// Los iconos de un solo color de KDE dicen de que color es cada parte, para ponerlos del tono de la ventana. Aqui el fondo es siempre oscuro.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn tint(svg: &str, accent: Color32) -> String {
+fn tint(svg: &str, [high, accent]: [Color32; 2]) -> String {
     let Some(at) = svg.find("current-color-scheme") else { return svg.into() };
     let Some((a, z)) = svg[at..].find('>').map(|i| at + i + 1).and_then(|a| Some((a, a + svg[a..].find("</style>")?))) else { return svg.into() };
     let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
-    let style: String = [("Text", hex(TEXT)), ("ButtonText", hex(TEXT)), ("ViewText", hex(TEXT)), ("Background", "#18181b".into()), ("ViewBackground", "#121214".into()), ("Highlight", hex(accent)), ("ButtonFocus", hex(accent)), ("Accent", hex(accent)), ("NegativeText", "#f87171".into()), ("NeutralText", "#fbbf24".into()), ("PositiveText", "#4ade80".into())]
+    let style: String = [("Text", hex(TEXT)), ("ButtonText", hex(TEXT)), ("ViewText", hex(TEXT)), ("Background", "#18181b".into()), ("ViewBackground", "#121214".into()), ("Highlight", hex(high)), ("ButtonFocus", hex(accent)), ("Accent", hex(accent)), ("NegativeText", "#f87171".into()), ("NeutralText", "#fbbf24".into()), ("PositiveText", "#4ade80".into())]
         .iter()
         .map(|(n, c)| format!(".ColorScheme-{n}{{color:{c};}}"))
         .collect();
@@ -320,8 +462,8 @@ mod tests {
     }
     #[test]
     fn colores_de_kde() {
-        let s = tint("<svg><style id=\"current-color-scheme\">.ColorScheme-Text{color:#232629}</style><path class=\"ColorScheme-Text\" style=\"fill:currentColor\" d=\"M0 0h9v9H0z\"/></svg>", Color32::BLUE);
+        let s = tint("<svg><style id=\"current-color-scheme\">.ColorScheme-Text{color:#232629}</style><path class=\"ColorScheme-Text\" style=\"fill:currentColor\" d=\"M0 0h9v9H0z\"/></svg>", [Color32::BLUE, Color32::RED]);
         assert!(s.contains(".ColorScheme-Text{color:#e4e4e7;}") && !s.contains("#232629") && s.contains("<path"), "{s}");
-        assert_eq!(tint("<svg/>", Color32::BLUE), "<svg/>");
+        assert_eq!(tint("<svg/>", [Color32::BLUE; 2]), "<svg/>");
     }
 }

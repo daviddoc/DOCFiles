@@ -60,11 +60,65 @@ fn chosen() -> Option<String> {
         .or_else(|| read("/etc/xdg/kdeglobals".into(), "Icons", "Theme"))
 }
 
+/// Los colores que KDE pone a los iconos que se dejan: el de lo elegido, que es el de las carpetas, y el de realce.
+pub fn colors() -> [Option<[u8; 3]>; 2] {
+    let Some(c) = config() else { return [None; 2] };
+    let all: Vec<String> = [c.join("kdeglobals"), c.join("kdedefaults/kdeglobals"), "/etc/xdg/kdeglobals".into()].iter().filter_map(|f| std::fs::read_to_string(f).ok()).collect();
+    paint(&all)
+}
+
+fn paint(all: &[String]) -> [Option<[u8; 3]>; 2] {
+    let get = |s: &str, k: &str| all.iter().find_map(|t| rgb(&value(t, s, k)?));
+    let own = get("General", "AccentColor");
+    let high = get("Colors:Selection", "BackgroundNormal").or(own);
+    [high, get("Colors:View", "DecorationFocus").or(own).or(high)]
+}
+
+/// `61,174,233` o `#3daee9`.
+fn rgb(s: &str) -> Option<[u8; 3]> {
+    if let Some(h) = s.strip_prefix('#').filter(|h| h.is_ascii() && h.len() >= 6) {
+        // Con ocho cifras, las dos primeras son la transparencia.
+        let h = &h[h.len() - 6..];
+        let n = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+        return Some([n(0)?, n(2)?, n(4)?]);
+    }
+    let v: Vec<u8> = s.split(',').take(3).map_while(|x| x.trim().parse().ok()).collect();
+    v.try_into().ok()
+}
+
+fn bases() -> Vec<PathBuf> {
+    home().map(|h| h.join(".icons")).into_iter().chain(data().iter().map(|d| d.join("icons"))).collect()
+}
+
+/// Los temas instalados: como se llama su carpeta y como se llaman ellos. Los de cursores no valen.
+pub fn installed() -> Vec<(String, String)> {
+    themes(&bases())
+}
+
+fn themes(bases: &[PathBuf]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for e in bases.iter().filter_map(|b| std::fs::read_dir(b).ok()).flatten().flatten() {
+        let id = e.file_name().to_string_lossy().into_owned();
+        let Ok(t) = std::fs::read_to_string(e.path().join("index.theme")) else { continue };
+        let get = |k| value(&t, "Icon Theme", k).filter(|v| !v.is_empty());
+        if id == "hicolor" || get("Directories").is_none() || get("Hidden").as_deref() == Some("true") || out.iter().any(|o| o.0 == id) {
+            continue;
+        }
+        let name = get("Name").unwrap_or_else(|| id.clone());
+        out.push((id, name));
+    }
+    // Dos con el mismo nombre se distinguen por su carpeta.
+    let twins: Vec<bool> = out.iter().map(|a| out.iter().filter(|b| b.1 == a.1).count() > 1).collect();
+    out.iter_mut().zip(twins).filter(|x| x.1).for_each(|(o, _)| o.1 = format!("{} ({})", o.1, o.0));
+    out.sort_by_key(|o| o.1.to_lowercase());
+    out
+}
+
 impl Theme {
-    pub fn load() -> Self {
+    /// `own`: el que se ha elegido en DOCFiles, en vez del que tenga el escritorio.
+    pub fn load(own: Option<&str>) -> Self {
         let data = data();
-        let bases: Vec<PathBuf> = home().map(|h| h.join(".icons")).into_iter().chain(data.iter().map(|d| d.join("icons"))).collect();
-        Self::from(&bases, &data.iter().map(|d| d.join("mime")).collect::<Vec<_>>(), chosen().as_deref())
+        Self::from(&bases(), &data.iter().map(|d| d.join("mime")).collect::<Vec<_>>(), own.map(String::from).or_else(chosen).as_deref())
     }
 
     fn from(bases: &[PathBuf], mimes: &[PathBuf], name: Option<&str>) -> Self {
@@ -237,7 +291,18 @@ mod tests {
         assert_eq!(t.names("mkv")[..2], ["video-x-matroska", "video-x-generic"]);
         assert_eq!(t.names("tar.gz")[1], "package-x-generic");
         assert_eq!(t.names("zzz")[0], "unknown");
+        put("icons/raton/index.theme", "[Icon Theme]\nName=Cursores\n");
+        assert_eq!(themes(&[d.join("icons")]), [("padre".to_string(), "padre".to_string()), ("mio".into(), "x".into())]);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn colores_de_kde() {
+        let t = |s: &str| paint(&[s.to_string()]);
+        assert_eq!(t("[Colors:Selection]\nBackgroundNormal=61,174,233\n[Colors:View]\nDecorationFocus=#ff102030\n"), [Some([61, 174, 233]), Some([16, 32, 48])]);
+        assert_eq!(t("[General]\nAccentColor=1,2,3\n"), [Some([1, 2, 3]); 2]);
+        assert_eq!(t("[General]\nAccentColor=1,2\n"), [None; 2]);
+        assert_eq!(rgb("#ñandúx"), None);
     }
 
     #[test]
