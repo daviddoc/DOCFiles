@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use core_preview::{How, Names, Player, Preview, Previewer, Raster, Rasters, Sheet, Source, Sum, Tint, What, KINDS};
+use core_preview::{How, Names, Player, Preview, Previewer, Raster, Rasters, Sheet, Source, Sum, Tint, Video, What, KINDS};
 use core_vfs::View;
 use eframe::egui::scroll_area::ScrollSource;
 use eframe::egui::text::{LayoutJob, LayoutSection, TextFormat};
@@ -108,8 +108,74 @@ pub struct Look {
     states: HashMap<&'static str, State>,
     /// Ver el codigo de un dibujo, o el texto de un CSV.
     code: bool,
-    sound: Option<Result<Player, String>>,
+    media: Option<Media>,
+    /// El fotograma que se esta viendo, y su hora.
+    film: Option<(TextureHandle, f64)>,
+    /// Se ha pedido reproducir lo elegido antes de tenerlo.
+    eager: bool,
+    /// Los puntos que hay para el video.
+    room: (u32, u32),
     volume: f32,
+}
+
+/// Lo que esta sonando o viendose.
+enum Media {
+    Audio(Player),
+    Video(Video),
+    /// No ha podido empezar.
+    Bad(String),
+}
+
+impl Media {
+    fn playing(&self) -> bool {
+        match self {
+            Self::Audio(p) => p.playing(),
+            Self::Video(v) => v.playing(),
+            Self::Bad(_) => false,
+        }
+    }
+    fn toggle(&self) {
+        match self {
+            Self::Audio(p) => p.toggle(),
+            Self::Video(v) => v.toggle(),
+            Self::Bad(_) => {}
+        }
+    }
+    fn pos(&self) -> f64 {
+        match self {
+            Self::Audio(p) => p.pos(),
+            Self::Video(v) => v.pos(),
+            Self::Bad(_) => 0.0,
+        }
+    }
+    fn secs(&self) -> Option<f64> {
+        match self {
+            Self::Audio(p) => p.secs,
+            Self::Video(v) => v.secs(),
+            Self::Bad(_) => None,
+        }
+    }
+    fn seek(&self, at: f64) {
+        match self {
+            Self::Audio(p) => p.seek(at),
+            Self::Video(v) => v.seek(at),
+            Self::Bad(_) => {}
+        }
+    }
+    fn volume(&self, v: f32) {
+        match self {
+            Self::Audio(p) => p.volume(v),
+            Self::Video(p) => p.volume(v),
+            Self::Bad(_) => {}
+        }
+    }
+    fn error(&self) -> Option<String> {
+        match self {
+            Self::Audio(p) => p.error(),
+            Self::Video(v) => v.error(),
+            Self::Bad(e) => Some(e.clone()),
+        }
+    }
 }
 
 /// Lo que se espera antes de quitar la anterior: un hueco parpadearia al bajar por la lista.
@@ -127,7 +193,7 @@ impl Look {
         let dirs: Vec<PathBuf> = exe.into_iter().chain(config.cloned()).collect();
         let c = ctx.clone();
         let prev = Previewer::new(dirs.clone(), move || c.request_repaint());
-        Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, sound: None, volume: 0.8 }
+        Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, media: None, film: None, eager: false, room: (1280, 720), volume: 0.8 }
     }
 
     /// Una vez por fotograma, antes de dibujar.
@@ -136,7 +202,7 @@ impl Look {
         if !same {
             self.states.clear();
             self.code = false;
-            self.sound = None;
+            (self.media, self.film, self.eager) = (None, None, false);
         }
         match &w {
             Some((p, deep)) => {
@@ -185,6 +251,7 @@ impl Look {
         let pages = self.kit.of.as_ref().is_some_and(|v| matches!(v.what, What::Pages { .. }));
         let s = self.states.entry(place).or_default();
         match a {
+
             Act::In => s.set_zoom(s.zoom() * 1.2, Vec2::ZERO),
             Act::Out => s.set_zoom(s.zoom() / 1.2, Vec2::ZERO),
             Act::Fit => s.set_zoom(1.0, Vec2::ZERO),
@@ -196,17 +263,50 @@ impl Look {
         }
         self.ctx.request_repaint();
     }
-    /// Reproduce o para. `false`: no es un audio.
+    /// Reproduce o para. `false`: no es un audio ni un video.
     pub fn play(&mut self) -> bool {
-        let Some(v) = self.kit.of.clone().filter(|v| matches!(v.what, What::Audio { .. })) else { return false };
-        match &self.sound {
-            Some(Ok(p)) if p.error().is_none() => p.toggle(),
+        // Todavia se ve lo anterior: se reproduce lo nuevo en cuanto llegue.
+        if self.want.is_some() && self.kit.of.as_ref().map(|v| v.path.as_path()) != self.path() {
+            self.eager = true;
+            return true;
+        }
+        let Some(v) = self.kit.of.clone().filter(|v| v.video || matches!(v.what, What::Audio { .. })) else { return false };
+        match &self.media {
+            Some(m) if m.error().is_none() => m.toggle(),
             _ => {
                 let c = self.ctx.clone();
-                self.sound = Some(Player::new(&v.file, self.volume, move || c.request_repaint()));
+                // Al oido, la mitad del mando es bastante menos de la mitad.
+                let vol = self.volume * self.volume;
+                let own = if v.video { Err(String::new()) } else { Player::new(&v.file, vol, move || c.request_repaint()) };
+                let c = self.ctx.clone();
+                self.film = None;
+                self.media = Some(match own {
+                    Ok(p) => Media::Audio(p),
+                    // Con un margen de nada, egui dibuja una vez por aviso y no dos.
+                    // Un OGG puede llevar dentro Opus, que nuestro reproductor de audio no conoce.
+                    Err(e) => match core_preview::ffmpeg(&self.dirs) {
+                        None if !v.video && !cfg!(windows) => Media::Bad(e),
+                        x => Media::Video(Video::new(&v.file, x, vol, self.room, move || c.request_repaint_after(Duration::from_millis(1)))),
+                    },
+                });
             }
         }
         true
+    }
+    /// Lo elegido se puede reproducir.
+    pub fn playable(&self) -> bool {
+        self.kit.of.as_ref().is_some_and(|v| v.video || matches!(v.what, What::Audio { .. }))
+    }
+    /// Hay algo sonando o viendose, aunque este en pausa.
+    pub fn on(&self) -> bool {
+        self.media.is_some()
+    }
+    /// Adelanta o atrasa.
+    pub fn skip(&mut self, secs: f64) {
+        if let Some(m) = &self.media {
+            m.seek((m.pos() + secs).max(0.0));
+            self.ctx.request_repaint();
+        }
     }
     /// Solo si es una imagen y ya ha llegado.
     pub fn image(&mut self) -> Option<(egui::TextureId, Vec2)> {
@@ -271,6 +371,9 @@ impl Look {
             ui.ctx().request_repaint_after(HOLD - waited);
         }
         self.prepare(&v);
+        if !old && std::mem::take(&mut self.eager) {
+            self.play();
+        }
         let mut s = self.states.remove(place).unwrap_or_default();
         let body = Rect::from_min_max(r.min, pos2(r.right(), r.bottom() - FOOT));
         // Ctrl y la rueda, o dos dedos.
@@ -297,6 +400,7 @@ impl Look {
         let ctx = ui.ctx().clone();
         let z = s.zoom();
         match &v.what {
+            What::Image { real, .. } if v.video => self.video(ui, r, vec2(real.0 as f32, real.1 as f32), accent),
             What::Image { size, real, vector, .. } => {
                 let real = vec2(real.0 as f32, real.1 as f32) / ctx.pixels_per_point();
                 let room = r.size() - Vec2::splat(24.0);
@@ -369,6 +473,7 @@ impl Look {
         let mut facts = Vec::new();
         let (mut zoom, mut pages) = (false, None);
         match &v.what {
+            What::Image { .. } if v.video => {}
             What::Image { real, .. } => {
                 zoom = true;
                 if v.extra.is_empty() {
@@ -482,16 +587,63 @@ impl Look {
         }
         let by = [artist, album].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         mid(y + 30.0, &by, sans(12.5), DIM);
-        y += 62.0;
-        let (on, pos, secs) = match &self.sound {
-            Some(Ok(s)) => (s.playing(), s.pos(), s.secs.or(secs)),
+        self.controls(ui, r.center().x, y + 62.0, w, secs, accent);
+    }
+
+    /// La imagen, lo mas grande que quepa, y los mandos debajo.
+    fn video(&mut self, ui: &mut egui::Ui, r: Rect, real: Vec2, accent: Color32) {
+        if let Some(Media::Video(v)) = &self.media {
+            if let Some(f) = v.frame().filter(|f| self.film.as_ref().is_none_or(|o| o.1 != f.at)) {
+                let img = egui::ColorImage::new(f.size, bytemuck::cast_slice(&f.rgba).to_vec());
+                match &mut self.film {
+                    Some((t, at)) => {
+                        t.set(img, egui::TextureOptions::LINEAR);
+                        *at = f.at;
+                    }
+                    None => self.film = Some((ui.ctx().load_texture("video", img, egui::TextureOptions::LINEAR), f.at)),
+                }
+            }
+        }
+        let stage = r.with_max_y(r.bottom() - 58.0).shrink(8.0);
+        let px = stage.size() * ui.ctx().pixels_per_point();
+        self.room = (px.x.max(0.0) as u32, px.y.max(0.0) as u32);
+        if let Some(Media::Video(v)) = &self.media {
+            v.view(self.room);
+        }
+        let (tex, size) = match (&self.film, &self.kit.base) {
+            (Some((t, _)), _) => (Some(t.id()), t.resolution_vec2()),
+            (None, t) => (t.as_ref().map(|t| t.id()), real),
+        };
+        let pic = Rect::from_center_size(stage.center(), size * (stage.width() / size.x).min(stage.height() / size.y).max(0.0));
+        let resp = ui.interact(pic, ui.scope_id().with("imagen"), Sense::click());
+        let p = ui.painter().clone();
+        if let Some(t) = tex {
+            p.image(t, pic, UV, Color32::WHITE);
+        }
+        if self.media.is_none() {
+            let c = pic.center();
+            p.circle_filled(c, 28.0, if resp.hovered() { accent } else { Color32::from_black_alpha(170) });
+            p.add(egui::Shape::convex_polygon(vec![c + vec2(-8.0, -12.0), c + vec2(-8.0, 12.0), c + vec2(13.0, 0.0)], TEXT, Stroke::NONE));
+        } else if self.film.is_none() && self.media.as_ref().is_some_and(|m| m.error().is_none()) {
+            p.text(pic.center(), Align2::CENTER_CENTER, "Abriendo…", sans(13.0), TEXT);
+        }
+        if resp.clicked() {
+            self.play();
+        }
+        self.controls(ui, r.center().x, r.bottom() - 38.0, (r.width() - 32.0).min(720.0), None, accent);
+    }
+
+    /// El boton, el tiempo y el volumen, centrados en `x` y con el boton a la altura `y`.
+    fn controls(&mut self, ui: &mut egui::Ui, x: f32, y: f32, w: f32, secs: Option<f64>, accent: Color32) {
+        let p = ui.painter().clone();
+        let (on, pos, secs) = match &self.media {
+            Some(m) => (m.playing(), m.pos(), m.secs().or(secs)),
             _ => (false, 0.0, secs),
         };
         if on {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
-        // El boton.
-        let left = r.center().x - w / 2.0;
+        let left = x - w / 2.0;
         let c = pos2(left + 18.0, y);
         let b = ui.interact(Rect::from_center_size(c, Vec2::splat(36.0)), ui.scope_id().with("reproducir"), Sense::click());
         p.circle_filled(c, 17.0, if b.hovered() { accent } else { accent.gamma_multiply(0.8) });
@@ -516,11 +668,12 @@ impl Look {
         let track = Rect::from_min_max(pos2(left + 50.0, y - 2.0), pos2(left + w, y + 2.0));
         let total = secs.unwrap_or(0.0);
         if let Some(f) = bar(ui, track, if total > 0.0 { (pos / total) as f32 } else { 0.0 }, "tiempo") {
-            if self.sound.is_none() {
+            if self.media.is_none() {
                 self.play();
             }
-            if let Some(Ok(s)) = &self.sound {
-                s.seek(f64::from(f) * total);
+            // Arrastrando, no se salta por cada pixel.
+            if let Some(m) = self.media.as_ref().filter(|m| (m.pos() - f64::from(f) * total).abs() > 0.3) {
+                m.seek(f64::from(f) * total);
             }
         }
         let clock = |s: f64| if s >= 3600.0 { format!("{}:{:02}:{:02}", s as u64 / 3600, s as u64 / 60 % 60, s as u64 % 60) } else { format!("{}:{:02}", s as u64 / 60, s as u64 % 60) };
@@ -530,17 +683,12 @@ impl Look {
         p.text(pos2(vol.left() - 8.0, y + 18.0), Align2::RIGHT_CENTER, "Volumen", sans(11.5), DIM);
         if let Some(f) = bar(ui, vol, self.volume, "volumen") {
             self.volume = f;
-            if let Some(Ok(s)) = &self.sound {
-                s.volume(f * f);
+            if let Some(m) = &self.media {
+                m.volume(f * f);
             }
         }
-        let e = match &self.sound {
-            Some(Err(e)) => Some(e.clone()),
-            Some(Ok(s)) => s.error(),
-            None => None,
-        };
-        if let Some(e) = e {
-            mid(y + 46.0, &e, sans(12.5), crate::panels::RED);
+        if let Some(e) = self.media.as_ref().and_then(Media::error) {
+            line(&p, pos2(track.left(), y - 14.0), &e, sans(12.5), crate::panels::RED, track.width());
         }
     }
 }

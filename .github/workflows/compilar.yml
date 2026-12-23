@@ -37,6 +37,13 @@ jobs:
           New-Item -ItemType Directory C:\compartida | Out-Null; Set-Content C:\compartida\hola.txt hola
           New-SmbShare -Name docfiles -Path C:\compartida -FullAccess Everyone | Out-Null
           icacls C:\compartida /grant 'probador:(OI)(CI)F' | Out-Null
+      - name: Reproductor de Windows
+        shell: pwsh
+        run: |
+          # En la prueba, sin FFmpeg: que lo haga Windows.
+          $hay = (Test-Path C:\Windows\System32\mfplat.dll) -and (Test-Path C:\Windows\System32\mfreadwrite.dll)
+          "Media Foundation: $hay"; (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+          if ($hay) { 'DOCFILES_MF=1' >> $env:GITHUB_ENV }
       - run: cargo test --workspace --locked
         env:
           DOCFILES_FTP: 'ftp://ana:clave@127.0.0.1:2123'

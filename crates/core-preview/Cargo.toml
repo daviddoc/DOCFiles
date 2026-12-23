@@ -9,6 +9,7 @@ core-vfs = { path = "../core-vfs" }
 core-remote = { path = "../core-remote" }
 core-docs = { path = "../core-docs" }
 core-audio = { path = "../core-audio" }
+core-video = { path = "../core-video" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 resvg = "0.51"
 calamine = { version = "0.40", features = ["chrono"] }

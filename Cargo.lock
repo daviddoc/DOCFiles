@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "core-audio"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "libc",
  "symphonia",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "core-docs"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "anyhow",
  "image",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "core-ops"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "blake3",
  "core-remote",
@@ -613,13 +613,14 @@ dependencies = [
 
 [[package]]
 name = "core-preview"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "calamine",
  "core-audio",
  "core-docs",
  "core-remote",
  "core-vfs",
+ "core-video",
  "image",
  "rarchive",
  "resvg",
@@ -629,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "core-remote"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "bzip2",
  "chrono",
@@ -647,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "core-search"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "core-remote",
  "core-vfs",
@@ -655,10 +656,18 @@ dependencies = [
 
 [[package]]
 name = "core-vfs"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "core-remote",
  "notify",
+]
+
+[[package]]
+name = "core-video"
+version = "0.5.2"
+dependencies = [
+ "core-audio",
+ "windows",
 ]
 
 [[package]]
@@ -834,8 +843,9 @@ dependencies = [
 
 [[package]]
 name = "docfiles"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
+ "bytemuck",
  "chrono",
  "core-ops",
  "core-preview",
@@ -2669,7 +2679,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "core-remote",
  "libc",

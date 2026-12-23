@@ -152,6 +152,23 @@ $fuera = [System.Windows.Forms.Clipboard]::GetFileDropList()
 Comprobar 'De un comprimido a otro programa' ($fuera.Count -eq 1 -and (Get-Content $fuera[0]).Count -eq 300)
 Teclas '^l'; Teclas "$b{ENTER}"; Start-Sleep 1; Teclas '^v'; Start-Sleep 2
 Comprobar 'De un comprimido al disco' ((Get-Content "$b\f1.txt" -ErrorAction SilentlyContinue).Count -eq 300)
+# Un video de rojo, verde y azul, un segundo cada uno: tienen que verse los tres en su orden.
+if (Test-Path "$env:windir\System32\mfplat.dll") {
+  New-Item -ItemType Directory "$a\video" -Force | Out-Null; Copy-Item pruebas\muestras\colores.mp4 "$a\video"
+  Teclas '^l'; Teclas "$a\video{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas ' '; Start-Sleep 2; Foto '9-video'
+  $visto = ''; $pto = New-Object System.Drawing.Bitmap 1, 1; $lapiz = [System.Drawing.Graphics]::FromImage($pto)
+  [System.Windows.Forms.SendKeys]::SendWait('^ '); $t = [Diagnostics.Stopwatch]::StartNew()
+  $q = New-Object U+Q; [U]::GetClientRect($h, [ref]$q) | Out-Null
+  while ($t.ElapsedMilliseconds -lt 7000) {
+    $lapiz.CopyFromScreen((X ([int]($q.W / 2 + 60))), (Y ([int]($q.H / 2 - 40))), 0, 0, $pto.Size); $c = $pto.GetPixel(0, 0)
+    $l = if ($c.R -gt 200 -and $c.G -lt 60) { 'R' } elseif ($c.G -gt 200 -and $c.R -lt 60) { 'V' } elseif ($c.B -gt 200 -and $c.R -lt 60) { 'A' } else { '' }
+    if ($l -and -not $visto.EndsWith($l)) { $visto += $l; "  $l a los $($t.ElapsedMilliseconds) ms" }
+    Start-Sleep -Milliseconds 20
+  }
+  Foto '9-video-final'
+  Comprobar "Reproducir un video ($visto)" ($visto -match 'RVA$')
+  Teclas ' '
+} else { 'Este Windows no trae Media Foundation' }
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null

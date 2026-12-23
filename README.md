@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.5.1 (fase 5). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.5.2 (fase 5). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace la 0.5
 
@@ -74,7 +74,8 @@ Se pueden añadir el usuario y el puerto: `ftp://ana@nas:2121/fotos`. Una vez de
 | PDF | Todas las páginas | En Windows, nada. En Linux, Poppler (`pdftoppm`) |
 | MP3, M4A, AAC, FLAC, WAV, OGG, AIFF | Reproductor | Nada. Opus no se conoce todavía |
 | ZIP, 7Z, RAR, TAR (y GZ, BZ2, XZ, ZST) | Lo que hay dentro | Nada |
-| Vídeo | Un fotograma | FFmpeg. En Windows, sin él, usa la miniatura del Explorador |
+| Vídeo | Se reproduce, con sonido, barra de tiempo y volumen | FFmpeg en Linux. En Windows nada, salvo para los formatos que no conoce: ahí también usa FFmpeg si está |
+| Opus (notas de voz de WhatsApp), WMA, AMR | Se reproduce | Lo mismo que el vídeo |
 | Carpetas | Cuánto ocupan, por tipos, los archivos más grandes y el más reciente | Nada |
 
 Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, entre los programas instalados. Los archivos que están solo en la nube no se descargan para enseñarlos.
@@ -95,7 +96,8 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 | `Espacio` | Visor rápido |
 | `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa. En el visor, también sin `Ctrl` |
 | `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente o anterior. En el visor, también sin `Ctrl` |
-| `Ctrl+Espacio` | Reproducir o parar el audio |
+| `Ctrl+Espacio` | Reproducir o parar el audio o el vídeo |
+| `Ctrl+←` / `Ctrl+→` | Atrasar o adelantar 5 segundos lo que se reproduce |
 | `Ctrl+U` | Ver el código de un SVG o el texto de un CSV |
 | `Ctrl+L` | Escribir una ruta o una dirección |
 | `Ctrl+Mayús+L` | Conectar con un servidor |

@@ -2,10 +2,10 @@
 
 #[cfg(target_os = "linux")]
 #[path = "alsa.rs"]
-mod out;
+pub mod out;
 #[cfg(windows)]
 #[path = "waveout.rs"]
-mod out;
+pub mod out;
 
 use std::fs::File;
 use std::path::Path;

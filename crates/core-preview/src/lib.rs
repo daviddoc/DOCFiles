@@ -21,6 +21,7 @@ use std::time::SystemTime;
 
 pub use color::Tint;
 pub use core_audio::Player;
+pub use core_video::Video;
 pub use core_docs::{Block, Document, Image, Span};
 use core_vfs::View;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
@@ -92,6 +93,8 @@ pub struct Preview {
     pub extra: String,
     /// Es un dibujo hecho con texto: se puede ver tambien el codigo.
     pub code: bool,
+    /// Es un video: la imagen es la de portada.
+    pub video: bool,
     pub what: What,
 }
 
@@ -189,7 +192,7 @@ impl Shared {
             };
             let old = || self.turn.load(Relaxed) != turn;
             let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&path, view, how, &self.dirs, &old)));
-            let p = got.unwrap_or_else(|_| Preview { path: path.clone(), file: path.clone(), dir: false, size: 0, modified: None, extra: String::new(), code: false, what: What::Nothing("El archivo está dañado".into()) });
+            let p = got.unwrap_or_else(|_| Preview { path: path.clone(), file: path.clone(), dir: false, size: 0, modified: None, extra: String::new(), code: false, video: false, what: What::Nothing("El archivo está dañado".into()) });
             let tell = |p: Preview| {
                 let mut s = self.slot.lock().unwrap();
                 if !old() {
@@ -206,7 +209,7 @@ impl Shared {
             };
             let (dir, size, modified, code, file) = (p.dir, p.size, p.modified, p.code, p.file.clone());
             tell(p);
-            let then = |what: What| tell(Preview { path: path.clone(), file: file.clone(), dir, size, modified, extra: String::new(), code, what });
+            let then = |what: What| tell(Preview { path: path.clone(), file: file.clone(), dir, size, modified, extra: String::new(), code, video: false, what });
             match more {
                 Some(names) if dir => weigh::weigh(&path, &old, &mut |sum| then(What::Folder { names: names.clone(), sum: Some(sum), archive: false })),
                 Some(_) => {
@@ -242,7 +245,7 @@ impl Seek for Guard<'_> {
 }
 
 fn make(path: &Path, view: View, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> Preview {
-    let mut p = Preview { path: path.into(), file: path.into(), dir: false, size: 0, modified: None, extra: String::new(), code: false, what: What::Nothing(String::new()) };
+    let mut p = Preview { path: path.into(), file: path.into(), dir: false, size: 0, modified: None, extra: String::new(), code: false, video: false, what: What::Nothing(String::new()) };
     if core_remote::is_remote(path) {
         p.what = far(&mut p, view, how, dirs, old).unwrap_or_else(|e| What::Nothing(why(&e)));
         return p;
@@ -382,9 +385,29 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
             Err(e) => What::Nothing(e),
         });
     }
-    if ["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ogv", "3gp"].contains(&ext.as_str()) {
-        let (w, long) = video(path, dirs, old);
-        p.extra = long;
+    // Las notas de voz de WhatsApp y otros que no conoce nuestro reproductor de audio.
+    if ["opus", "wma", "amr", "mka", "ac3", "ape"].contains(&ext.as_str()) {
+        return Ok(match core_video::info(path, ffmpeg(dirs).as_deref()) {
+            Ok(i) => What::Audio { secs: i.secs, title: String::new(), artist: String::new(), album: String::new(), cover: None },
+            Err(e) => What::Nothing(e),
+        });
+    }
+    if ["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ogv", "3gp", "m2ts", "mts", "flv"].contains(&ext.as_str()) {
+        let (mut w, long) = video(path, dirs, old);
+        (p.extra, p.video) = (long, true);
+        if let What::Nothing(why) = &w {
+            // Sin portada tambien se puede reproducir, si alguien sabe.
+            match core_video::info(path, ffmpeg(dirs).as_deref()) {
+                Ok(i) if i.video => {
+                    p.extra = i.secs.map_or(String::new(), |s| format!("{:02}:{:02}", s as u64 / 60, s as u64 % 60));
+                    w = What::Image { rgba: [18, 18, 20, 255].repeat(16 * 9), size: [16, 9], real: (1280, 720), vector: false };
+                }
+                _ => {
+                    w = What::Nothing(why.clone());
+                    p.video = false;
+                }
+            }
+        }
         return Ok(w);
     }
     Ok(match text(&head) {
@@ -447,6 +470,10 @@ fn system(_path: &Path) -> Option<What> {
         return Some(What::Image { rgba, size, real: (size[0] as u32, size[1] as u32), vector: false });
     }
     None
+}
+
+pub fn ffmpeg(dirs: &[PathBuf]) -> Option<PathBuf> {
+    tools::find("ffmpeg", dirs)
 }
 
 fn video(path: &Path, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> (What, String) {

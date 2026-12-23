@@ -754,7 +754,7 @@ impl App {
                 p.text(r.center(), Align2::CENTER_CENTER, "No hay nada elegido", sans(13.0), DIM);
             }
             p.rect_filled(foot, 0.0, BG2);
-            line(&p, pos2(foot.left() + 12.0, foot.center().y), "Espacio: cerrar   Flechas: otro archivo   Av/RePág: página   + y -: zoom   Intro: abrir", sans(12.0), DIM, foot.width() - 24.0);
+            line(&p, pos2(foot.left() + 12.0, foot.center().y), if self.look.playable() { "Espacio: cerrar   Flechas: otro archivo   Ctrl+Espacio: reproducir o parar   Ctrl y flechas: 5 s atrás o adelante   Intro: abrir" } else { "Espacio: cerrar   Flechas: otro archivo   Av/RePág: página   + y -: zoom   Intro: abrir" }, sans(12.0), DIM, foot.width() - 24.0);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
         });
         if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p))) {

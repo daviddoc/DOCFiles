@@ -20,7 +20,7 @@ Construir un gestor de archivos multiplataforma orientado a la **eficiencia extr
 
 | Métrica | Objetivo | Estrategia |
 | --- | --- | --- |
-| **Tamaño del binario** | **≤ 15 MB** (ideal: 10 MB) | Compilación en Rust (`opt-level="z"`, `lto="fat"`, `strip=true`), sin WebView ni librerías multimedia embebidas. Referencia medida: 5,4 MB el prototipo de la fase 0; 9,99 MB una lista mínima con las librerías principales enlazadas. |
+| **Tamaño del binario** | **≤ 20 MB** | Compilación en Rust (`opt-level="z"`, `lto="fat"`, `strip=true`), sin WebView ni librerías multimedia embebidas. Referencia medida: 5,4 MB el prototipo de la fase 0; 9,99 MB una lista mínima con las librerías principales enlazadas. |
 | **Memoria privada (reposo)** | **≤ 80 MB** (ideal: 50 MB) | Listas virtualizadas, caché de miniaturas acotada y liberación agresiva de buffers. Se mide la memoria privada, no la residente, que incluye la del controlador gráfico. |
 | **Fluidez de interfaz** | **60 – 120 FPS** | Renderizado directo en GPU (`wgpu`/`glow`) con virtualización estricta (soporte fluido para +100.000 archivos por carpeta). |
 | **Tiempo de arranque** | **< 150 ms** | Carga perezosa (*lazy loading*) de conexiones de red, plugins externos e índice de *frecency*. |
@@ -197,7 +197,8 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Ctrl+K` | Paleta de comandos |
 |  | `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa |
 |  | `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente / anterior de la vista previa |
-|  | `Ctrl+Espacio` | Reproducir o parar el audio |
+|  | `Ctrl+Espacio` | Reproducir o parar el audio o el vídeo |
+|  | `Ctrl+←` / `Ctrl+→` | Atrasar o adelantar 5 segundos lo que se reproduce |
 |  | `Ctrl+U` | Ver el código de un SVG o el texto de un CSV |
 |  | `Ctrl+,` | Ajustes |
 | **Pestañas y Paneles** | `Ctrl+T` / `Ctrl+W` | Nueva pestaña / Cerrar pestaña |
@@ -225,8 +226,8 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. **Superada**, también en el equipo real. |
 | **Fase 3** | `v0.3` | `core-search` (propio, sin librerías), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y modo Vim opcional. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. **Superada** en el entorno de desarrollo (`Ctrl+P`, `Intro`) y en el equipo real. |
 | **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. **Superada** en el entorno de desarrollo; falta el equipo real. |
-| **Fase 5** | `v0.5` | Red: SMB (`smb2` en Linux, el propio sistema en Windows), FTP y FTPS (cliente propio), en la 0.5.0. Comprimidos como carpetas de solo lectura y verificación BLAKE3 opcional, en la 0.5.1. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. **Superado** en el entorno de desarrollo, y SMB en el equipo real. |
-| **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 15 MB en Windows y Linux, probado en uso diario. |
+| **Fase 5** | `v0.5` | Red: SMB (`smb2` en Linux, el propio sistema en Windows), FTP y FTPS (cliente propio), en la 0.5.0. Comprimidos como carpetas de solo lectura y verificación BLAKE3 opcional, en la 0.5.1. Reproducción de vídeo en la vista previa, en la 0.5.2. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. **Superado** en el entorno de desarrollo, y SMB en el equipo real. |
+| **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 20 MB en Windows y Linux, probado en uso diario. |
 
 ---
 
@@ -260,7 +261,7 @@ strip = true          # Elimina símbolos de depuración del ejecutable final
 | --- | --- | --- |
 | Equipos sin aceleración gráfica superan los 80 MB de memoria | Bajo | Se acepta: es el coste de dibujar por software. |
 | Pérdida de datos por un error propio al copiar, mover o borrar | Muy alto | Reglas y tests de la sección 3.3. Uso con archivos de prueba hasta superar la fase 2. |
-| El binario supera los 15 MB | Medio | Medir en cada fase. Primeros recortes: resaltado de sintaxis y formatos de imagen poco usados. |
+| El binario supera los 20 MB | Medio | Medir en cada fase. Primeros recortes: resaltado de sintaxis y formatos de imagen poco usados. |
 | Diferencias entre servidores SMB y NAS | Medio | Probar con los servidores que se vayan a usar de verdad al empezar la fase 5. |
 | `egui` cambia su API con frecuencia | Bajo | Fijar la versión y actualizar entre fases. |
 
@@ -350,6 +351,17 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.5.2 (vídeo), en el entorno de desarrollo, con 2 núcleos y sin tarjeta gráfica
+
+| Prueba | Resultado |
+| --- | --- |
+| Motor solo, vídeo de 1080p a 30 por segundo | Arranca en 0,3 s y ningún fotograma se salta. La imagen se separa del sonido 19 ms como mucho |
+| Programa entero, comparado con `ffplay` en el mismo equipo | La imagen llega unos 65 ms más tarde que con él, dibujando sin tarjeta gráfica |
+| CPU en pausa | 0 ms |
+| Memoria privada con un vídeo de 1080p en marcha | 61 MB, más los dos procesos de FFmpeg |
+
+Los vídeos se descodifican al tamaño del hueco donde se ven, con 1920 × 1080 como tope. En Linux van siempre a 30 fotogramas por segundo.
+
 ### Versión 0.5.1, en el entorno de desarrollo
 
 El usuario vio que copiar por SMB era mucho más lento que con Dolphin. La causa: el cifrado y la firma estaban compilados para ocupar poco. También se obligaba al servidor a guardar en su disco cada archivo antes de seguir, y se comprimía sin necesidad.
@@ -395,6 +407,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Límite del binario: de 15 a 20 MB | Decisión del usuario: la 0.5.1 ya ocupaba 15,6 MB |
+| El vídeo se reproduce dentro del programa | Petición del usuario. Lo descodifica FFmpeg en Linux y Media Foundation, que ya trae Windows, en Windows: no suma casi nada al ejecutable |
+| Escribir dentro de los comprimidos se descarta por ahora | Decisión del usuario |
 | Los comprimidos son de solo lectura en la 0.5.1 | Escribir en ellos es otro trabajo: solo el ZIP y el TAR sin comprimir admiten añadir sin rehacerlos, y el RAR no se puede crear con programas libres |
 | Cifrado, compresión y huellas se compilan para ir rápido, no para ocupar poco | Con lo contrario, SMB iba a una quinta parte de la velocidad |
 | La verificación es opcional y está desactivada de entrada | Lee cada copia otra vez: tarda cerca del doble |
@@ -409,7 +424,6 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | `Espacio` es la vista previa en todas partes; al escribir, un espacio | Petición del usuario: una sola tecla para lo mismo. `Tab` pasa del texto a la lista |
 | Word, PowerPoint, LibreOffice y EPUB se ven con formato, y Excel en cuadrícula, sin programas externos | El usuario descartó convertirlos con LibreOffice o Word |
 | Zoom, todas las páginas de los PDF, textos completos, SVG, audio y el contenido de 7Z, TAR y RAR | Petición del usuario |
-| El vídeo se reproducirá después de la fase 5 | Es lo más costoso, y el usuario prefiere antes la red |
 | En Windows, los PDF y las miniaturas de vídeo las hace el propio sistema | Así no hace falta instalar Poppler ni FFmpeg |
 | Se elimina la integración con *Everything* | Decisión del usuario, confirmada con la medida en su equipo |
 | El buscador enseña, copia, corta, pega y manda a la bandeja | Petición del usuario: trabajar con lo encontrado sin salir de él |

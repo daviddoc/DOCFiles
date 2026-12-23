@@ -700,6 +700,12 @@ impl App {
                 self.run(Cmd::Confirm(k == Key::Enter));
                 continue;
             }
+            // Con algo sonando, las flechas con Ctrl lo adelantan o lo atrasan.
+            if (m.ctrl || m.command) && !m.alt && !m.shift && self.look.on() && matches!(k, Key::ArrowLeft | Key::ArrowRight) {
+                self.look.skip(if k == Key::ArrowLeft { -5.0 } else { 5.0 });
+                used = true;
+                continue;
+            }
             if let Some(a) = view_act(m, k, self.quick) {
                 let place = if self.quick { "visor" } else { "columna" };
                 self.look.act(place, a);
@@ -1026,7 +1032,7 @@ impl App {
             }
             Action::Play => {
                 if !self.look.play() {
-                    self.note("No hay ningún audio en la vista previa");
+                    self.note("No hay ningún audio ni vídeo en la vista previa");
                 }
             }
             Action::Source => self.look.code(),
