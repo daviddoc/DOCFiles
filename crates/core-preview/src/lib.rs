@@ -514,6 +514,45 @@ enum Fit {
     Width(u32),
 }
 
+/// Un icono en SVG, dibujado a ese ancho.
+pub fn svg_icon(b: &[u8], px: u32) -> Option<([usize; 2], Vec<u8>)> {
+    match raster::svg(b, Some(px)) {
+        Ok(What::Image { rgba, size, .. }) => Some((size, rgba)),
+        _ => None,
+    }
+}
+
+/// Las letras instaladas, por orden, y si todas sus letras son igual de anchas.
+pub fn font_families() -> Vec<(String, bool)> {
+    let mut db = resvg::usvg::fontdb::Database::new();
+    db.load_system_fonts();
+    let mut v: Vec<(String, bool)> = db.faces().filter(|f| f.style == resvg::usvg::fontdb::Style::Normal).filter_map(|f| Some((f.families.first()?.0.clone(), f.monospaced))).filter(|f| !f.0.starts_with('.')).collect();
+    v.sort_by_cached_key(|f| (f.0.to_lowercase(), !f.1));
+    v.dedup_by(|a, b| a.0 == b.0);
+    v
+}
+
+/// Si se puede escribir con ella.
+pub fn font_ok(b: &[u8], index: u32) -> bool {
+    let mut db = resvg::usvg::fontdb::Database::new();
+    db.load_font_data(b.to_vec());
+    let ok = db.faces().any(|f| f.index == index);
+    ok
+}
+
+/// El archivo de una letra, y cual es de las que lleva dentro.
+pub fn font_file(family: &str) -> Option<(PathBuf, u32)> {
+    use resvg::usvg::fontdb::{Database, Family, Query, Source};
+    let mut db = Database::new();
+    db.load_system_fonts();
+    let id = db.query(&Query { families: &[Family::Name(family)], ..Query::default() })?;
+    let f = db.face(id)?;
+    match &f.source {
+        Source::File(p) | Source::SharedFile(p, _) => Some((p.clone(), f.index)),
+        Source::Binary(_) => None,
+    }
+}
+
 /// Un PNG del propio programa, ya en puntos.
 pub fn png(b: &[u8]) -> Option<([usize; 2], Vec<u8>)> {
     match picture(io::Cursor::new(b), ImageFormat::Png, Fit::Side(u32::MAX)) {

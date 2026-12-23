@@ -1,0 +1,367 @@
+//! La barra de botones de arriba y la barra lateral, con sus secciones.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
+use serde::{Deserialize, Serialize};
+
+use crate::app::{App, Cmd};
+use crate::config::Action;
+use crate::icons::{Icon, Tool};
+use crate::tab::name_of;
+use crate::view::{line, sans, size, BG2, DIM, HOVER, LINE, TEXT};
+
+pub const BAR: f32 = 36.0;
+/// Las secciones de la barra lateral: como se guardan y como se leen.
+pub const SECTIONS: [(&str, &str); 4] = [("lugares", "Lugares"), ("remotos", "Remotos"), ("recientes", "Recientes"), ("dispositivos", "Dispositivos")];
+
+/// Un sitio de la barra lateral. Sin nombre, el de la carpeta; sin icono, el que le toque.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct Mark {
+    pub nombre: String,
+    pub ruta: PathBuf,
+    pub icono: String,
+}
+
+impl Mark {
+    pub fn new(ruta: PathBuf) -> Self {
+        Self { ruta, ..Self::default() }
+    }
+    pub fn title(&self) -> String {
+        if !self.nombre.is_empty() {
+            self.nombre.clone()
+        } else if far(&self.ruta) && core_vfs::up(&self.ruta).is_none() {
+            crate::net::title(&self.ruta)
+        } else {
+            name_of(&self.ruta)
+        }
+    }
+}
+
+/// La papelera del sistema se enseña con su propio programa.
+pub fn is_trash(p: &Path) -> bool {
+    p.to_str() == Some(TRASH)
+}
+pub const TRASH: &str = "trash:/";
+
+pub fn far(p: &Path) -> bool {
+    core_remote::is_remote(p) && !core_remote::arch::is_arch(p) || core_remote::is_unc(p)
+}
+
+struct Entry {
+    name: String,
+    path: PathBuf,
+    icon: Icon,
+    /// Su puesto entre los lugares guardados.
+    mark: Option<usize>,
+    used: Option<(u64, u64)>,
+}
+
+impl App {
+    pub fn tool_bar(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let p = ui.painter().clone();
+        p.rect_filled(r, 0.0, BG2);
+        p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
+        let t = self.layout.group(self.focus).tab();
+        let (back, next, up) = (t.can_back(), t.can_next(), core_vfs::up(t.dir()).is_some());
+        let split = self.layout.is_split();
+        let left = [(Tool::Back, Action::Back, back, false), (Tool::Forward, Action::Forward, next, false), (Tool::Up, Action::Up, up, false), (Tool::Home, Action::Home, true, false)];
+        let right = [(Tool::Settings, Action::Settings, true, self.settings.is_some()), (Tool::Search, Action::Search, true, self.finder.is_some()), (Tool::Look, Action::LastCol, true, self.last_col), (Tool::Split, Action::Split, true, split)];
+        let (icons, accent) = (self.icons.clone(), self.cfg.accent);
+        let mut button = |x: f32, (t, a, on, lit): (Tool, Action, bool, bool)| {
+            let b = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(34.0, r.height() - 7.0));
+            let resp = ui.interact(b, ui.scope_id().with(("boton", t)), if on { Sense::click() } else { Sense::hover() });
+            if lit {
+                p.rect(b, 0.0, accent.gamma_multiply(0.25), Stroke::new(1.0, accent.gamma_multiply(0.7)), StrokeKind::Inside);
+            } else if on && resp.hovered() {
+                p.rect_filled(b, 0.0, HOVER);
+            }
+            icons.draw(&p, b.center(), 22.0, Icon::Tool(t), !on);
+            if resp.clicked() {
+                self.cmds.push(Cmd::Do(a));
+            }
+            let what = crate::config::ACTIONS.iter().find(|x| x.0 == a).map_or("", |x| x.3);
+            let key = self.cfg.key_text(a);
+            resp.on_hover_text(if key.is_empty() { what.to_string() } else { format!("{what} ({key})") });
+        };
+        left.into_iter().enumerate().for_each(|(i, b)| button(r.left() + 6.0 + i as f32 * 36.0, b));
+        right.into_iter().enumerate().for_each(|(i, b)| button(r.right() - 40.0 - i as f32 * 36.0, b));
+    }
+
+    fn entries(&self, section: &str) -> Vec<Entry> {
+        let mark = |(i, m): (usize, &Mark)| Entry {
+            name: m.title(),
+            icon: if is_trash(&m.ruta) {
+                Icon::Trash
+            } else if !m.icono.is_empty() {
+                Icon::Named(m.icono.clone())
+            } else if far(&m.ruta) {
+                Icon::Server
+            } else {
+                Icon::Place(m.ruta.clone())
+            },
+            path: m.ruta.clone(),
+            mark: Some(i),
+            used: None,
+        };
+        match section {
+            "lugares" => self.marks.iter().enumerate().filter(|m| !far(&m.1.ruta)).map(mark).collect(),
+            "remotos" => {
+                let mut v: Vec<Entry> = self.marks.iter().enumerate().filter(|m| far(&m.1.ruta)).map(mark).collect();
+                v.extend(self.servers.iter().filter(|s| !self.marks.iter().any(|m| m.ruta == **s)).map(|s| Entry { name: crate::net::title(s), path: s.clone(), icon: Icon::Server, mark: None, used: None }));
+                v
+            }
+            "recientes" => self.frequent.recent(true, 6).into_iter().map(|p| Entry { name: name_of(p), path: p.into(), icon: if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None }).collect(),
+            _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: Icon::Drive(d.path.clone()), mark: None, used: Some((d.free, d.total)) }).collect(),
+        }
+    }
+
+    pub fn sidebar(&mut self, ui: &mut egui::Ui, r: Rect) {
+        ui.painter().rect_filled(r, 0.0, BG2);
+        ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, LINE));
+        let accent = self.cfg.accent;
+        let (focus, here) = (self.focus, self.tab().dir().to_path_buf());
+        let area = r.with_max_x(r.right() - 1.0);
+        let icons = self.icons.clone();
+        let is = self.prefs.iconos_lateral as f32;
+        let sections: Vec<(&str, &str, bool, Vec<Entry>)> = SECTIONS
+            .iter()
+            .filter(|s| !self.prefs.ocultas.iter().any(|o| o == s.0))
+            .map(|(id, name)| {
+                let shut = self.prefs.plegadas.iter().any(|o| o == id);
+                (*id, *name, shut, if shut { Vec::new() } else { self.entries(id) })
+            })
+            .collect();
+        let mut drop_at = None;
+        ui.scope_builder(UiBuilder::new().max_rect(area).id_salt("lateral"), |ui| {
+            ui.set_clip_rect(area);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                for (id, name, shut, entries) in &sections {
+                    let (h, head) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+                    let p = ui.painter().clone();
+                    let c = pos2(h.left() + 12.0, h.center().y + 3.0);
+                    let d = if *shut { [vec2(-1.5, -3.5), vec2(2.0, 0.0), vec2(-1.5, 3.5)] } else { [vec2(-3.5, -1.5), vec2(0.0, 2.0), vec2(3.5, -1.5)] };
+                    let color = if head.hovered() { TEXT } else { DIM };
+                    p.add(egui::Shape::line(d.map(|d| c + d).to_vec(), Stroke::new(1.2, color)));
+                    line(&p, pos2(h.left() + 22.0, c.y), name, sans(11.5), color, h.width() - 26.0);
+                    if head.clicked() {
+                        self.cmds.push(Cmd::Fold(id.to_string()));
+                    }
+                    head.context_menu(|ui| self.side_menu(ui, Some((id, name))));
+                    for e in entries {
+                        self.side_row(ui, e, area, is, &here, focus, &icons, accent, &mut drop_at);
+                    }
+                    if *shut {
+                        continue;
+                    }
+                    let more = match *id {
+                        "remotos" => Some(("Conectar…", Action::Connect)),
+                        "recientes" => Some(("Todo lo reciente…", Action::Jump)),
+                        _ => None,
+                    };
+                    if let Some((t, a)) = more {
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, 0.0, HOVER);
+                        }
+                        line(ui.painter(), pos2(r.left() + is + 18.0, r.center().y), t, sans(12.5), if resp.hovered() { TEXT } else { DIM }, r.width() - is - 24.0);
+                        if resp.clicked() {
+                            self.cmds.push(Cmd::Do(a));
+                        }
+                    }
+                }
+                // El hueco de abajo tambien da el menu.
+                let rest = ui.allocate_response(vec2(ui.available_width(), ui.available_height().max(30.0)), Sense::click());
+                rest.context_menu(|ui| self.side_menu(ui, None));
+            });
+        });
+        if let Some(from) = self.mark_drag {
+            if !ui.input(|i| i.pointer.any_down()) {
+                self.mark_drag = None;
+                if let Some(to) = drop_at.filter(|_| from < self.marks.len()) {
+                    let m = self.marks.remove(from);
+                    self.marks.insert(if to > from { to - 1 } else { to }.min(self.marks.len()), m);
+                }
+            }
+            ui.ctx().request_repaint();
+        }
+        // El borde cambia el ancho.
+        let edge = Rect::from_min_max(pos2(r.right() - 3.0, r.top()), pos2(r.right() + 3.0, r.bottom()));
+        let d = ui.interact(edge, ui.scope_id().with("ancho lateral"), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+        if d.hovered() || d.dragged() {
+            ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, accent));
+        }
+        if let (true, Some(p)) = (d.dragged(), d.interact_pointer_pos()) {
+            self.prefs.ancho_lateral = (p.x - r.left()).round().clamp(130.0, 500.0);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn side_row(&mut self, ui: &mut egui::Ui, e: &Entry, area: Rect, is: f32, here: &Path, focus: usize, icons: &crate::icons::Icons, accent: Color32, drop_at: &mut Option<usize>) {
+        let used = e.used.filter(|u| u.1 > 0);
+        let h = (is + 6.0).max(24.0);
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h + if used.is_some() { 7.0 } else { 0.0 }), Sense::click_and_drag());
+        let p = ui.painter().clone();
+        if here == e.path {
+            p.rect_filled(r, 0.0, accent.gamma_multiply(0.45));
+        } else if resp.hovered() {
+            p.rect_filled(r, 0.0, HOVER);
+        }
+        let y = r.top() + h / 2.0;
+        icons.draw(&p, pos2(r.left() + 10.0 + is / 2.0, y), is, e.icon.clone(), false);
+        let x = r.left() + is + 18.0;
+        if let Some((_, s, fresh)) = self.mark_edit.as_mut().filter(|m| Some(m.0) == e.mark) {
+            let t = ui.put(Rect::from_min_max(pos2(x - 4.0, y - 11.0), pos2(r.right() - 6.0, y + 11.0)), egui::TextEdit::singleline(s).font(sans(13.0)).margin(egui::Margin::symmetric(4, 2)));
+            if std::mem::take(fresh) {
+                t.request_focus();
+            } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.mark_edit = None;
+            } else if t.lost_focus() {
+                let (i, s, _) = self.mark_edit.take().unwrap();
+                self.marks[i].nombre = s.trim().into();
+            }
+            return;
+        }
+        let (_, cut) = line(&p, pos2(x, y), &e.name, sans(13.0), TEXT, r.right() - x - 6.0);
+        if let Some((free, total)) = used {
+            let b = Rect::from_min_max(pos2(x, r.top() + h), pos2(r.right() - 12.0, r.top() + h + 3.0));
+            p.rect_filled(b, 0.0, LINE);
+            let f = 1.0 - free as f32 / total as f32;
+            p.rect_filled(b.with_max_x(b.left() + b.width() * f), 0.0, if f > 0.9 { crate::panels::RED } else { accent });
+        }
+        let trash = is_trash(&e.path);
+        if resp.clicked() {
+            self.cmds.push(if trash { Cmd::OpenTrash } else { Cmd::Go(focus, e.path.clone()) });
+        }
+        if resp.middle_clicked() && !trash {
+            self.cmds.push(Cmd::NewTab(focus, e.path.clone()));
+        }
+        if let (true, Some(i)) = (resp.drag_started(), e.mark) {
+            self.mark_drag = Some(i);
+        }
+        if let (Some(from), Some(i), Some(at)) = (self.mark_drag, e.mark, ui.input(|i| i.pointer.latest_pos())) {
+            // Cada uno se mueve dentro de su seccion.
+            if r.y_range().contains(at.y) && far(&self.marks[from].ruta) == far(&e.path) {
+                let after = at.y > r.center().y;
+                *drop_at = Some(i + usize::from(after));
+                p.hline(r.x_range(), if after { r.bottom() } else { r.top() }, Stroke::new(2.0, accent));
+            }
+        }
+        resp.context_menu(|ui| {
+            if !trash && ui.button("Abrir en otra pestaña").clicked() {
+                self.cmds.push(Cmd::NewTab(focus, e.path.clone()));
+            }
+            if let Some(i) = e.mark {
+                if ui.button("Cambiar el nombre…").clicked() {
+                    self.mark_edit = Some((i, e.name.clone(), true));
+                }
+                if ui.button("Quitar de la barra").clicked() {
+                    self.cmds.push(Cmd::Unfavorite(e.path.clone()));
+                }
+            } else if ui.button("Añadir a Lugares").clicked() {
+                self.cmds.push(Cmd::Favorite(e.path.clone()));
+            }
+            if self.servers.contains(&e.path) {
+                if ui.button("Cambiar de usuario…").clicked() {
+                    self.cmds.push(Cmd::Login(e.path.clone()));
+                }
+                if ui.button("Quitar y olvidar la contraseña").clicked() {
+                    self.cmds.push(Cmd::ForgetServer(e.path.clone()));
+                }
+            }
+            ui.separator();
+            self.side_menu(ui, None);
+        });
+        if !trash {
+            self.targets.push((r.intersect(area), e.path.clone()));
+        }
+        if self.mark_drag.is_none() {
+            let mut tip = if trash { "La papelera del sistema".into() } else { e.path.display().to_string() };
+            if cut {
+                tip = format!("{}\n{tip}", e.name);
+            }
+            if let Some((free, total)) = used {
+                tip += &format!("\n{} libres de {}", size(free), size(total));
+            }
+            resp.on_hover_text(tip);
+        }
+    }
+
+    /// Lo que se puede cambiar de la barra lateral desde ella misma.
+    fn side_menu(&mut self, ui: &mut egui::Ui, on: Option<(&str, &str)>) {
+        if let Some((id, name)) = on {
+            if ui.button(format!("Ocultar «{name}»")).clicked() {
+                self.prefs.ocultas.push(id.into());
+            }
+            ui.separator();
+        }
+        ui.menu_button("Secciones", |ui| {
+            for (id, name) in SECTIONS {
+                let mut show = !self.prefs.ocultas.iter().any(|o| o == id);
+                if ui.checkbox(&mut show, name).changed() {
+                    self.toggle_section(id);
+                }
+            }
+        });
+        ui.menu_button("Tamaño de los iconos", |ui| {
+            for n in crate::settings::ICONS {
+                if ui.selectable_label(self.prefs.iconos_lateral == n, format!("{n}")).clicked() {
+                    self.prefs.iconos_lateral = n;
+                    ui.close();
+                }
+            }
+        });
+        #[cfg(target_os = "linux")]
+        if ui.button("Importar los lugares de Dolphin").clicked() {
+            self.import_places();
+        }
+        if ui.button("Ocultar la barra lateral").clicked() {
+            self.cmds.push(Cmd::Do(Action::Side));
+        }
+    }
+
+    pub fn toggle_section(&mut self, id: &str) {
+        match self.prefs.ocultas.iter().position(|o| o == id) {
+            Some(i) => drop(self.prefs.ocultas.remove(i)),
+            None => self.prefs.ocultas.push(id.into()),
+        }
+    }
+
+    /// Pone los lugares de Dolphin delante de los que hubiera, con sus nombres y sus iconos. A Dolphin no se le toca nada.
+    #[cfg(target_os = "linux")]
+    pub fn import_places(&mut self) {
+        let Some(text) = platform::theme::dolphin_file().and_then(|f| std::fs::read_to_string(f).ok()) else { return self.note("No se encuentran los lugares de Dolphin") };
+        let (mut v, mut odd) = (Vec::new(), 0);
+        for s in platform::theme::dolphin(&text) {
+            let path = if s.href.starts_with("trash:") { Some(PathBuf::from(TRASH)) } else { platform::dnd::parse_uris(s.href.as_bytes()).0.pop() };
+            let Some(ruta) = path else {
+                // Vistas propias de KDE: la red, lo reciente, las busquedas.
+                odd += usize::from(!["remote:", "recentlyused:", "timeline:", "search:", "baloosearch:", "bluetooth:", "tags:"].iter().any(|p| s.href.starts_with(p)));
+                continue;
+            };
+            // Las suyas van en ingles por dentro, y Dolphin las traduce al enseñarlas.
+            let nombre = match s.name.as_str() {
+                "Home" => "Carpeta personal",
+                "Desktop" => "Escritorio",
+                "Documents" => "Documentos",
+                "Downloads" => "Descargas",
+                "Pictures" => "Imágenes",
+                "Music" => "Música",
+                "Videos" => "Vídeos",
+                "Trash" => "Papelera",
+                n => n,
+            };
+            v.push(Mark { nombre: nombre.into(), ruta, icono: s.icon });
+        }
+        if v.is_empty() {
+            return self.note("No hay lugares de Dolphin que importar");
+        }
+        let n = v.len();
+        self.marks.retain(|m| !v.iter().any(|x| x.ruta == m.ruta));
+        v.append(&mut self.marks);
+        self.marks = v;
+        self.note(format!("Importados {} de Dolphin{}", crate::app::plural(n, "lugar", "lugares"), if odd > 0 { format!(". {odd} no se pueden abrir aquí") } else { String::new() }));
+    }
+}

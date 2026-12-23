@@ -216,6 +216,10 @@ pub struct Tab {
     pub reveal: bool,
     /// Desplazamiento horizontal.
     pub off: f32,
+    /// Por donde se ha pasado, hacia atras y hacia delante, y donde se estaba.
+    past: Vec<PathBuf>,
+    next: Vec<PathBuf>,
+    here: PathBuf,
 }
 
 impl Tab {
@@ -224,7 +228,7 @@ impl Tab {
     }
     /// Columnas desde `root` hasta `dir`, que queda activa.
     pub fn chain(root: &Path, dir: &Path, pinned: bool, l: &Loader) -> Self {
-        let mut t = Self { id: NEXT.fetch_add(1, Relaxed), cols: Vec::new(), active: 0, pinned, reveal: true, off: 0.0 };
+        let mut t = Self { id: NEXT.fetch_add(1, Relaxed), cols: Vec::new(), active: 0, pinned, reveal: true, off: 0.0, past: Vec::new(), next: Vec::new(), here: dir.to_path_buf() };
         t.go(root, dir, l);
         t
     }
@@ -248,6 +252,42 @@ impl Tab {
         }
         self.active = self.cols.len() - 1;
         self.reveal = true;
+    }
+    /// Una vez por fotograma: si se ha cambiado de carpeta, se apunta la de antes.
+    pub fn track(&mut self) {
+        if self.dir() != self.here {
+            let old = std::mem::replace(&mut self.here, self.cols[self.active].dir.clone());
+            self.past.push(old);
+            self.next.clear();
+            if self.past.len() > 100 {
+                self.past.remove(0);
+            }
+        }
+    }
+    pub fn can_back(&self) -> bool {
+        !self.past.is_empty()
+    }
+    pub fn can_next(&self) -> bool {
+        !self.next.is_empty()
+    }
+    /// Vuelve a la carpeta de antes o, con `forward`, a la de despues.
+    pub fn travel(&mut self, forward: bool, l: &Loader) {
+        let Some(to) = (if forward { &mut self.next } else { &mut self.past }).pop() else { return };
+        let old = std::mem::replace(&mut self.here, to.clone());
+        if forward { &mut self.past } else { &mut self.next }.push(old);
+        self.show(&to, l);
+    }
+    /// Lleva a una carpeta: si es una de las columnas, sin perder las anteriores.
+    pub fn show(&mut self, to: &Path, l: &Loader) {
+        if let Some(i) = self.cols.iter().position(|c| c.dir == to) {
+            self.cols[i].sel.clear();
+            self.cols[i].cursor = None;
+            self.active = i;
+            self.follow(i, l);
+            return;
+        }
+        let root = self.cols[0].dir.clone();
+        if to.starts_with(&root) { self.go(&root, to, l) } else { self.go(to, to, l) }
     }
     /// Abre la carpeta de `file` con el archivo elegido.
     pub fn go_file(&mut self, file: &Path, l: &Loader) {

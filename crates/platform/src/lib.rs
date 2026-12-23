@@ -4,6 +4,10 @@ pub mod dnd;
 #[cfg(windows)]
 pub mod gl;
 #[cfg(windows)]
+pub mod shell;
+#[cfg(target_os = "linux")]
+pub mod theme;
+#[cfg(windows)]
 mod win;
 #[cfg(target_os = "linux")]
 mod wl;
@@ -128,6 +132,11 @@ fn entry(data: &Path, exe: &Path, svg: &str) -> std::io::Result<()> {
         fs::write(&f, old.replacen(line, &run, 1))?;
     }
     Ok(())
+}
+
+/// Enseña la papelera con el programa del sistema.
+pub fn trash() -> Result<(), String> {
+    open(Path::new(if cfg!(windows) { "shell:RecycleBinFolder" } else { "trash:/" }))
 }
 
 /// Abre un archivo con su programa predeterminado.

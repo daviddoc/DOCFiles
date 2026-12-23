@@ -9,27 +9,75 @@ use crate::view::{BG2, DIM, LINE, TEXT};
 
 const BOLD: &str = "negrita";
 
-/// Las letras de egui, en su mismo orden, que van comprimidas en el ejecutable.
-pub fn fonts() -> egui::FontDefinitions {
+/// La letra de las listas de archivos.
+pub const LIST: &str = "paneles";
+
+/// Una letra del sistema, con su archivo apuntado para no tener que buscarlo en cada arranque.
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Face {
+    pub nombre: String,
+    pub archivo: std::path::PathBuf,
+    pub indice: u32,
+}
+
+/// Las que lleva el programa: Ubuntu, de entrada en la interfaz, y DejaVu Sans Mono, en los paneles.
+pub const OWN: [&str; 2] = ["Ubuntu", "DejaVu Sans Mono"];
+
+/// Las letras, que van comprimidas en el ejecutable, y las elegidas del sistema. Lo que le falte a una lo pone la siguiente.
+/// Devuelve tambien las que no se han podido leer.
+pub fn fonts(ui: Option<&Face>, list: Option<&Face>) -> (egui::FontDefinitions, Vec<String>) {
     let mut f = egui::FontDefinitions::empty();
+    let mut bad = Vec::new();
     let mut add = |name: &str, z: &[u8], scale: f32| {
         let mut b = Vec::new();
         std::io::Read::read_to_end(&mut flate2::read::DeflateDecoder::new(z), &mut b).expect("letra dañada");
         f.font_data.insert(name.into(), std::sync::Arc::new(FontData::from_owned(b).tweak(egui::FontTweak { scale, ..Default::default() })));
     };
-    add("hack", include_bytes!(concat!(env!("OUT_DIR"), "/hack")), 1.0);
+    add("dejavu", include_bytes!(concat!(env!("OUT_DIR"), "/dejavu")), 1.0);
     add("ubuntu", include_bytes!(concat!(env!("OUT_DIR"), "/ubuntu")), 1.0);
     add("iconos", include_bytes!(concat!(env!("OUT_DIR"), "/iconos")), 0.9);
-    let v = |n: &[&str]| n.iter().map(|n| n.to_string()).collect();
-    f.families.insert(FontFamily::Monospace, v(&["hack", "ubuntu", "iconos"]));
-    f.families.insert(FontFamily::Proportional, v(&["ubuntu", "iconos"]));
-    f
+    let mut pick = |face: Option<&Face>, own: &str| -> String {
+        let Some(c) = face else { return own.into() };
+        if c.nombre == OWN[0] && c.archivo.as_os_str().is_empty() {
+            return "ubuntu".into();
+        }
+        if c.nombre == OWN[1] && c.archivo.as_os_str().is_empty() {
+            return "dejavu".into();
+        }
+        // Una letra dañada cerraria el programa al dibujar: se prueba antes.
+        match std::fs::read(&c.archivo).ok().filter(|b| core_preview::font_ok(b, c.indice)) {
+            Some(b) => {
+                let mut d = FontData::from_owned(b);
+                d.index = c.indice;
+                f.font_data.insert(c.nombre.clone(), std::sync::Arc::new(d));
+                c.nombre.clone()
+            }
+            None => {
+                bad.push(c.nombre.clone());
+                own.into()
+            }
+        }
+    };
+    let (ui, list) = (pick(ui, "ubuntu"), pick(list, "dejavu"));
+    let v = |first: &str, rest: &[&str]| std::iter::once(first).chain(rest.iter().copied().filter(|r| *r != first)).map(String::from).collect::<Vec<_>>();
+    f.families.insert(FontFamily::Monospace, v("dejavu", &["ubuntu", "iconos"]));
+    f.families.insert(FontFamily::Proportional, v(&ui, &["ubuntu", "dejavu", "iconos"]));
+    f.families.insert(FontFamily::Name(LIST.into()), v(&list, &["dejavu", "ubuntu", "iconos"]));
+    (f, bad)
+}
+
+static ADDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Se han cambiado las letras: la negrita hay que ponerla otra vez.
+pub fn changed(ctx: &egui::Context) {
+    if ADDED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        bold(ctx);
+    }
 }
 
 /// egui no trae una letra negrita: se usa la del sistema, si esta.
 pub fn bold(ctx: &egui::Context) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
+    if !ADDED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         let win = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
         let files = [
             format!(r"{win}\Fonts\segoeuib.ttf"), format!(r"{win}\Fonts\arialbd.ttf"), "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf".into(), "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf".into(),
@@ -40,7 +88,7 @@ pub fn bold(ctx: &egui::Context) {
             use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
             ctx.add_font(FontInsert::new(BOLD, FontData::from_owned(b), vec![InsertFontFamily { family: FontFamily::Name(BOLD.into()), priority: FontPriority::Highest }]));
         }
-    });
+    }
 }
 
 fn heading(l: u8) -> f32 {

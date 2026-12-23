@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.6.1 (fase 6). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.7.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -11,7 +11,11 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Uno o dos paneles: arrastra una pestaña al borde izquierdo o derecho.
 - Arrastrar archivos entre paneles, y hacia y desde otros programas (Windows y Linux con Wayland).
 - Las carpetas se actualizan solas cuando algo cambia en el disco.
-- Barra lateral con favoritos, carpetas habituales, discos y servidores.
+- Barra de botones: atrás, adelante, subir, inicio, dos paneles, vista previa, buscar y ajustes.
+- Barra lateral por secciones (Lugares, Remotos, Recientes y Dispositivos) que se pliegan y se ocultan. Los lugares se arrastran para ordenarlos y se les puede cambiar el nombre. Se importan los de Dolphin, sin tocar Dolphin.
+- Los iconos del sistema: los de tu tema en Linux y los del Explorador en Windows.
+- Letra y tamaño a tu gusto, por separado para la interfaz y para los paneles. DejaVu Sans Mono va incluida.
+- Empezar donde lo dejaste o siempre en una carpeta, con uno o dos paneles.
 - Entrar en ZIP, 7Z, RAR y TAR (también GZ, BZ2, XZ y ZST) como si fueran carpetas.
 - Carpetas de otros equipos: compartidas (SMB) y FTP, con cifrado o sin él.
 
@@ -122,6 +126,10 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 | `Ctrl+Mayús+L` | Conectar con un servidor |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar, cortar y pegar |
 | `Ctrl+Z` | Deshacer |
+| `Alt+←` / `Alt+→` / `Alt+↑` | Atrás, adelante y subir una carpeta |
+| `Alt+Inicio` | Ir a la carpeta de inicio |
+| `F9` | Mostrar u ocultar la barra lateral |
+| `F11` | Vista previa en la última columna |
 | `F2` | Renombrar |
 | `Mayús+F2` | Renombrar en bloque |
 | `Ctrl+N` | Crear archivo o carpeta |

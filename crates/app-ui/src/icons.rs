@@ -1,0 +1,284 @@
+//! Los iconos de la ventana: los del tema del escritorio en Linux y los del Explorador en Windows. Se leen fuera del hilo que dibuja, y mientras
+//! llegan, o si el sistema no tiene alguno, se pone uno de trazo propio.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender};
+
+use eframe::egui::{self, pos2, vec2, Color32, Painter, Rect, Shape, Stroke, StrokeKind, TextureHandle};
+
+use crate::view::{DIM, TEXT};
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum Icon {
+    /// Un archivo, por su extension en minusculas.
+    File(String),
+    Folder,
+    /// Una carpeta o un disco concretos, que pueden tener el suyo.
+    Place(PathBuf),
+    Drive(PathBuf),
+    Server,
+    Trash,
+    /// Por el nombre que tenga en el tema.
+    Named(String),
+    Tool(Tool),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Tool {
+    Back,
+    Forward,
+    Up,
+    Home,
+    Split,
+    Look,
+    Search,
+    Settings,
+}
+
+type Key = (Icon, u32, u32);
+type Pixels = ([usize; 2], Vec<u8>);
+
+enum Slot {
+    Asked,
+    None,
+    Ready(TextureHandle),
+}
+
+pub struct Icons {
+    map: RefCell<HashMap<Key, Slot>>,
+    ask: Sender<Key>,
+    got: Receiver<(Key, Option<Pixels>)>,
+}
+
+impl Icons {
+    pub fn new(ctx: &egui::Context, accent: Color32) -> Rc<Self> {
+        let (ask, todo) = std::sync::mpsc::channel::<Key>();
+        let (tx, got) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::Builder::new()
+            .name(core_preview::THREAD.into())
+            .spawn(move || {
+                // Leer que hay en el tema se hace una vez, y solo si hace falta.
+                let mut source = None;
+                while let Ok(k) = todo.recv() {
+                    let s = source.get_or_insert_with(Source::load);
+                    // Un icono dañado no puede dejar sin los demas.
+                    let p = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.draw(&k, accent))).ok().flatten();
+                    if tx.send((k, p)).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                }
+            })
+            .expect("sin hilos");
+        Rc::new(Self { map: RefCell::default(), ask, got })
+    }
+
+    /// Una vez por fotograma.
+    pub fn collect(&self, ctx: &egui::Context) {
+        let mut m = self.map.borrow_mut();
+        while let Ok((k, p)) = self.got.try_recv() {
+            let s = p.map_or(Slot::None, |(size, rgba)| Slot::Ready(ctx.load_texture("icono", egui::ColorImage::from_rgba_unmultiplied(size, &rgba), egui::TextureOptions::LINEAR)));
+            m.insert(k, s);
+        }
+    }
+
+    /// Dibuja `i` centrado en `at`, de `size` puntos. `fade`: apagado, porque ahora no sirve.
+    pub fn draw(&self, p: &Painter, at: egui::Pos2, size: f32, i: Icon, fade: bool) {
+        let ppp = p.ctx().pixels_per_point();
+        let r = Rect::from_center_size(at, vec2(size, size));
+        // En pixeles enteros, que si no se ve borroso.
+        let snap = |v: f32| (v * ppp).round() / ppp;
+        let r = Rect::from_min_size(pos2(snap(r.left()), snap(r.top())), r.size());
+        let k = (i, size.round() as u32, (size * ppp).round() as u32);
+        let mut m = self.map.borrow_mut();
+        match m.get(&k) {
+            Some(Slot::Ready(t)) => {
+                let [w, h] = t.resolution();
+                // Los que no son cuadrados, sin deformar.
+                let s = vec2(w as f32, h as f32) * (size / w.max(h) as f32);
+                p.image(t.id(), Rect::from_center_size(r.center(), s), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), if fade { Color32::from_white_alpha(70) } else { Color32::WHITE });
+            }
+            s => {
+                own(p, r, &k.0, fade);
+                if s.is_none() {
+                    m.insert(k.clone(), Slot::Asked);
+                    let _ = self.ask.send(k);
+                }
+            }
+        }
+    }
+}
+
+/// De trazo, para cuando el sistema no tiene uno.
+fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
+    let k = r.width() / 22.0;
+    let c = r.center();
+    let color = if fade { DIM.gamma_multiply(0.4) } else if matches!(i, Icon::Tool(_)) { TEXT } else { DIM };
+    let s = Stroke::new((1.4 * k).clamp(1.0, 2.5), color);
+    let line = |v: &[(f32, f32)]| p.add(Shape::line(v.iter().map(|(x, y)| c + vec2(*x, *y) * k).collect(), s));
+    let folder = || {
+        p.rect_stroke(Rect::from_center_size(c + vec2(0.0, 1.0) * k, vec2(16.0, 12.0) * k), 0.0, s, StrokeKind::Inside);
+        line(&[(-8.0, -5.0), (-7.0, -7.0), (-2.0, -7.0), (-1.0, -5.0)]);
+    };
+    match i {
+        Icon::Folder | Icon::Place(_) | Icon::Named(_) => folder(),
+        Icon::File(_) => {
+            line(&[(-6.0, -8.0), (3.0, -8.0), (6.0, -5.0), (6.0, 8.0), (-6.0, 8.0), (-6.0, -8.0)]);
+        }
+        Icon::Drive(_) => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(16.0, 9.0) * k), 0.0, s, StrokeKind::Inside);
+            p.circle_filled(c + vec2(4.5, 1.0) * k, 1.2 * k, color);
+        }
+        Icon::Server => {
+            for y in [-4.0, 4.0] {
+                p.rect_stroke(Rect::from_center_size(c + vec2(0.0, y) * k, vec2(15.0, 6.0) * k), 0.0, s, StrokeKind::Inside);
+                p.circle_filled(c + vec2(4.5, y) * k, 1.0 * k, color);
+            }
+        }
+        Icon::Trash => {
+            line(&[(-7.0, -6.0), (7.0, -6.0)]);
+            line(&[(-2.5, -6.0), (-2.5, -8.0), (2.5, -8.0), (2.5, -6.0)]);
+            line(&[(-5.5, -6.0), (-4.5, 8.0), (4.5, 8.0), (5.5, -6.0)]);
+        }
+        Icon::Tool(t) => match t {
+            Tool::Back => drop(line(&[(3.0, -7.0), (-4.0, 0.0), (3.0, 7.0)])),
+            Tool::Forward => drop(line(&[(-3.0, -7.0), (4.0, 0.0), (-3.0, 7.0)])),
+            Tool::Up => drop(line(&[(-7.0, 3.0), (0.0, -4.0), (7.0, 3.0)])),
+            Tool::Home => {
+                line(&[(-8.0, 0.0), (0.0, -7.5), (8.0, 0.0)]);
+                line(&[(-5.5, -1.5), (-5.5, 7.0), (5.5, 7.0), (5.5, -1.5)]);
+            }
+            Tool::Split => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(16.0, 13.0) * k), 0.0, s, StrokeKind::Inside);
+                line(&[(0.0, -6.5), (0.0, 6.5)]);
+            }
+            Tool::Look => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(16.0, 13.0) * k), 0.0, s, StrokeKind::Inside);
+                line(&[(2.5, -6.5), (2.5, 6.5)]);
+                line(&[(4.8, -2.5), (6.2, -2.5)]);
+                line(&[(4.8, 1.0), (6.2, 1.0)]);
+            }
+            Tool::Search => {
+                p.circle_stroke(c + vec2(-1.5, -1.5) * k, 5.0 * k, s);
+                line(&[(2.2, 2.2), (7.0, 7.0)]);
+            }
+            Tool::Settings => {
+                for (y, x) in [(-5.0, 3.0), (0.0, -3.0), (5.0, 2.0)] {
+                    line(&[(-8.0, y), (8.0, y)]);
+                    p.circle_filled(c + vec2(x, y) * k, 2.2 * k, color);
+                }
+            }
+        },
+    }
+}
+
+/// De donde salen.
+struct Source {
+    #[cfg(target_os = "linux")]
+    theme: platform::theme::Theme,
+}
+
+impl Source {
+    fn load() -> Self {
+        Self {
+            #[cfg(target_os = "linux")]
+            theme: platform::theme::Theme::load(),
+        }
+    }
+
+    #[cfg(windows)]
+    fn draw(&self, (i, _, px): &Key, _: Color32) -> Option<Pixels> {
+        use platform::shell::{icon, Of};
+        match i {
+            Icon::File(e) => icon(Of::Ext(e), *px),
+            Icon::Folder => icon(Of::Folder, *px),
+            Icon::Place(p) | Icon::Drive(p) => icon(Of::Path(p), *px).or_else(|| icon(Of::Folder, *px)),
+            Icon::Trash => icon(Of::Trash, *px),
+            Icon::Server | Icon::Named(_) | Icon::Tool(_) => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn draw(&self, (i, size, px): &Key, accent: Color32) -> Option<Pixels> {
+        let v = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let names = match i {
+            Icon::File(e) => self.theme.names(e),
+            Icon::Folder => v(&["folder", "inode-directory"]),
+            Icon::Place(p) => {
+                let mut n: Vec<String> = platform::theme::special(p).map(String::from).into_iter().collect();
+                n.extend(v(&["folder", "inode-directory"]));
+                n
+            }
+            Icon::Drive(p) => v(if p.starts_with("/run/media") || p.starts_with("/media") { &["drive-removable-media", "drive-harddisk"] } else { &["drive-harddisk", "drive-harddisk-root"] }),
+            Icon::Server => v(&["folder-remote", "folder-network", "network-server"]),
+            Icon::Trash => v(&["user-trash", "trash-empty"]),
+            // Un tema sin ese icono: el de una carpeta, que es lo que es.
+            Icon::Named(n) => v(&[n, "folder", "inode-directory"]),
+            Icon::Tool(t) => v(match t {
+                Tool::Back => &["go-previous"],
+                Tool::Forward => &["go-next"],
+                Tool::Up => &["go-up"],
+                Tool::Home => &["go-home"],
+                Tool::Split => &["view-split-left-right"],
+                Tool::Look => &["view-preview", "documentinfo"],
+                Tool::Search => &["edit-find", "search"],
+                Tool::Settings => &["configure", "preferences-system", "settings-configure"],
+            }),
+        };
+        let f = self.theme.find(&names, *size, (*px as f32 / *size as f32).round().max(1.0) as u32)?;
+        let b = std::fs::read(&f).ok()?;
+        if f.extension().is_some_and(|e| e == "png") {
+            return core_preview::png(&b);
+        }
+        core_preview::svg_icon(tint(&String::from_utf8_lossy(&b), accent).as_bytes(), *px)
+    }
+}
+
+/// Los iconos de un solo color de KDE dicen de que color es cada parte, para ponerlos del tono de la ventana. Aqui el fondo es siempre oscuro.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn tint(svg: &str, accent: Color32) -> String {
+    let Some(at) = svg.find("current-color-scheme") else { return svg.into() };
+    let Some((a, z)) = svg[at..].find('>').map(|i| at + i + 1).and_then(|a| Some((a, a + svg[a..].find("</style>")?))) else { return svg.into() };
+    let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+    let style: String = [("Text", hex(TEXT)), ("ButtonText", hex(TEXT)), ("ViewText", hex(TEXT)), ("Background", "#18181b".into()), ("ViewBackground", "#121214".into()), ("Highlight", hex(accent)), ("ButtonFocus", hex(accent)), ("Accent", hex(accent)), ("NegativeText", "#f87171".into()), ("NeutralText", "#fbbf24".into()), ("PositiveText", "#4ade80".into())]
+        .iter()
+        .map(|(n, c)| format!(".ColorScheme-{n}{{color:{c};}}"))
+        .collect();
+    format!("{}{style}{}", &svg[..a], &svg[z..])
+}
+
+/// El icono de un archivo por su nombre.
+pub fn of(name: &str, dir: bool) -> Icon {
+    if dir {
+        return Icon::Folder;
+    }
+    let low = name.to_lowercase();
+    let mut ext = low.rsplit_once('.').filter(|(a, _)| !a.is_empty()).map_or("", |(_, e)| e);
+    if let Some(i) = low.rfind(".tar.").filter(|i| *i > 0) {
+        ext = &low[i + 1..];
+    }
+    // Lo que va tras el ultimo punto puede no ser una extension, y cada una distinta se guarda.
+    Icon::File(if ext.len() <= 12 { ext.into() } else { String::new() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn por_el_nombre() {
+        assert_eq!(of("Foto.JPG", false), Icon::File("jpg".into()));
+        assert_eq!(of("a.tar.gz", false), Icon::File("tar.gz".into()));
+        assert_eq!(of(".oculto", false), Icon::File(String::new()));
+        assert_eq!(of("x.y", true), Icon::Folder);
+    }
+    #[test]
+    fn colores_de_kde() {
+        let s = tint("<svg><style id=\"current-color-scheme\">.ColorScheme-Text{color:#232629}</style><path class=\"ColorScheme-Text\" style=\"fill:currentColor\" d=\"M0 0h9v9H0z\"/></svg>", Color32::BLUE);
+        assert!(s.contains(".ColorScheme-Text{color:#e4e4e7;}") && !s.contains("#232629") && s.contains("<path"), "{s}");
+        assert_eq!(tint("<svg/>", Color32::BLUE), "<svg/>");
+    }
+}

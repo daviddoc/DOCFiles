@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{Color32, Key, Modifiers};
 use serde::{Deserialize, Serialize};
 
+use crate::paper::Face;
+use crate::side::Mark;
+
 const TEMPLATE: &str = r##"# Configuración de DOCFiles. Los cambios se aplican al volver a abrir el programa.
 
 # Color de la selección y del foco.
@@ -28,6 +31,9 @@ pub enum Action {
     CloseTab,
     NextTab,
     PrevTab,
+    Back,
+    Forward,
+    Up,
     PinTab,
     Split,
     OtherPane,
@@ -36,6 +42,8 @@ pub enum Action {
     Reload,
     SelectAll,
     Home,
+    Side,
+    LastCol,
     Diagnostics,
     Cut,
     Copy,
@@ -60,11 +68,14 @@ pub enum Action {
     Source,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 34] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 39] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
     (Action::PrevTab, "pestana_anterior", "Ctrl+Shift+Tab", "Pestaña anterior"),
+    (Action::Back, "atras", "Alt+Left", "Atrás"),
+    (Action::Forward, "adelante", "Alt+Right", "Adelante"),
+    (Action::Up, "subir", "Alt+Up", "Subir una carpeta"),
     (Action::PinTab, "fijar_pestana", "Ctrl+Shift+P", "Fijar o soltar la pestaña"),
     (Action::Split, "dos_paneles", "Ctrl+\\", "Uno o dos paneles"),
     (Action::OtherPane, "otro_panel", "Tab", "Pasar al otro panel"),
@@ -72,7 +83,9 @@ pub const ACTIONS: [(Action, &str, &str, &str); 34] = [
     (Action::Hidden, "ocultos", "Ctrl+H", "Mostrar u ocultar archivos ocultos"),
     (Action::Reload, "actualizar", "F5", "Volver a leer las carpetas"),
     (Action::SelectAll, "seleccionar_todo", "Ctrl+A", "Seleccionar todo"),
-    (Action::Home, "carpeta_personal", "Alt+Home", "Ir a la carpeta personal"),
+    (Action::Home, "carpeta_personal", "Alt+Home", "Inicio"),
+    (Action::Side, "barra_lateral", "F9", "Mostrar u ocultar la barra lateral"),
+    (Action::LastCol, "ultima_columna", "F11", "Vista previa en la última columna"),
     (Action::Diagnostics, "diagnostico", "F12", "Medidas de rendimiento"),
     (Action::Cut, "cortar", "Ctrl+X", "Cortar"),
     (Action::Copy, "copiar", "Ctrl+C", "Copiar"),
@@ -204,6 +217,10 @@ impl Config {
             Key::Home => "Inicio",
             Key::End => "Fin",
             Key::Space => "Espacio",
+            Key::ArrowLeft => "←",
+            Key::ArrowRight => "→",
+            Key::ArrowUp => "↑",
+            Key::ArrowDown => "↓",
             Key::Slash => "/",
             Key::Comma => ",",
             Key::Backslash => "\\",
@@ -263,10 +280,52 @@ fn parse_key(s: &str) -> Option<Shortcut> {
         "supr" => "Delete",
         "intro" => "Enter",
         "espacio" => "Space",
+        "left" | "izquierda" => "ArrowLeft",
+        "right" | "derecha" => "ArrowRight",
+        "up" | "arriba" => "ArrowUp",
+        "down" | "abajo" => "ArrowDown",
         _ => k,
     };
     let up = k.to_uppercase();
     Some((m, Key::from_name(k).or_else(|| Key::from_name(&up)).or_else(|| Key::ALL.iter().copied().find(|x| x.name().eq_ignore_ascii_case(k)))?))
+}
+
+/// Lo del cuadro de ajustes.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Prefs {
+    /// Empezar en la carpeta de inicio, y no como se dejo.
+    pub abrir_inicio: bool,
+    pub abrir_dos: bool,
+    /// `None`: la personal.
+    pub inicio: Option<PathBuf>,
+    pub tamano_interfaz: u32,
+    pub tamano_paneles: u32,
+    pub barra_botones: bool,
+    pub barra_lateral: bool,
+    pub ancho_lateral: f32,
+    pub iconos_lateral: u32,
+    pub plegadas: Vec<String>,
+    pub ocultas: Vec<String>,
+    pub letra_interfaz: Option<Face>,
+    pub letra_paneles: Option<Face>,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None }
+    }
+}
+
+impl Prefs {
+    /// Todo esta medido para una letra de 13.
+    pub fn zoom(&self) -> f32 {
+        self.tamano_interfaz.clamp(9, 24) as f32 / 13.0
+    }
+    /// En esa medida, la de los paneles.
+    pub fn list(&self) -> f32 {
+        self.tamano_paneles.clamp(9, 28) as f32 / self.zoom()
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -282,10 +341,15 @@ pub struct Session {
     pub ancho_columna: f32,
     pub proporcion: f32,
     pub foco: usize,
+    /// De antes de la 0.7: pasan a ser lugares.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub favoritos: Vec<PathBuf>,
+    /// Los de la barra lateral. `None`: aun no se han puesto los del sistema.
+    pub lugares: Option<Vec<Mark>>,
     pub servidores: Vec<PathBuf>,
     pub bandeja: Vec<PathBuf>,
     pub bandeja_abierta: bool,
+    pub ajustes: Prefs,
     /// Uno o dos.
     pub paneles: Vec<PaneSession>,
 }
@@ -307,7 +371,7 @@ pub struct TabSession {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, ajustes: Prefs::default(), paneles: Vec::new() }
     }
 }
 
@@ -353,7 +417,9 @@ mod tests {
         let c = Config::from_dir(Some(d.clone()), true);
         let mut s = c.session();
         assert_eq!(s, Session::default());
-        s.favoritos.push("/tmp/Año".into());
+        s.lugares = Some(vec![Mark { nombre: "│█│ Año".into(), ..Mark::new("/tmp/Año".into()) }]);
+        s.ajustes.letra_paneles = Some(Face { nombre: "X".into(), archivo: "/x.ttf".into(), indice: 1 });
+        s.ajustes.inicio = Some("/tmp".into());
         s.paneles.push(PaneSession { activa: 0, pestanas: vec![TabSession { raiz: "/".into(), carpeta: "/tmp".into(), fijada: true }] });
         c.save_session(&s).unwrap();
         assert_eq!(c.session(), s);

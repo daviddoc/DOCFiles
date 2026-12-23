@@ -1,6 +1,6 @@
 //! El dibujo: barra lateral, pestanas, ruta, columnas y barra de estado.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::SystemTime;
 
@@ -19,19 +19,16 @@ pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
 pub const BG2: Color32 = Color32::from_rgb(0x18, 0x18, 0x1B);
 pub const LINE: Color32 = Color32::from_rgb(0x27, 0x27, 0x2A);
 pub const HOVER: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x22);
-const TRAIL: Color32 = Color32::from_rgb(0x2C, 0x2C, 0x31);
+pub const TRAIL: Color32 = Color32::from_rgb(0x2C, 0x2C, 0x31);
 pub const TEXT: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
 pub const DIM: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
 const TAB_H: f32 = 30.0;
 const BAR_H: f32 = 26.0;
-const ROW_H: f32 = 22.0;
-const SIDE_W: f32 = 200.0;
 const INFO_W: f32 = 280.0;
 /// Los lados del visor, para pasar de archivo con el raton.
 const GUTTER: f32 = 34.0;
 
 pub fn style(ctx: &egui::Context, accent: Color32) {
-    ctx.set_fonts(crate::paper::fonts());
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = BG2;
@@ -114,8 +111,13 @@ impl App {
         self.targets.clear();
         let status = full.with_min_y(full.bottom() - BAR_H);
         let top = self.panels(ui, full.with_max_y(status.top()));
-        let body = full.with_max_y(top);
-        let side = body.with_max_x(body.left() + SIDE_W);
+        let mut body = full.with_max_y(top);
+        if self.prefs.barra_botones {
+            let bar = body.with_max_y(body.top() + crate::side::BAR);
+            body.min.y = bar.bottom();
+            self.tool_bar(ui, bar);
+        }
+        let side = body.with_max_x(body.left() + if self.prefs.barra_lateral { self.prefs.ancho_lateral.min(body.width() * 0.5) } else { 0.0 });
         let main = body.with_min_x(side.right());
 
         let split = if let PaneLayout::Split { ratio, .. } = &self.layout { Some((main.left() + main.width() * ratio).round()) } else { None };
@@ -139,7 +141,9 @@ impl App {
                 *ratio = ((p.x - main.left()) / main.width()).clamp(0.15, 0.85);
             }
         }
-        self.sidebar(ui, side);
+        if self.prefs.barra_lateral {
+            self.sidebar(ui, side);
+        }
         self.status_bar(ui, status);
         self.tab_dragging(ui, main.with_min_y(main.top() + TAB_H), &bars);
         // El destino del arrastre se marca encima de todo.
@@ -300,6 +304,14 @@ impl App {
         let measuring = focused && self.measure.is_some();
         let busy = self.over.is_some() || self.tab_drag.is_some();
         let typing = self.typing;
+        let icons = self.icons.clone();
+        // Todo se mide por la letra elegida para los paneles.
+        let fs = self.prefs.list();
+        let font = FontId::new(fs, egui::FontFamily::Name(crate::paper::LIST.into()));
+        let small = FontId::monospace(fs * 0.88);
+        let pic = (fs * 1.25).round().max(16.0);
+        let row_h = (fs * 1.55).max(pic + 4.0).round().max(22.0);
+        let k = fs / 13.0;
         let t = self.layout.group(side).tab();
         let look = self.look.path().is_some_and(|p| {
             let c = &t.cols[t.active];
@@ -340,12 +352,12 @@ impl App {
                         let mut list = r.with_max_x(r.right() - 1.0);
                         // Crear: el cuadro va encima de la lista.
                         if self.input.as_ref().is_some_and(|i| i.col == col.id && i.from.is_none()) {
-                            let r = Rect::from_min_size(list.min, vec2(list.width(), ROW_H + 4.0));
+                            let r = Rect::from_min_size(list.min, vec2(list.width(), 26.0));
                             list.min.y = r.bottom();
                             input_box(ui, r.shrink2(vec2(6.0, 1.0)), &mut self.input, &mut self.cmds, "archivo, o carpeta/");
                         }
                         if !col.filter.is_empty() || typing == Some(col.id) {
-                            let r = Rect::from_min_size(list.min, vec2(list.width(), ROW_H + 4.0));
+                            let r = Rect::from_min_size(list.min, vec2(list.width(), 26.0));
                             list.min.y = r.bottom();
                             if filter_bar(ui, r, area, col, typing == Some(col.id) && focused && c == active, accent) {
                                 self.cmds.push(Cmd::Unfilter(side, c));
@@ -381,7 +393,7 @@ impl App {
                             if ui.button("Actualizar").clicked() {
                                 self.cmds.push(Cmd::Do(Action::Reload));
                             }
-                            if ui.button("Añadir esta carpeta a Favoritos").clicked() {
+                            if ui.button("Añadir esta carpeta a Lugares").clicked() {
                                 self.cmds.push(Cmd::Favorite(dir.clone()));
                             }
                         });
@@ -407,9 +419,9 @@ impl App {
                             line(&ui.painter().with_clip_rect(clip), pos2(list.left() + 12.0, list.top() + 16.0), &msg, sans(12.5), DIM, list.width() - 20.0);
                         }
                         let rows = col.entries.len();
-                        let max_off = (rows as f32 * ROW_H - list.height()).max(0.0);
+                        let max_off = (rows as f32 * row_h - list.height()).max(0.0);
                         if c == active {
-                            self.page = ((list.height() / ROW_H) as isize - 1).max(1);
+                            self.page = ((list.height() / row_h) as isize - 1).max(1);
                             if measuring {
                                 col.off += 700.0;
                                 if col.off >= max_off {
@@ -419,8 +431,8 @@ impl App {
                         }
                         if std::mem::take(&mut col.reveal) {
                             if let Some(i) = col.cursor {
-                                let top = i as f32 * ROW_H;
-                                col.off = col.off.max(top + ROW_H - list.height()).min(top);
+                                let top = i as f32 * row_h;
+                                col.off = col.off.max(top + row_h - list.height()).min(top);
                             }
                         }
                         col.off = col.off.clamp(0.0, max_off);
@@ -429,9 +441,9 @@ impl App {
                             ui.set_clip_rect(clip);
                             ui.spacing_mut().item_spacing.y = 0.0;
                             let sa = ScrollArea::vertical().id_salt(col_id).auto_shrink(false).scroll_source(ScrollSource::MOUSE_WHEEL | ScrollSource::SCROLL_BAR).vertical_scroll_offset(voff);
-                            let out = sa.show_rows(ui, ROW_H, rows, |ui, range| {
+                            let out = sa.show_rows(ui, row_h, rows, |ui, range| {
                                 for i in range {
-                                    let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+                                    let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::hover());
                                     let e = &col.entries[i];
                                     let vis = rr.intersect(clip);
                                     let resp = ui.interact(vis, ui.scope_id().with(i), Sense::click_and_drag());
@@ -445,30 +457,31 @@ impl App {
                                     if focused && c == active && col.cursor == Some(i) && col.sel.len() != 1 {
                                         p.rect_stroke(rr, 0.0, Stroke::new(1.0, accent), StrokeKind::Inside);
                                     }
-                                    icon(&p, pos2(rr.left() + 16.0, rr.center().y), e.dir, accent);
+                                    icons.draw(&p, pos2(rr.left() + 8.0 + pic / 2.0, rr.center().y), pic, crate::icons::of(&e.label(), e.dir), false);
+                                    let x = rr.left() + pic + 15.0;
                                     let mut right = rr.right() - 12.0;
                                     if e.dir {
                                         let a = pos2(right - 2.0, rr.center().y);
                                         p.line_segment([a + vec2(-2.0, -3.5), a + vec2(1.5, 0.0)], Stroke::new(1.0, DIM));
                                         p.line_segment([a + vec2(1.5, 0.0), a + vec2(-2.0, 3.5)], Stroke::new(1.0, DIM));
                                         right -= 12.0;
-                                    } else if rr.width() > 190.0 {
-                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, size(e.size), FontId::monospace(11.5), DIM);
-                                        right -= 72.0;
+                                    } else if rr.width() > 190.0 * k {
+                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, size(e.size), small.clone(), DIM);
+                                        right -= 72.0 * k;
                                     }
-                                    if rr.width() > 420.0 {
-                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, date(e.modified), FontId::monospace(11.5), DIM);
-                                        right -= 130.0;
+                                    if rr.width() > 420.0 * k {
+                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, date(e.modified), small.clone(), DIM);
+                                        right -= 130.0 * k;
                                     }
                                     let label = e.label();
                                     let path = || dir.join(&e.name);
                                     if self.input.as_ref().is_some_and(|x| x.col == col_id && x.from.as_ref() == Some(&e.name)) {
                                         p.rect_filled(rr, 0.0, BG);
-                                        input_box(ui, rr.with_min_x(rr.left() + 27.0).shrink2(vec2(0.0, 1.0)), &mut self.input, &mut self.cmds, "");
+                                        input_box(ui, rr.with_min_x(x - 5.0).shrink2(vec2(0.0, 1.0)), &mut self.input, &mut self.cmds, "");
                                         continue;
                                     }
                                     let gone = !self.cut.is_empty() && self.cut.contains(&path());
-                                    let (_, cut) = line(&p, pos2(rr.left() + 32.0, rr.center().y), &label, sans(13.0), if gone { DIM.gamma_multiply(0.7) } else { TEXT }, right - rr.left() - 36.0);
+                                    let (_, cut) = line(&p, pos2(x, rr.center().y), &label, font.clone(), if gone { DIM.gamma_multiply(0.7) } else { TEXT }, right - x - 4.0);
                                     if e.dir {
                                         self.targets.push((vis, path()));
                                     }
@@ -502,7 +515,7 @@ impl App {
                                             if ui.button("Abrir en el otro panel").clicked() {
                                                 self.cmds.push(Cmd::GoOther(side, path()));
                                             }
-                                            if ui.button("Añadir a Favoritos").clicked() {
+                                            if ui.button("Añadir a Lugares").clicked() {
                                                 self.cmds.push(Cmd::Favorite(path()));
                                             }
                                         }
@@ -618,83 +631,6 @@ impl App {
             Do::Nothing => {}
         }
         self.ctx.request_repaint();
-    }
-
-    fn sidebar(&mut self, ui: &mut egui::Ui, r: Rect) {
-        ui.painter().rect_filled(r, 0.0, BG2);
-        ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, LINE));
-        let accent = self.cfg.accent;
-        let (focus, here) = (self.focus, self.tab().dir().to_path_buf());
-        let area = r.with_max_x(r.right() - 1.0);
-        ui.scope_builder(UiBuilder::new().max_rect(area).id_salt("lateral"), |ui| {
-            ui.set_clip_rect(area);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                let title = |ui: &mut egui::Ui, s: &str| {
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-                    line(ui.painter(), pos2(r.left() + 12.0, r.center().y + 3.0), s, sans(11.5), DIM, r.width() - 16.0);
-                };
-                let mut row = |ui: &mut egui::Ui, name: &str, path: &PathBuf, fav: bool, used: Option<(u64, u64)>| {
-                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if used.is_some() { 38.0 } else { 24.0 }), Sense::click());
-                    let p = ui.painter();
-                    if here == *path {
-                        p.rect_filled(r, 0.0, TRAIL);
-                    } else if resp.hovered() {
-                        p.rect_filled(r, 0.0, HOVER);
-                    }
-                    line(p, pos2(r.left() + 12.0, r.top() + 12.0), name, sans(13.0), TEXT, r.width() - 20.0);
-                    if let Some((free, total)) = used.filter(|u| u.1 > 0) {
-                        let b = Rect::from_min_size(pos2(r.left() + 12.0, r.top() + 24.0), vec2(r.width() - 24.0, 3.0));
-                        p.rect_filled(b, 0.0, LINE);
-                        let f = 1.0 - free as f32 / total as f32;
-                        p.rect_filled(b.with_max_x(b.left() + b.width() * f), 0.0, if f > 0.9 { Color32::from_rgb(0xF8, 0x71, 0x71) } else { accent });
-                    }
-                    if resp.clicked() {
-                        self.cmds.push(Cmd::Go(focus, path.clone()));
-                    }
-                    if resp.middle_clicked() {
-                        self.cmds.push(Cmd::NewTab(focus, path.clone()));
-                    }
-                    resp.context_menu(|ui| {
-                        if ui.button("Abrir en otra pestaña").clicked() {
-                            self.cmds.push(Cmd::NewTab(focus, path.clone()));
-                        }
-                        if self.servers.contains(path) {
-                            if ui.button("Cambiar de usuario…").clicked() {
-                                self.cmds.push(Cmd::Login(path.clone()));
-                            }
-                            if ui.button("Quitar y olvidar la contraseña").clicked() {
-                                self.cmds.push(Cmd::ForgetServer(path.clone()));
-                            }
-                        }
-                        if fav && ui.button("Quitar de Favoritos").clicked() {
-                            self.cmds.push(Cmd::Unfavorite(path.clone()));
-                        }
-                    });
-                    self.targets.push((r.intersect(area), path.clone()));
-                    let tip = match used {
-                        Some((free, total)) if total > 0 => format!("{}\n{} libres de {}", path.display(), size(free), size(total)),
-                        _ => path.display().to_string(),
-                    };
-                    resp.on_hover_text(tip);
-                };
-                if !self.favorites.is_empty() {
-                    title(ui, "Favoritos");
-                    self.favorites.iter().for_each(|f| row(ui, &name_of(f), f, true, None));
-                }
-                title(ui, "Lugares");
-                self.places.iter().for_each(|p| row(ui, &p.name, &p.path, false, None));
-                title(ui, "Discos");
-                self.drives.iter().for_each(|d| row(ui, &d.name, &d.path, false, Some((d.free, d.total))));
-                title(ui, "Red");
-                self.servers.iter().for_each(|s| row(ui, &crate::net::title(s), s, false, None));
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
-                line(ui.painter(), pos2(r.left() + 12.0, r.center().y), "Conectar…", sans(13.0), if resp.hovered() { TEXT } else { DIM }, r.width() - 20.0);
-                if resp.clicked() {
-                    self.cmds.push(Cmd::Do(Action::Connect));
-                }
-            });
-        });
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui, r: Rect) {

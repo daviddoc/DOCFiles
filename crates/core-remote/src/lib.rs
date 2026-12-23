@@ -46,6 +46,7 @@ pub(crate) trait Server: Send {
     fn alive(&mut self) -> bool;
     fn list(&mut self, path: &str) -> io::Result<Vec<Item>>;
     fn get(&mut self, path: &str, from: u64, sink: &mut Sink) -> io::Result<()>;
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     /// Un trozo suelto, sin gastar la conexion en ello. `None`: no sabe, y hay que leer seguido con `get`.
     fn piece(&mut self, _path: &str, _from: u64, _len: u64) -> Option<io::Result<Vec<u8>>> {
         None

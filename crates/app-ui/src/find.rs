@@ -160,7 +160,7 @@ impl App {
             return;
         }
         f.items = if f.mode == Mode::Jump {
-            let more: Vec<PathBuf> = self.favorites.iter().cloned().chain(self.places.iter().map(|p| p.path.clone())).chain(self.drives.iter().map(|d| d.path.clone())).collect();
+            let more: Vec<PathBuf> = self.marks.iter().filter(|m| !crate::side::is_trash(&m.ruta)).map(|m| m.ruta.clone()).chain(self.drives.iter().map(|d| d.path.clone())).collect();
             // Donde ya se esta no hace falta saltar.
             self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir }).collect::<Vec<_>>()
         } else {

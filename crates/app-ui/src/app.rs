@@ -15,7 +15,10 @@ use eframe::egui::{self, pos2, Key, Modifiers, Pos2, Rect};
 use platform::dnd::{self, Clip, Dnd, Ev};
 use platform::{Drive, Place};
 
-use crate::config::{Action, Config, PaneSession, Session, TabSession};
+use crate::icons::Icons;
+use crate::paper::Face;
+use crate::side::Mark;
+use crate::config::{Prefs, Action, Config, PaneSession, Session, TabSession};
 use crate::find::{Finder, Mode};
 use crate::preview::{Act, Look};
 use crate::panels::{Clash, DropMenu, Meta, Speed};
@@ -29,6 +32,9 @@ pub enum Msg {
     Note(String),
     Places(Vec<Place>),
     Drives(Vec<Drive>),
+    Families(Vec<(String, bool)>),
+    /// La letra elegida, con su archivo: la de los paneles o la de la interfaz.
+    Face(bool, Option<Face>),
     Go { side: usize, path: PathBuf, file: bool },
     Open(PathBuf),
     /// Algo frecuente que ya no existe.
@@ -63,6 +69,9 @@ pub enum Cmd {
     Do(Action),
     Favorite(PathBuf),
     Unfavorite(PathBuf),
+    /// Plegar o desplegar una seccion de la barra lateral.
+    Fold(String),
+    OpenTrash,
     Drag(Vec<PathBuf>),
     /// Soltar lo que espera en el menu: mover, copiar o nada.
     Drop(Option<Kind>),
@@ -127,8 +136,18 @@ pub struct App {
     pub loader: Loader,
     pub layout: PaneLayout,
     pub focus: usize,
-    pub favorites: Vec<PathBuf>,
-    pub places: Vec<Place>,
+    /// Los sitios de la barra lateral.
+    pub marks: Vec<Mark>,
+    marks_set: bool,
+    /// El que se arrastra, y el nombre que se escribe.
+    pub mark_drag: Option<usize>,
+    pub mark_edit: Option<(usize, String, bool)>,
+    pub prefs: Prefs,
+    pub icons: std::rc::Rc<Icons>,
+    pub fonts: Option<crate::settings::Fonts>,
+    /// Las letras del sistema, cuando se han pedido.
+    pub families: Vec<(String, bool)>,
+    pub settings_moved: bool,
     pub drives: Vec<Drive>,
     pub servers: Vec<PathBuf>,
     pub connect: Option<Connect>,
@@ -215,6 +234,10 @@ impl App {
         let cfg = Config::load();
         let s = cfg.session();
         crate::view::style(&cc.egui_ctx, cfg.accent);
+        let mut prefs = s.ajustes.clone();
+        prefs.iconos_lateral = prefs.iconos_lateral.clamp(12, 64);
+        prefs.ancho_lateral = prefs.ancho_lateral.clamp(130.0, 500.0);
+        cc.egui_ctx.set_zoom_factor(prefs.zoom());
         let ctx = cc.egui_ctx.clone();
         let wake = {
             let c = ctx.clone();
@@ -238,8 +261,25 @@ impl App {
         core_remote::init(cfg.dir.as_deref());
         std::thread::spawn(core_remote::sweep);
         let arg = std::env::args_os().nth(1).map(|a| a.to_str().and_then(core_remote::clean).map_or_else(|| tidy(Path::new(&a)), |c| c.0));
+        let start = prefs.inicio.clone().unwrap_or_else(home);
+        if prefs.abrir_inicio {
+            // Las pestañas fijadas son para que esten siempre.
+            panes.iter_mut().for_each(|p| p.tabs.retain(|t| t.pinned));
+            if arg.is_none() || panes.iter().all(|p| p.tabs.is_empty()) {
+                panes.truncate(1 + usize::from(prefs.abrir_dos));
+                panes.resize_with(1 + usize::from(prefs.abrir_dos), || TabGroup { tabs: Vec::new(), active: 0 });
+                for p in &mut panes {
+                    p.tabs.push(Tab::open(&start, &loader));
+                    p.active = p.tabs.len() - 1;
+                }
+                focus = 0;
+            } else {
+                panes.retain(|p| !p.tabs.is_empty());
+                panes.iter_mut().for_each(|p| p.active = p.tabs.len() - 1);
+            }
+        }
         if panes.is_empty() {
-            panes.push(TabGroup::one(Tab::open(arg.as_deref().unwrap_or(&home()), &loader)));
+            panes.push(TabGroup::one(Tab::open(arg.as_deref().unwrap_or(&start), &loader)));
         } else if let Some(a) = arg {
             focus = focus.min(panes.len() - 1);
             panes[focus].insert(usize::MAX, Tab::open(&a, &loader));
@@ -298,6 +338,7 @@ impl App {
                 }
             });
         }
+        let cfg_accent = cfg.accent;
         #[cfg_attr(not(windows), allow(unused_mut))]
         let mut gpu = cc.gl.as_ref().map_or("?".into(), |gl| {
             use eframe::glow::HasContext;
@@ -310,17 +351,30 @@ impl App {
         }
         let mut a = Self {
             typing: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
-            places: Vec::new(), drives: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
+            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, cfg_accent), prefs, fonts: None, families: Vec::new(), settings_moved: false,
+            drives: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
         };
+        a.put_fonts();
         for n in std::mem::take(&mut a.cfg.notices) {
             a.note(n);
         }
         a
+    }
+
+    /// La primera vez, la barra lateral empieza con las carpetas del sistema y lo que hubiera en Favoritos.
+    fn system_places(&mut self, p: Vec<Place>) {
+        if self.marks_set {
+            return;
+        }
+        let mut v: Vec<Mark> = p.into_iter().map(|p| Mark { nombre: p.name, ruta: p.path, icono: String::new() }).collect();
+        v.push(Mark { nombre: "Papelera".into(), ruta: crate::side::TRASH.into(), icono: String::new() });
+        self.marks.retain(|m| !v.iter().any(|x| x.ruta == m.ruta));
+        v.append(&mut self.marks);
+        (self.marks, self.marks_set) = (v, true);
     }
 
     pub fn note(&mut self, s: impl Into<String>) {
@@ -364,7 +418,9 @@ impl App {
             match m {
                 Msg::Changed(d) => drop(self.dirty.insert(d)),
                 Msg::Note(s) => self.note(s),
-                Msg::Places(p) => self.places = p,
+                Msg::Places(p) => self.system_places(p),
+                Msg::Families(v) => self.families = v,
+                Msg::Face(list, f) => self.set_font(list, f),
                 Msg::Drives(d) => self.drives = d,
                 Msg::Go { side, path, file } => {
                     self.arrived(&path);
@@ -671,7 +727,7 @@ impl App {
         // La letra que contesta a una pregunta no es tambien el principio de un filtro.
         let asked = self.drop_menu.is_some() || self.confirm.is_some() || self.settings.is_some();
         let mut used = false;
-        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some();
+        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some() || a.mark_edit.is_some() || a.fonts.is_some();
         let before = boxed(self);
         for p in keys {
             if !before && boxed(self) {
@@ -717,6 +773,8 @@ impl App {
             }
             if self.settings.is_some() && self.cfg.action(m, k) != Some(Action::Settings) {
                 self.settings_key(k);
+                // El espacio que abre la lista de letras no es ya parte de lo que se busca en ella.
+                used = true;
                 continue;
             }
             if self.confirm.is_some() && matches!(k, Key::Enter | Key::Escape) {
@@ -1040,7 +1098,21 @@ impl App {
                 t.cols[c].sel = (0..t.cols[c].entries.len()).collect();
                 t.follow(c, l);
             }
-            Action::Home => self.run(Cmd::Go(f, home())),
+            Action::Home => {
+                let d = self.prefs.inicio.clone().unwrap_or_else(home);
+                self.run(Cmd::Go(f, d));
+            }
+            Action::Back | Action::Forward => {
+                let l = &self.loader;
+                self.layout.group(f).tab().travel(a == Action::Forward, l);
+            }
+            Action::Up => {
+                if let Some(d) = core_vfs::up(self.tab().dir()) {
+                    self.run(Cmd::Go(f, d));
+                }
+            }
+            Action::Side => self.prefs.barra_lateral ^= true,
+            Action::LastCol => self.last_col ^= true,
             Action::Copy | Action::Cut => {
                 let paths = self.tab().col().selected();
                 if paths.is_empty() {
@@ -1117,7 +1189,7 @@ impl App {
             }
             Action::Source => self.look.code(),
             Action::Connect => self.connect = if self.connect.is_some() { None } else { Some(Connect::new()) },
-            Action::Settings => self.settings = if self.settings.is_some() { None } else { Some(0) },
+            Action::Settings => self.open_settings(),
             Action::Shelf => self.shelf_open ^= true,
             Action::ToShelf => {
                 let v = self.tab().col().selected();
@@ -1243,11 +1315,23 @@ impl App {
             }
             Cmd::Do(a) => self.act(a),
             Cmd::Favorite(p) => {
-                if !self.favorites.contains(&p) {
-                    self.favorites.push(p);
+                if !self.marks.iter().any(|m| m.ruta == p) {
+                    self.marks.push(Mark::new(p));
                 }
             }
-            Cmd::Unfavorite(p) => self.favorites.retain(|f| *f != p),
+            Cmd::Unfavorite(p) => {
+                self.marks.retain(|m| m.ruta != p);
+                self.mark_edit = None;
+            }
+            Cmd::Fold(id) => match self.prefs.plegadas.iter().position(|o| *o == id) {
+                Some(i) => drop(self.prefs.plegadas.remove(i)),
+                None => self.prefs.plegadas.push(id),
+            },
+            Cmd::OpenTrash => {
+                if let Err(e) = platform::trash() {
+                    self.note(format!("No se pudo abrir la papelera: {e}"));
+                }
+            }
             Cmd::Drag(paths) => {
                 self.log.push(format!("{:>7.1} s  se arrastra {}", self.t0.elapsed().as_secs_f32(), plural(paths.len(), "elemento", "elementos")));
                 if self.dnd.from_the_start() {
@@ -1394,7 +1478,10 @@ impl App {
             ancho_columna: self.col_w,
             proporcion: if let PaneLayout::Split { ratio, .. } = self.layout { ratio } else { self.saved.proporcion },
             foco: self.focus,
-            favoritos: self.favorites.clone(),
+            // Hasta que no se hayan puesto los del sistema, siguen apuntados como antes.
+            favoritos: if self.marks_set { Vec::new() } else { self.saved.favoritos.clone() },
+            lugares: self.marks_set.then(|| self.marks.clone()),
+            ajustes: self.prefs.clone(),
             servidores: self.servers.clone(),
             bandeja: self.shelf.clone(),
             bandeja_abierta: self.shelf_open,
@@ -1541,7 +1628,7 @@ impl eframe::App for App {
             raw.events = e;
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
-        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() {
+        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() || self.mark_edit.is_some() || self.fonts.is_some() {
             // egui pasa al cuadro siguiente al acabar el fotograma: lo tecleado detras del tabulador espera a que lo haya hecho.
             if let Some(i) = raw.events.iter().position(|e| matches!(e, egui::Event::Key { key: Key::Tab, pressed: true, .. })) {
                 let (later, now) = raw.events.split_off(i + 1).into_iter().partition(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { .. }));
@@ -1623,9 +1710,16 @@ impl eframe::App for App {
             self.first_ms = Some(self.t0.elapsed().as_secs_f64() * 1e3);
             crate::start::STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
+        self.icons.collect(&self.ctx);
         self.messages();
         self.drops();
         self.keyboard();
+        // Los botones laterales del raton.
+        for (b, a) in [(egui::PointerButton::Extra1, Action::Back), (egui::PointerButton::Extra2, Action::Forward)] {
+            if ui.input(|i| i.pointer.button_pressed(b)) {
+                self.act(a);
+            }
+        }
         self.choose_look();
         self.draw(ui);
         self.inner_drag();
@@ -1640,6 +1734,9 @@ impl eframe::App for App {
             self.ctx.request_repaint();
         }
         self.focus = self.focus.min(self.layout.count() - 1);
+        for g in 0..self.layout.count() {
+            self.layout.group(g).tab().track();
+        }
 
         self.count_visit();
         // Se vigilan las carpetas a la vista.

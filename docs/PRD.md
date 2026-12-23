@@ -354,6 +354,13 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.7.0 (aspecto), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Memoria privada en columnas, con iconos del tema | 46 a 49 MB |
+| Tamaño del ejecutable de Linux | 16,9 MB |
+
 ### Versión 0.6.1 (vídeos de un servidor), en el entorno de desarrollo
 
 | Prueba | Resultado |
@@ -429,6 +436,8 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Los favoritos pasan a ser «Lugares», con nombre e icono propios | Así caben los de Dolphin, y todo se ordena junto |
+| Los iconos son los del sistema; donde no hay uno, se dibuja con trazo propio | Petición del usuario. No ocupan en el ejecutable |
 | El aspecto se acerca a Dolphin, y las columnas pasan a ser una vista entre cuatro; de entrada, la detallada | Petición del usuario |
 | El espejo borra del todo lo que sobra en un servidor, tras enseñarlo y confirmarlo | Decisión del usuario |
 | Los vídeos de un servidor se leen a trozos por una dirección de `127.0.0.1`, con una clave al azar en cada una | Abrir una película de 4 GB obligaba a copiarla entera |

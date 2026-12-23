@@ -80,6 +80,13 @@ impl Frecency {
         self.save();
     }
 
+    /// Lo ultimo visitado: carpetas, o archivos.
+    pub fn recent(&self, dir: bool, n: usize) -> Vec<&Path> {
+        let mut v: Vec<&Visit> = self.items.iter().filter(|v| v.dir == dir).collect();
+        v.sort_by_key(|v| std::cmp::Reverse(v.last));
+        v.into_iter().take(n).map(|v| v.path.as_path()).collect()
+    }
+
     pub fn clear(&mut self) {
         self.items.clear();
         self.save();
