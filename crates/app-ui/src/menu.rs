@@ -26,6 +26,7 @@ pub enum Sub {
 enum What {
     Line,
     /// Una explicacion, que no se puede elegir.
+    #[cfg_attr(windows, allow(dead_code))]
     Say,
     Do(Vec<Cmd>),
     Sub(Sub),

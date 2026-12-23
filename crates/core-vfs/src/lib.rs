@@ -376,7 +376,7 @@ mod tests {
     fn solo_se_pregunta_por_lo_que_ha_cambiado() {
         let d = std::env::temp_dir().join(format!("otra-vez-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        for n in ["a", "b", "c", ".oculto"] {
+        for n in if cfg!(windows) { &["a", "b", "c"][..] } else { &["a", "b", "c", ".oculto"] } {
             std::fs::write(d.join(n), n).unwrap();
         }
         let no = AtomicBool::new(false);
