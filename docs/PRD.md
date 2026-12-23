@@ -41,7 +41,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * Color de acento (foco activo y selección): único tono sobrio personalizable (ej. `#3B82F6` o `#EAB308`).
 
 
-* **Tipografía:** Sans-serif geométrica limpia para nombres y **números tabulares (`tabular-nums`)** obligatorios en columnas de tamaño, fecha y permisos.
+* **Tipografía:** De entrada, Ubuntu en la interfaz y DejaVu Sans Mono en los paneles, las dos incluidas. El usuario elige la letra y el tamaño de cada una entre las del sistema. Tamaños y fechas, siempre en ancho fijo.
 * **Cero animaciones bloqueantes:** Transiciones instantáneas (0 ms) o micro-feedback < 60 ms.
 * **Sin modales intrusivos:** Renombrado *inline* directo sobre el nombre, búsquedas y paleta de comandos en barras flotantes descartables con `Esc`, y notificaciones no bloqueantes en la barra de estado.
 

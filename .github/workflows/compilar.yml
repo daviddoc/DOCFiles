@@ -75,7 +75,7 @@ jobs:
           if-no-files-found: ignore
       - name: Preparar la carpeta portable
         shell: bash
-        run: mkdir DOCFiles && cp target/release/docfiles.exe LICENSE crates/core-docs/LICENSE-rustyfiles DOCFiles/ && echo "Con este archivo aquí, DOCFiles guarda todo en esta carpeta." > DOCFiles/portable.flag
+        run: mkdir DOCFiles && cp target/release/docfiles.exe LICENSE crates/core-docs/LICENSE-rustyfiles crates/app-ui/letras/LICENSE-DejaVu DOCFiles/ && echo "Con este archivo aquí, DOCFiles guarda todo en esta carpeta." > DOCFiles/portable.flag
       - uses: actions/upload-artifact@v4
         with:
           name: DOCFiles-windows
