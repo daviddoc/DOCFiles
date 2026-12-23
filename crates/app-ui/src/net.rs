@@ -202,6 +202,9 @@ impl App {
             self.opened.push(Opened { local: local.into(), remote: remote.into(), seen, maybe: None });
         }
         self.frequent.visit(remote, false);
+        if let Some(a) = self.open_with.remove(remote) {
+            return self.start_with(a, &[local.into()]);
+        }
         if let Err(e) = platform::open(local) {
             self.note(format!("No se pudo abrir: {e}"));
         }

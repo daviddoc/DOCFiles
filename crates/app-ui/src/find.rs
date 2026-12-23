@@ -89,7 +89,7 @@ impl App {
     }
 
     /// Lo elegido en el buscador, si la lista responde a lo escrito.
-    fn found(&self) -> Option<(PathBuf, bool)> {
+    pub fn found(&self) -> Option<(PathBuf, bool)> {
         let f = self.finder.as_ref().filter(|f| f.answered())?;
         if let Item::Path { path, dir } = f.items.get(f.sel)? { Some((path.clone(), *dir)) } else { None }
     }
@@ -160,7 +160,7 @@ impl App {
             return;
         }
         f.items = if f.mode == Mode::Jump {
-            let more: Vec<PathBuf> = self.marks.iter().filter(|m| !crate::side::is_trash(&m.ruta)).map(|m| m.ruta.clone()).chain(self.drives.iter().map(|d| d.path.clone())).collect();
+            let more: Vec<PathBuf> = self.marks.iter().filter(|m| !crate::side::is_trash(&m.ruta)).map(|m| m.ruta.clone()).chain(self.drives.iter().filter(|d| !d.path.as_os_str().is_empty()).map(|d| d.path.clone())).collect();
             // Donde ya se esta no hace falta saltar.
             self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir }).collect::<Vec<_>>()
         } else {
@@ -177,6 +177,26 @@ impl App {
         }
         f.made = Some(f.text.clone());
         (f.sel, f.reveal, f.moved) = (0, true, false);
+    }
+
+    /// Copiar, cortar y demas con lo elegido, sin cerrar el buscador.
+    pub fn found_do(&mut self, a: Action) {
+        let Some((p, _)) = self.found() else { return };
+        match a {
+            Action::ToShelf => {
+                self.note(format!("En la bandeja: «{}»", name_of(&p)));
+                self.to_shelf(vec![p]);
+            }
+            Action::CopyPath => self.clip_paths(&[p]),
+            _ => self.clip_files(vec![p], a == Action::Cut),
+        }
+        let s = self.status.clone();
+        self.finder.as_mut().unwrap().said = Some(s);
+    }
+    pub fn found_open(&mut self, show: bool) {
+        if let Some(i) = self.finder.as_ref().map(|f| f.sel) {
+            self.choose(i, show);
+        }
     }
 
     /// Las teclas que no son del cuadro de texto.
@@ -200,18 +220,12 @@ impl App {
                 self.preview ^= true;
                 return;
             }
-            Some(a @ (Action::Copy | Action::Cut | Action::ToShelf | Action::CopyPath)) => {
-                let Some((p, _)) = self.found() else { return };
-                match a {
-                    Action::ToShelf => {
-                        self.note(format!("En la bandeja: «{}»", name_of(&p)));
-                        self.to_shelf(vec![p]);
-                    }
-                    Action::CopyPath => self.clip_paths(&[p]),
-                    _ => self.clip_files(vec![p], a == Action::Cut),
+            Some(a @ (Action::Copy | Action::Cut | Action::ToShelf | Action::CopyPath)) => return self.found_do(a),
+            Some(Action::Menu) => return self.open_menu(None),
+            Some(Action::Terminal) => {
+                if let Some(d) = self.found_dir() {
+                    self.cmds.push(Cmd::Terminal(d));
                 }
-                let s = self.status.clone();
-                self.finder.as_mut().unwrap().said = Some(s);
                 return;
             }
             _ => {}
@@ -260,7 +274,7 @@ impl App {
         match self.cfg.action(m, k) {
             // Con texto marcado, copiar y cortar son del texto.
             Some(Action::Copy | Action::Cut) => return files && !marked(),
-            Some(Action::ToShelf | Action::CopyPath | Action::Play | Action::Source) => return files,
+            Some(Action::ToShelf | Action::CopyPath | Action::Play | Action::Source | Action::Menu | Action::Terminal) => return files,
             // Escribiendo, el espacio separa palabras. En la lista, o sin nada escrito, enseña.
             Some(Action::Look) => return files && (list || empty || k != Key::Space),
             _ => {}
@@ -367,6 +381,7 @@ impl App {
                         let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
                         let p = ui.painter();
                         if i == f.sel {
+                            self.menu_at = Some(rr.left_bottom() + vec2(36.0, 2.0));
                             p.rect_filled(rr, 0.0, accent.gamma_multiply(if f.list || f.mode == Mode::Commands { 0.5 } else { 0.28 }));
                         } else if resp.hovered() {
                             p.rect_filled(rr, 0.0, HOVER);
@@ -393,6 +408,10 @@ impl App {
                             chosen = Some((i, ui.input(|i| i.modifiers.command)));
                         } else if resp.clicked() {
                             (f.sel, f.moved, f.said, f.list) = (i, true, None, true);
+                        }
+                        if resp.secondary_clicked() && !orders {
+                            (f.sel, f.moved, f.said, f.list) = (i, true, None, true);
+                            self.cmds.push(Cmd::Menu(resp.interact_pointer_pos()));
                         }
                     }
                 });
@@ -423,7 +442,7 @@ impl App {
         });
         // Pulsar fuera lo cierra.
         let out = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p)));
-        if out {
+        if out && self.menu.is_none() {
             return;
         }
         let keys = std::mem::take(&mut f.keys);

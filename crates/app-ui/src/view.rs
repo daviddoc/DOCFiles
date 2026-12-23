@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::SystemTime;
 
-use core_vfs::{Entry, SortBy};
+use core_vfs::Entry;
 use eframe::egui::scroll_area::ScrollSource;
 use eframe::egui::{
     self, pos2, text::LayoutJob, text::TextWrapping, vec2, Align2, Color32, CursorIcon, FontId, Painter, PointerButton, Pos2, Rect, ScrollArea, Sense, Stroke,
@@ -109,6 +109,8 @@ impl App {
         let full = self.ctx.content_rect();
         ui.painter().rect_filled(full, 0.0, BG);
         self.targets.clear();
+        self.slots.clear();
+        self.menu_at = None;
         let status = full.with_min_y(full.bottom() - BAR_H);
         let top = self.panels(ui, full.with_max_y(status.top()));
         let mut body = full.with_max_y(top);
@@ -133,6 +135,10 @@ impl App {
             let body = pane.with_min_y(pane.top() + BAR_H);
             if self.layout.group(s).tab().mode == Mode::Columns { self.columns(ui, s, body) } else { self.flat(ui, s, body) }
             self.tab_bar(ui, s, bars[s]);
+            // El panel que no se usa, con menos fuerza.
+            if split.is_some() && s != self.focus && self.prefs.apagar_panel {
+                ui.painter().rect_filled(pane, 0.0, BG.gamma_multiply(0.4));
+            }
         }
         if let Some(x) = split {
             let r = Rect::from_min_max(pos2(x - 3.0, main.top() + TAB_H), pos2(x + 4.0, main.bottom()));
@@ -148,7 +154,10 @@ impl App {
         self.status_bar(ui, status);
         self.tab_dragging(ui, main.with_min_y(main.top() + TAB_H), &bars);
         // El destino del arrastre se marca encima de todo.
-        if let Some(o) = self.over {
+        if let Some((r, _)) = self.over.and_then(|o| self.slot(o)) {
+            let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("destino")));
+            p.hline(r.shrink(3.0).x_range(), r.center().y, Stroke::new(2.0, self.cfg.accent));
+        } else if let Some(o) = self.over {
             if let Some((r, _)) = self.targets.iter().rev().find(|(r, _)| r.contains(o)) {
                 let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("destino")));
                 p.rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.5, self.cfg.accent), StrokeKind::Inside);
@@ -170,6 +179,7 @@ impl App {
         self.connect_box(ui, main);
         self.bulk_box(ui, main);
         self.compare_box(ui, main);
+        self.menu_box(ui);
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }
@@ -245,6 +255,9 @@ impl App {
     }
 
     fn path_bar(&mut self, ui: &mut egui::Ui, side: usize, r: Rect) {
+        if self.focus == side && self.layout.is_split() {
+            ui.painter().rect_filled(r, 0.0, self.cfg.accent.gamma_multiply(0.3));
+        }
         ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
         if self.edit.as_ref().is_some_and(|e| e.side == side) {
             let mut e = self.edit.take().unwrap();
@@ -303,7 +316,6 @@ impl App {
 
     fn columns(&mut self, ui: &mut egui::Ui, side: usize, area: Rect) {
         let (accent, focused, col_w) = (self.cfg.accent, self.focus == side, self.col_w);
-        let view = self.loader.view;
         let measuring = focused && self.measure.is_some();
         let busy = self.over.is_some() || self.tab_drag.is_some();
         let typing = self.typing;
@@ -334,6 +346,9 @@ impl App {
         }
         // Lo que se suelte fuera de las columnas va a la carpeta en la que se esta.
         self.targets.push((area, t.dir().to_path_buf()));
+        if focused {
+            self.menu_at = Some(area.min + vec2(40.0, 40.0));
+        }
         let (tab_id, active, off) = (t.id, t.active, t.off);
         let mut width = col_w;
         ui.scope_builder(UiBuilder::new().max_rect(area).id_salt(("panel", side)), |ui| {
@@ -357,7 +372,7 @@ impl App {
                         top_bars(ui, &mut list, area, side, c, col, on && focused && c == active, on, &mut self.input, &mut self.cmds, accent);
                         let clip = list.intersect(area);
                         self.targets.push((clip, col.dir.clone()));
-                        bare(ui, clip, side, c, col, view, Sense::click(), &mut self.cmds, accent);
+                        bare(ui, clip, side, c, col, Sense::click(), &mut self.cmds, accent);
                         let dir = col.dir.clone();
                         let rows = col.entries.len();
                         let max_off = (rows as f32 * row_h - list.height()).max(0.0);
@@ -394,6 +409,9 @@ impl App {
                                         p.rect_filled(rr, 0.0, if focused && c == active { accent.gamma_multiply(0.45) } else { TRAIL });
                                     } else if resp.hovered() && !busy {
                                         p.rect_filled(rr, 0.0, HOVER);
+                                    }
+                                    if focused && c == active && col.cursor == Some(i) {
+                                        self.menu_at = Some(rr.left_bottom() + vec2(36.0, 2.0));
                                     }
                                     if focused && c == active && col.cursor == Some(i) && col.sel.len() != 1 {
                                         p.rect_stroke(rr, 0.0, Stroke::new(1.0, accent), StrokeKind::Inside);
@@ -672,38 +690,15 @@ pub fn top_bars(ui: &mut egui::Ui, list: &mut Rect, area: Rect, side: usize, c: 
 
 /// El fondo de una lista, con su menu, y lo que se dice cuando no hay nada que enseñar.
 #[allow(clippy::too_many_arguments)]
-pub fn bare(ui: &mut egui::Ui, clip: Rect, side: usize, c: usize, col: &Column, view: core_vfs::View, sense: Sense, cmds: &mut Vec<Cmd>, accent: Color32) -> egui::Response {
+pub fn bare(ui: &mut egui::Ui, clip: Rect, side: usize, c: usize, col: &Column, sense: Sense, cmds: &mut Vec<Cmd>, accent: Color32) -> egui::Response {
     let bg = ui.interact(clip, ui.scope_id().with(("fondo", col.id)), sense);
     if bg.clicked() {
         cmds.push(Cmd::Column(side, c));
     }
-    bg.context_menu(|ui| {
-        for (by, name) in [(SortBy::Name, "Ordenar por nombre"), (SortBy::Size, "Ordenar por tamaño"), (SortBy::Date, "Ordenar por fecha"), (SortBy::Type, "Ordenar por tipo")] {
-            if ui.selectable_label(view.by == by, name).clicked() {
-                cmds.push(Cmd::Sort(by));
-                ui.close();
-            }
-        }
-        ui.separator();
-        if ui.selectable_label(view.hidden, "Mostrar archivos ocultos").clicked() {
-            cmds.push(Cmd::Do(Action::Hidden));
-            ui.close();
-        }
-        if ui.button("Pegar").clicked() {
-            cmds.push(Cmd::Column(side, c));
-            cmds.push(Cmd::Do(Action::Paste));
-        }
-        if ui.button("Crear…").clicked() {
-            cmds.push(Cmd::Column(side, c));
-            cmds.push(Cmd::Do(Action::New));
-        }
-        if ui.button("Actualizar").clicked() {
-            cmds.push(Cmd::Do(Action::Reload));
-        }
-        if ui.button("Añadir esta carpeta a Lugares").clicked() {
-            cmds.push(Cmd::Favorite(col.dir.clone()));
-        }
-    });
+    if bg.secondary_clicked() {
+        cmds.push(Cmd::Column(side, c));
+        cmds.push(Cmd::Menu(bg.interact_pointer_pos()));
+    }
     let p = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
     if col.ask.is_some() && col.error.is_some() {
         let b = Rect::from_min_size(pos2(clip.left() + 12.0, clip.top() + 30.0), vec2(120.0, 24.0));
@@ -756,43 +751,13 @@ pub fn acts(ui: &egui::Ui, resp: &egui::Response, side: usize, c: usize, i: usiz
     if resp.drag_started_by(PointerButton::Primary) {
         cmds.push(Cmd::Drag(if sel { col.selected() } else { vec![path()] }));
     }
-    if resp.secondary_clicked() && !sel {
-        cmds.push(click(false, false));
+    if resp.secondary_clicked() {
+        // En otra columna, aunque alli este elegido, el menu tiene que ser el suyo.
+        if !sel || !same {
+            cmds.push(click(false, false));
+        }
+        cmds.push(Cmd::Menu(resp.interact_pointer_pos()));
     }
-    resp.context_menu(|ui| {
-        if e.dir {
-            if flat && ui.button("Abrir").clicked() {
-                cmds.push(Cmd::Go(side, path()));
-            }
-            if ui.button("Abrir en otra pestaña").clicked() {
-                cmds.push(Cmd::NewTab(side, path()));
-            }
-            if ui.button("Abrir en el otro panel").clicked() {
-                cmds.push(Cmd::GoOther(side, path()));
-            }
-            if ui.button("Añadir a Lugares").clicked() {
-                cmds.push(Cmd::Favorite(path()));
-            }
-        }
-        let inside = (!e.dir).then(|| core_remote::arch::enter(&path())).flatten();
-        if let Some(z) = &inside {
-            if ui.button("Entrar").clicked() {
-                cmds.push(Cmd::Open(path()));
-            }
-            if ui.button("Abrir en otra pestaña").clicked() {
-                cmds.push(Cmd::NewTab(side, z.clone()));
-            }
-        }
-        for (t, a) in [("Cortar", Action::Cut), ("Copiar", Action::Copy), ("Pegar", Action::Paste), ("Renombrar", Action::Rename), ("Renombrar en bloque…", Action::RenameMany), ("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf), ("Llevar a la papelera", Action::Trash)] {
-            if ui.button(t).clicked() {
-                cmds.push(Cmd::Do(a));
-            }
-        }
-        ui.separator();
-        if ui.button(if e.dir || inside.is_some() { "Abrir con el programa del sistema" } else { "Abrir" }).clicked() {
-            cmds.push(Cmd::OpenOut(path()));
-        }
-    });
 }
 
 /// El filtro de una columna, encima de su lista. Devuelve si se ha pulsado la cruz.

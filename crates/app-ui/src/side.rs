@@ -6,6 +6,8 @@ use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Rect, ScrollArea, Sens
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Cmd};
+#[cfg(target_os = "linux")]
+use crate::app::Disk;
 use crate::config::Action;
 use crate::icons::{Icon, Tool};
 use crate::tab::{name_of, Mode};
@@ -56,6 +58,8 @@ struct Entry {
     /// Su puesto entre los lugares guardados.
     mark: Option<usize>,
     used: Option<(u64, u64)>,
+    /// La particion, y si se puede sacar.
+    disk: (String, bool),
 }
 
 impl App {
@@ -110,16 +114,17 @@ impl App {
             path: m.ruta.clone(),
             mark: Some(i),
             used: None,
+            disk: Default::default(),
         };
         match section {
             "lugares" => self.marks.iter().enumerate().filter(|m| !far(&m.1.ruta)).map(mark).collect(),
             "remotos" => {
                 let mut v: Vec<Entry> = self.marks.iter().enumerate().filter(|m| far(&m.1.ruta)).map(mark).collect();
-                v.extend(self.servers.iter().filter(|s| !self.marks.iter().any(|m| m.ruta == **s)).map(|s| Entry { name: crate::net::title(s), path: s.clone(), icon: Icon::Server, mark: None, used: None }));
+                v.extend(self.servers.iter().filter(|s| !self.marks.iter().any(|m| m.ruta == **s)).map(|s| Entry { name: crate::net::title(s), path: s.clone(), icon: Icon::Server, mark: None, used: None, disk: Default::default() }));
                 v
             }
-            "recientes" => self.frequent.recent(true, 6).into_iter().map(|p| Entry { name: name_of(p), path: p.into(), icon: if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None }).collect(),
-            _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: Icon::Drive(d.path.clone()), mark: None, used: Some((d.free, d.total)) }).collect(),
+            "recientes" => self.frequent.recent(true, 6).into_iter().map(|p| Entry { name: name_of(p), path: p.into(), icon: if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None, disk: Default::default() }).collect(),
+            _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(d.path.clone()) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) }).collect(),
         }
     }
 
@@ -156,11 +161,24 @@ impl App {
                         self.cmds.push(Cmd::Fold(id.to_string()));
                     }
                     head.context_menu(|ui| self.side_menu(ui, Some((id, name))));
+                    // Soltar en el titulo pone la carpeta la primera.
+                    if *id == "lugares" {
+                        self.slots.push((h.intersect(area), 0));
+                    }
                     for e in entries {
                         self.side_row(ui, e, area, is, &here, focus, &icons, accent, &mut drop_at);
                     }
                     if *shut {
                         continue;
+                    }
+                    if *id == "lugares" {
+                        // Y debajo del ultimo, la ultima.
+                        let end = entries.last().and_then(|e| e.mark).map_or(0, |i| i + 1);
+                        let (g, _) = ui.allocate_exact_size(vec2(ui.available_width(), if entries.is_empty() { 26.0 } else { 6.0 }), Sense::hover());
+                        self.slots.push((g.expand2(vec2(0.0, 2.0)).intersect(area), end));
+                        if entries.is_empty() {
+                            line(ui.painter(), pos2(g.left() + 22.0, g.center().y), "Arrastra aquí una carpeta", sans(12.5), DIM, g.width() - 26.0);
+                        }
                     }
                     let more = match *id {
                         "remotos" => Some(("Conectar…", Action::Connect)),
@@ -216,7 +234,9 @@ impl App {
             p.rect_filled(r, 0.0, HOVER);
         }
         let y = r.top() + h / 2.0;
-        icons.draw(&p, pos2(r.left() + 10.0 + is / 2.0, y), is, e.icon.clone(), false);
+        // Una particion sin montar.
+        let off = !e.disk.0.is_empty() && e.path.as_os_str().is_empty();
+        icons.draw(&p, pos2(r.left() + 10.0 + is / 2.0, y), is, e.icon.clone(), off);
         let x = r.left() + is + 18.0;
         if let Some((_, s, fresh)) = self.mark_edit.as_mut().filter(|m| Some(m.0) == e.mark) {
             let t = ui.put(Rect::from_min_max(pos2(x - 4.0, y - 11.0), pos2(r.right() - 6.0, y + 11.0)), egui::TextEdit::singleline(s).font(sans(13.0)).margin(egui::Margin::symmetric(4, 2)));
@@ -230,12 +250,30 @@ impl App {
             }
             return;
         }
-        let (_, cut) = line(&p, pos2(x, y), &e.name, sans(13.0), TEXT, r.right() - x - 6.0);
+        let (_, cut) = line(&p, pos2(x, y), &e.name, sans(13.0), if off { DIM } else { TEXT }, r.right() - x - 6.0);
         if let Some((free, total)) = used {
             let b = Rect::from_min_max(pos2(x, r.top() + h), pos2(r.right() - 12.0, r.top() + h + 3.0));
             p.rect_filled(b, 0.0, LINE);
             let f = 1.0 - free as f32 / total as f32;
             p.rect_filled(b.with_max_x(b.left() + b.width() * f), 0.0, if f > 0.9 { crate::panels::RED } else { accent });
+        }
+        #[cfg(target_os = "linux")]
+        if off {
+            if resp.clicked() {
+                self.cmds.push(Cmd::Disk(Disk::Mount, e.disk.0.clone()));
+            }
+            resp.context_menu(|ui| {
+                if ui.button("Montar y abrir").clicked() {
+                    self.cmds.push(Cmd::Disk(Disk::Mount, e.disk.0.clone()));
+                }
+                if e.disk.1 && ui.button("Expulsar").clicked() {
+                    self.cmds.push(Cmd::Disk(Disk::Eject, e.disk.0.clone()));
+                }
+                ui.separator();
+                self.side_menu(ui, None);
+            });
+            resp.on_hover_text(format!("Sin montar ({}). Al pulsar se monta y se abre", e.disk.0));
+            return;
         }
         let trash = is_trash(&e.path);
         if resp.clicked() {
@@ -258,6 +296,18 @@ impl App {
         resp.context_menu(|ui| {
             if !trash && ui.button("Abrir en otra pestaña").clicked() {
                 self.cmds.push(Cmd::NewTab(focus, e.path.clone()));
+            }
+            if !trash && !far(&e.path) && ui.button("Abrir terminal aquí").clicked() {
+                self.cmds.push(Cmd::Terminal(e.path.clone()));
+            }
+            #[cfg(target_os = "linux")]
+            if !e.disk.0.is_empty() && e.path != Path::new("/") {
+                if ui.button("Desmontar").clicked() {
+                    self.cmds.push(Cmd::Disk(Disk::Unmount, e.disk.0.clone()));
+                }
+                if e.disk.1 && ui.button("Expulsar").clicked() {
+                    self.cmds.push(Cmd::Disk(Disk::Eject, e.disk.0.clone()));
+                }
             }
             if let Some(i) = e.mark {
                 if ui.button("Cambiar el nombre…").clicked() {
@@ -282,6 +332,12 @@ impl App {
         });
         if !trash {
             self.targets.push((r.intersect(area), e.path.clone()));
+        }
+        // En los bordes, un hueco para poner otra; en medio, se copia dentro.
+        if let Some(i) = e.mark.filter(|_| !far(&e.path)) {
+            for (y, i) in [(r.top(), i), (r.bottom(), i + 1)] {
+                self.slots.push((Rect::from_center_size(pos2(r.center().x, y), vec2(r.width(), 13.0)).intersect(area), i));
+            }
         }
         if self.mark_drag.is_none() {
             let mut tip = if trash { "La papelera del sistema".into() } else { e.path.display().to_string() };

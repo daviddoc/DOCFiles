@@ -1,5 +1,12 @@
 //! Lo que cambia de un sistema a otro: arrastre, lugares y unidades, abrir archivos y memoria.
 
+#[cfg(target_os = "linux")]
+pub mod apps;
+#[cfg(target_os = "linux")]
+pub mod disks;
+#[cfg(windows)]
+#[path = "apps_win.rs"]
+pub mod apps;
 pub mod dnd;
 #[cfg(windows)]
 pub mod gl;
@@ -26,7 +33,13 @@ pub struct Drive {
     pub path: PathBuf,
     pub free: u64,
     pub total: u64,
+    /// En Linux, la particion. Si `path` esta vacio, no esta montada.
+    pub device: String,
+    /// Se puede sacar.
+    pub eject: bool,
 }
+#[cfg(target_os = "linux")]
+pub use disks::drives;
 
 /// Carpeta personal y las habituales que existan.
 #[cfg(target_os = "linux")]
@@ -42,31 +55,6 @@ pub fn places() -> Vec<Place> {
         let path = v.strip_prefix("$HOME").map_or_else(|| PathBuf::from(v), |r| home.join(r.trim_start_matches('/')));
         if path != home && path.is_dir() {
             out.push(Place { name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(), path });
-        }
-    }
-    out
-}
-
-#[cfg(target_os = "linux")]
-pub fn drives() -> Vec<Drive> {
-    parse_mounts(&std::fs::read_to_string("/proc/self/mounts").unwrap_or_default())
-        .into_iter()
-        .map(|path| {
-            let name = if path == Path::new("/") { "Sistema".into() } else { path.file_name().unwrap_or_default().to_string_lossy().into_owned() };
-            let (free, total) = space(&path);
-            Drive { name, path, free, total }
-        })
-        .collect()
-}
-
-/// La raiz y lo montado donde los escritorios montan discos y memorias USB.
-#[cfg(target_os = "linux")]
-fn parse_mounts(s: &str) -> Vec<PathBuf> {
-    let mut out = vec![PathBuf::from("/")];
-    for m in s.lines().filter_map(|l| l.split(' ').nth(1)) {
-        let m = m.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\");
-        if ["/media/", "/run/media/", "/mnt/"].iter().any(|p| m.starts_with(p)) && !out.contains(&PathBuf::from(&m)) {
-            out.push(m.into());
         }
     }
     out
@@ -191,24 +179,7 @@ fn orders(desktop: &str) -> Option<Vec<String>> {
     if get("Terminal") == Some("true") || get("X-KDE-Protocols").is_some_and(|p| !p.split([',', ';']).any(|p| matches!(p.trim(), "http" | "KIO"))) {
         return None;
     }
-    let (mut out, mut word, mut open, mut some) = (Vec::new(), String::new(), false, false);
-    let mut c = get("Exec")?.replace("\\\\", "\\").chars().collect::<Vec<_>>().into_iter();
-    while let Some(x) = c.next() {
-        match x {
-            '"' => (open, some) = (!open, true),
-            '\\' if open => word.extend(c.next()),
-            ' ' if !open => {
-                if some || !word.is_empty() {
-                    out.push(std::mem::take(&mut word));
-                }
-                some = false;
-            }
-            x => word.push(x),
-        }
-    }
-    if some || !word.is_empty() {
-        out.push(word);
-    }
+    let out = apps::words(get("Exec")?);
     let mut takes = false;
     let out: Vec<String> = out
         .into_iter()
@@ -289,7 +260,7 @@ mod sys {
                 }
                 let label = String::from_utf16_lossy(&label[..label.iter().position(|c| *c == 0).unwrap_or(0)]);
                 let name = if label.is_empty() { format!("Disco ({})", &root[..2]) } else { format!("{label} ({})", &root[..2]) };
-                Drive { name, path: root.into(), free, total }
+                Drive { name, path: root.into(), free, total, device: String::new(), eject: false }
             })
             .collect()
     }
@@ -354,9 +325,7 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
-    fn unidades_montadas() {
-        let m = "proc /proc proc rw 0 0\n/dev/sdb1 /run/media/ana/Mi\\040USB vfat rw 0 0\n/dev/sdc1 /mnt/datos ext4 rw 0 0\n";
-        assert_eq!(parse_mounts(m), [Path::new("/"), Path::new("/run/media/ana/Mi USB"), Path::new("/mnt/datos")]);
+    fn el_sistema_siempre_sale() {
         assert!(drives()[0].total > 0);
     }
 }

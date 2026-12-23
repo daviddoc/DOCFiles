@@ -24,6 +24,7 @@ enum Set {
     ListFont,
     ListSize,
     Tools,
+    Dim,
     DirsFirst,
     FoundDirs,
     Hidden,
@@ -74,6 +75,7 @@ impl App {
             (Set::ListFont, "Aspecto", "Letra de los paneles".into(), Val::Open(font(&p.letra_paneles, OWN[1]))),
             (Set::ListSize, "Aspecto", "Tamaño de la letra de los paneles".into(), Val::Pick(p.tamano_paneles.to_string())),
             yes(Set::Tools, "Aspecto", "Barra de botones", p.barra_botones),
+            yes(Set::Dim, "Aspecto", "Con dos paneles, apagar un poco el que no se usa", p.apagar_panel),
             (Set::Mode, "Listas", "Vista de las carpetas en las que no has elegido otra".into(), Val::Pick(MODES[MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0)].1.into())),
             yes(Set::DirsFirst, "Listas", "Carpetas primero en las listas", v.dirs_first),
             yes(Set::FoundDirs, "Listas", "Carpetas primero en el buscador (Ctrl+F y Ctrl+P)", self.found_dirs_first),
@@ -105,6 +107,7 @@ impl App {
             }
             Set::ListSize => p.tamano_paneles = step(p.tamano_paneles, 9, 28),
             Set::Tools => p.barra_botones ^= true,
+            Set::Dim => p.apagar_panel ^= true,
             Set::Side => p.barra_lateral ^= true,
             Set::SideIcons => {
                 let i = ICONS.iter().position(|n| *n == p.iconos_lateral).unwrap_or(1) as i32;

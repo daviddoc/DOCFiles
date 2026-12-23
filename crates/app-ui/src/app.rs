@@ -18,7 +18,7 @@ use platform::{Drive, Place};
 use crate::icons::Icons;
 use crate::paper::Face;
 use crate::side::Mark;
-use crate::config::{FolderView, Prefs, Action, Config, PaneSession, Session, TabSession};
+use crate::config::{Use, FolderView, Prefs, Action, Config, PaneSession, Session, TabSession};
 use crate::find::{Finder, Mode};
 use crate::preview::{Act, Look};
 use crate::panels::{Clash, DropMenu, Meta, Speed};
@@ -50,6 +50,11 @@ pub enum Msg {
     Played(PathBuf, bool),
     /// Lo que se va a renombrar en bloque.
     Bulk(u64, crate::bulk::Loaded),
+    /// Una particion que se ha pedido montar, soltar o sacar: en que panel abrirla, y donde ha quedado.
+    #[cfg(target_os = "linux")]
+    Mounted(Option<usize>, Result<Option<PathBuf>, String>),
+    /// Lo soltado en la barra lateral: las carpetas, en que puesto y si habia algo mas.
+    Placed(Vec<PathBuf>, usize, bool),
     /// Las dos carpetas, comparadas.
     Compared(u64, Result<core_ops::Report, String>),
     /// Las fechas de unas fotos, y si son las ultimas.
@@ -98,10 +103,33 @@ pub enum Cmd {
     Login(PathBuf),
     /// Desplegar o plegar una carpeta en la vista detallada.
     Unfold(usize, usize),
+    /// El menu de lo elegido. Sin sitio, junto a ello.
+    Menu(Option<Pos2>),
+    OpenWith(Box<platform::apps::Program>, Vec<PathBuf>),
+    /// El cuadro del sistema para elegir programa.
+    #[cfg(windows)]
+    Choose(PathBuf),
+    Terminal(PathBuf),
+    PasteInto(PathBuf),
+    /// Abrir lo elegido en el buscador, o enseñarlo en su carpeta.
+    Found(bool),
+    /// Hacer algo con ello sin cerrarlo.
+    FoundDo(Action),
+    #[cfg(target_os = "linux")]
+    Disk(Disk, String),
     /// Lo que abarca un recuadro.
     Band(usize, std::collections::BTreeSet<usize>),
     /// Quitarlo de la lista, con su contraseña.
     ForgetServer(PathBuf),
+}
+
+/// Lo que se le hace a una particion.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq)]
+pub enum Disk {
+    Mount,
+    Unmount,
+    Eject,
 }
 
 enum Press {
@@ -159,6 +187,14 @@ pub struct App {
     pub families: Vec<(String, bool)>,
     pub settings_moved: bool,
     pub drives: Vec<Drive>,
+    pub menu: Option<crate::menu::Menu>,
+    /// Donde esta lo elegido, para abrir ahi el menu.
+    pub menu_at: Option<Pos2>,
+    pub programs: Vec<Use>,
+    /// Lo que se esta trayendo para abrirlo con otro programa. `None`: el que diga el sistema.
+    pub open_with: HashMap<PathBuf, Option<platform::apps::Program>>,
+    /// Los huecos entre los lugares, y el puesto que da cada uno.
+    pub slots: Vec<(Rect, usize)>,
     pub servers: Vec<PathBuf>,
     pub connect: Option<Connect>,
     /// Lo que se ha abierto desde un servidor con otro programa.
@@ -366,7 +402,7 @@ impl App {
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, cfg_accent), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, families: Vec::new(), settings_moved: false,
-            drives: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
+            drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
@@ -470,6 +506,19 @@ impl App {
                     self.queue.add(Task::Fetch(p));
                 }
                 Msg::Compared(id, r) => self.compared(id, r),
+                Msg::Placed(dirs, at, odd) => self.placed(dirs, at, odd),
+                #[cfg(target_os = "linux")]
+                Msg::Mounted(side, r) => match r {
+                    Err(e) => self.note(format!("No se pudo: {e}")),
+                    Ok(p) => {
+                        self.note(if p.is_some() { "Montado" } else { "Ya se puede sacar" });
+                        self.drives = platform::drives();
+                        if let (Some(side), Some(p)) = (side, p) {
+                            let side = side.min(self.layout.count() - 1);
+                            self.cmds.push(Cmd::Go(side, p));
+                        }
+                    }
+                },
                 Msg::Bulk(id, l) => self.bulk_loaded(id, l),
                 Msg::Photos(id, v, last) => self.bulk_photos(id, v, last),
                 Msg::Edited(c) => {
@@ -519,6 +568,12 @@ impl App {
                 Ev::Paste { mime, data, cut } => self.pasted(&mime, data, cut),
                 Ev::Drop { x, y, mime, data, mv } => {
                     let at = at(x, y);
+                    if let (Some((_, i)), true) = (self.slot(at), mime == dnd::URI) {
+                        let files = dnd::asked(dnd::parse_uris(&data).0);
+                        self.over = None;
+                        self.place(files, i);
+                        continue;
+                    }
                     let shelf = self.shelf_rect.is_some_and(|r| r.contains(at));
                     if shelf && mime == dnd::URI {
                         let files = dnd::parse_uris(&data).0;
@@ -544,6 +599,45 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Un hueco entre dos lugares, si es ahi donde se esta.
+    pub fn slot(&self, at: Pos2) -> Option<(Rect, usize)> {
+        self.slots.iter().find(|s| s.0.contains(at)).copied()
+    }
+
+    /// Pone unas carpetas en la barra lateral. Se mira aparte si lo son: pueden estar en un servidor.
+    fn place(&self, files: Vec<PathBuf>, at: usize) {
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let n = files.len();
+            let dirs: Vec<PathBuf> = files.into_iter().filter(|p| core_vfs::up(p).is_none() || core_vfs::stat(p).is_ok_and(|e| e.dir)).collect();
+            let odd = dirs.len() < n;
+            let _ = tx.send(Msg::Placed(dirs, at, odd));
+            ctx.request_repaint();
+        });
+    }
+    fn placed(&mut self, dirs: Vec<PathBuf>, at: usize, odd: bool) {
+        if dirs.is_empty() {
+            return self.note("En la barra lateral solo se pueden poner carpetas");
+        }
+        let mut i = at.min(self.marks.len());
+        let mut was = false;
+        for d in dirs {
+            // Si ya estaba, cambia de sitio, con su nombre y su icono.
+            let m = match self.marks.iter().position(|m| m.ruta == d) {
+                Some(k) => {
+                    was = true;
+                    i -= usize::from(k < i);
+                    self.marks.remove(k)
+                }
+                None => Mark::new(d),
+            };
+            self.marks.insert(i, m);
+            i += 1;
+        }
+        self.prefs.plegadas.retain(|s| s != "lugares");
+        self.note(if odd { "Añadidas las carpetas; los archivos, no" } else if was { "Ya estaba: se ha cambiado de sitio" } else { "Añadido a la barra lateral" });
     }
 
     pub fn target(&self, at: Pos2) -> Option<PathBuf> {
@@ -770,6 +864,12 @@ impl App {
             }
             let (m, k) = match p {
                 Press::Text(t) => {
+                    if self.menu.is_some() {
+                        if !std::mem::take(&mut used) {
+                            self.menu_text(&t);
+                        }
+                        continue;
+                    }
                     if !std::mem::take(&mut used) && !asked && self.finder.is_none() {
                         self.type_filter(&t);
                     }
@@ -778,6 +878,11 @@ impl App {
                 Press::Key(m, k) => (m, k),
             };
             used = false;
+            if self.menu.is_some() {
+                self.menu_key(k);
+                used = k == Key::Space;
+                continue;
+            }
             if let Some(f) = &mut self.finder {
                 // Se atienden despues del cuadro de texto: un Intro no puede adelantarse a las letras que lleva delante.
                 f.keys.push((m, k));
@@ -1091,6 +1196,57 @@ impl App {
         }
     }
 
+    fn paste_into(&mut self, dir: PathBuf) {
+        self.paste_to = Some(dir);
+        if !self.dnd.paste() {
+            match self.clip.clone() {
+                Some(c @ Clip::Files { cut, .. }) => self.pasted(dnd::URI, c.data(dnd::URI).into_bytes(), cut),
+                Some(Clip::Text(s)) => self.pasted("text/plain", s.into_bytes(), false),
+                None => self.note("No hay nada que pegar"),
+            }
+        }
+    }
+
+    /// Abre con un programa elegido, o con el que se elija en el cuadro del sistema.
+    pub fn open_as(&mut self, with: Option<platform::apps::Program>, files: Vec<PathBuf>) {
+        if let Some(p) = files.first().filter(|p| core_remote::is_remote(p)) {
+            // Lo de un servidor o un comprimido se trae antes.
+            self.note(format!("{} «{}»…", if is_arch(p) { "Sacando" } else { "Trayendo del servidor" }, crate::tab::name_of(p)));
+            self.open_with.insert(p.clone(), with);
+            return self.queue.add(Task::Fetch(p.clone()));
+        }
+        for f in files.iter().take(10) {
+            self.frequent.visit(f, f.is_dir());
+        }
+        self.start_with(with, &files);
+    }
+    pub fn start_with(&mut self, with: Option<platform::apps::Program>, files: &[PathBuf]) {
+        const MAX: usize = 200;
+        // Con cientos de archivos no se abren cientos de ventanas.
+        let files = &files[..files.len().min(10)];
+        let r = match &with {
+            Some(a) => platform::apps::launch(a, files),
+            #[cfg(windows)]
+            None => platform::apps::choose(&files[0]),
+            #[cfg(not(windows))]
+            None => platform::open(&files[0]),
+        };
+        if let Err(e) = r {
+            return self.note(format!("No se pudo abrir: {e}"));
+        }
+        let Some(a) = with else { return };
+        let ext = core_preview::ext(&files[0]);
+        let mut u = match self.programs.iter().position(|u| u.programa == a.id && u.tipo == ext) {
+            Some(i) => self.programs.remove(i),
+            None => Use { programa: a.id, tipo: ext, veces: 0 },
+        };
+        u.veces += 1;
+        self.programs.push(u);
+        if self.programs.len() > MAX {
+            self.programs.remove(0);
+        }
+    }
+
     fn act(&mut self, a: Action) {
         let f = self.focus;
         match a {
@@ -1195,14 +1351,13 @@ impl App {
             }
             Action::Paste | Action::Rename | Action::RenameMany | Action::New | Action::Trash | Action::Delete if is_arch(self.tab().dir()) => self.note(core_remote::READ_ONLY),
             Action::Paste => {
-                self.paste_to = Some(self.tab().dir().to_path_buf());
-                if !self.dnd.paste() {
-                    match self.clip.clone() {
-                        Some(c @ Clip::Files { cut, .. }) => self.pasted(dnd::URI, c.data(dnd::URI).into_bytes(), cut),
-                        Some(Clip::Text(s)) => self.pasted("text/plain", s.into_bytes(), false),
-                        None => self.note("No hay nada que pegar"),
-                    }
-                }
+                let d = self.tab().dir().to_path_buf();
+                self.paste_into(d);
+            }
+            Action::Menu => self.open_menu(None),
+            Action::Terminal => {
+                let d = self.tab().dir().to_path_buf();
+                self.run(Cmd::Terminal(d));
             }
             Action::Undo => match self.undo.pop() {
                 Some((title, steps)) if steps.is_empty() => self.note(format!("No se puede deshacer lo hecho en un servidor: {title}")),
@@ -1310,6 +1465,46 @@ impl App {
                 }
             }
             Cmd::OpenOut(p) => self.open(&p),
+            Cmd::Menu(at) => self.open_menu(at),
+            Cmd::OpenWith(a, files) => self.open_as(Some(*a), files),
+            #[cfg(windows)]
+            Cmd::Choose(p) => self.open_as(None, vec![p]),
+            Cmd::Terminal(d) => {
+                if core_remote::is_remote(&d) {
+                    self.note(if is_arch(&d) { "Dentro de un comprimido no se puede abrir una terminal" } else { "En un servidor no se puede abrir una terminal" });
+                } else if let Err(e) = platform::apps::terminal(&d) {
+                    self.note(format!("No se pudo abrir la terminal: {e}"));
+                }
+            }
+            Cmd::PasteInto(d) => self.paste_into(d),
+            Cmd::Found(show) => self.found_open(show),
+            Cmd::FoundDo(a) => self.found_do(a),
+            #[cfg(target_os = "linux")]
+            Cmd::Disk(what, dev) => {
+                let old = self.drives.iter().find(|d| d.device == dev).map(|d| d.path.clone()).unwrap_or_default();
+                if what != Disk::Mount && !old.as_os_str().is_empty() {
+                    // Que no seamos nosotros quienes lo tienen abierto.
+                    self.quick = false;
+                    let home = platform::places().into_iter().next().map_or_else(|| "/".into(), |p| p.path);
+                    let l = &self.loader;
+                    self.layout.tabs_mut().filter(|t| t.dir().starts_with(&old)).for_each(|t| t.go(&home, &home, l));
+                }
+                self.note(match what {
+                    Disk::Mount => "Montando…",
+                    _ => "Terminando de escribir y soltando…",
+                });
+                let (tx, ctx, side) = (self.tx.clone(), self.ctx.clone(), self.focus);
+                std::thread::spawn(move || {
+                    use platform::disks;
+                    let r = match what {
+                        Disk::Mount => disks::mount(&dev).map(Some),
+                        Disk::Unmount => disks::unmount(&dev).map(|()| None),
+                        Disk::Eject => disks::eject(&dev).map(|()| None),
+                    };
+                    let _ = tx.send(Msg::Mounted((what == Disk::Mount).then_some(side), r));
+                    ctx.request_repaint();
+                });
+            }
             Cmd::Visit { side, path, dir, show } => {
                 let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
                 // Puede estar en un disco de red apagado: se mira fuera de la interfaz.
@@ -1479,6 +1674,9 @@ impl App {
             Some(p) if !down => {
                 let files = self.drag.take().unwrap();
                 self.over = None;
+                if let Some((_, i)) = self.slot(p) {
+                    return self.place(files, i);
+                }
                 match self.target(p) {
                     _ if self.shelf_rect.is_some_and(|r| r.contains(p)) => self.to_shelf(files),
                     Some(d) => {
@@ -1565,6 +1763,7 @@ impl App {
             servidores: self.servers.clone(),
             bandeja: self.shelf.clone(),
             bandeja_abierta: self.shelf_open,
+            programas: self.programs.clone(),
             vistas: self.loader.views.seen.iter().map(|(d, m)| FolderView { carpeta: d.clone(), vista: *m }).collect(),
             paneles,
         }
@@ -1722,7 +1921,7 @@ impl eframe::App for App {
             self.edit_keys(raw);
             return;
         }
-        if self.finder.is_some() {
+        if self.finder.is_some() && self.menu.is_none() {
             let mut out = Vec::with_capacity(raw.events.len());
             let mut later = false;
             let (mut list, mut empty) = self.finder.as_ref().map_or((false, true), |f| (f.list, f.text.is_empty()));

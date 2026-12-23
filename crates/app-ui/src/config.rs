@@ -72,9 +72,11 @@ pub enum Action {
     ViewDetail,
     ViewColumns,
     Compare,
+    Terminal,
+    Menu,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 44] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 46] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -119,6 +121,8 @@ pub const ACTIONS: [(Action, &str, &str, &str); 44] = [
     (Action::ViewDetail, "vista_detallada", "Ctrl+3", "Vista detallada"),
     (Action::ViewColumns, "vista_columnas", "Ctrl+4", "Vista de columnas"),
     (Action::Compare, "comparar", "Ctrl+D", "Comparar los dos paneles y sincronizarlos"),
+    (Action::Terminal, "terminal", "Ctrl+Shift+T", "Abrir una terminal en esta carpeta"),
+    (Action::Menu, "menu", "Shift+F10", "Menú de lo elegido (también, la tecla Menú)"),
 ];
 
 pub type Shortcut = (Modifiers, Key);
@@ -216,7 +220,8 @@ impl Config {
 
     pub fn action(&self, m: Modifiers, k: Key) -> Option<Action> {
         let m = plain(m);
-        self.keys.iter().find(|((km, kk), _)| *kk == k && *km == m).map(|(_, a)| *a)
+        // La tecla Menu solo tiene un uso, salvo que se le ponga otro.
+        self.keys.iter().find(|((km, kk), _)| *kk == k && *km == m).map(|(_, a)| *a).or((k == Key::Menu && m.is_none()).then_some(Action::Menu))
     }
 
     /// El atajo de una accion, como se escribe en un menu.
@@ -332,11 +337,13 @@ pub struct Prefs {
     pub ancho_tamano: f32,
     pub ancho_fecha: f32,
     pub ancho_tipo: f32,
+    /// Con dos paneles, el que no se usa se ve con menos fuerza.
+    pub apagar_panel: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0 }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true }
     }
 }
 
@@ -373,10 +380,19 @@ pub struct Session {
     pub bandeja: Vec<PathBuf>,
     pub bandeja_abierta: bool,
     pub ajustes: Prefs,
+    /// Con que se ha abierto cada tipo de archivo desde «Abrir con».
+    pub programas: Vec<Use>,
     /// La vista elegida en cada carpeta.
     pub vistas: Vec<FolderView>,
     /// Uno o dos.
     pub paneles: Vec<PaneSession>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Use {
+    pub programa: String,
+    pub tipo: String,
+    pub veces: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -404,7 +420,7 @@ pub struct TabSession {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, ajustes: Prefs::default(), vistas: Vec::new(), paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, ajustes: Prefs::default(), programas: Vec::new(), vistas: Vec::new(), paneles: Vec::new() }
     }
 }
 

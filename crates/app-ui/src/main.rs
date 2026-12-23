@@ -6,6 +6,7 @@ mod bulk;
 mod config;
 mod find;
 mod icons;
+mod menu;
 mod net;
 mod panels;
 mod paper;

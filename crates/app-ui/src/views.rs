@@ -214,6 +214,9 @@ impl App {
         let col = &mut t.cols[0];
         let col_id = col.id;
         self.targets.push((area, col.dir.clone()));
+        if focused {
+            self.menu_at = Some(area.min + vec2(40.0, 60.0));
+        }
         let mut list = area;
         top_bars(ui, &mut list, area, side, 0, col, typing == Some(col_id) && focused, typing == Some(col_id), &mut self.input, &mut self.cmds, accent);
         let pic = match mode {
@@ -271,7 +274,7 @@ impl App {
             }
         }
 
-        let bg = bare(ui, list, side, 0, col, view, if mode == Mode::Detail { Sense::click() } else { Sense::click_and_drag() }, &mut self.cmds, accent);
+        let bg = bare(ui, list, side, 0, col, if mode == Mode::Detail { Sense::click() } else { Sense::click_and_drag() }, &mut self.cmds, accent);
         let n = col.entries.len();
 
         // Las medidas de cada vista: cuantos por linea, y donde va cada uno.
@@ -403,6 +406,9 @@ impl App {
                     p.rect_filled(back, 0.0, if focused { accent.gamma_multiply(0.45) } else { TRAIL });
                 } else if resp.hovered() && !busy {
                     p.rect_filled(back, 0.0, HOVER);
+                }
+                if focused && col.cursor == Some(i) {
+                    self.menu_at = Some(if mode == Mode::Icons { rr.center() } else { rr.left_bottom() + vec2(36.0, 2.0) });
                 }
                 if focused && col.cursor == Some(i) && col.sel.len() != 1 {
                     p.rect_stroke(back, 0.0, Stroke::new(1.0, accent), StrokeKind::Inside);
