@@ -13,6 +13,8 @@ use crate::{fit, Frame, Info, Pictures, Size, Sounds, RATE};
 
 type Raw = *mut std::ffi::c_void;
 struct Lib {
+    start: unsafe extern "system" fn(u32, u32) -> HRESULT,
+    end: unsafe extern "system" fn() -> HRESULT,
     attributes: unsafe extern "system" fn(*mut Raw, u32) -> HRESULT,
     media_type: unsafe extern "system" fn(*mut Raw) -> HRESULT,
     reader: unsafe extern "system" fn(PCWSTR, Raw, *mut Raw) -> HRESULT,
@@ -24,17 +26,38 @@ fn lib() -> Option<&'static Lib> {
         // SAFETY: nombres y firmas de la documentacion de Media Foundation. No se descarga nunca.
         unsafe {
             let (plat, rw) = (LoadLibraryW(w!("mfplat.dll")).ok()?, LoadLibraryW(w!("mfreadwrite.dll")).ok()?);
-            let start: unsafe extern "system" fn(u32, u32) -> HRESULT = std::mem::transmute(GetProcAddress(plat, s!("MFStartup"))?);
             let get = |n: PCSTR| GetProcAddress(plat, n);
-            let l = Lib {
+            Some(Lib {
+                start: std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(get(s!("MFStartup"))?),
+                end: std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(get(s!("MFShutdown"))?),
                 attributes: std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(get(s!("MFCreateAttributes"))?),
                 media_type: std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(get(s!("MFCreateMediaType"))?),
                 reader: std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(GetProcAddress(rw, s!("MFCreateSourceReaderFromURL"))?),
-            };
-            start(MF_VERSION, 1).is_ok().then_some(l)
+            })
         }
     })
     .as_ref()
+}
+
+/// Media Foundation en marcha. Windows lleva la cuenta: con la ultima se para y devuelve su memoria.
+struct On(&'static Lib);
+
+impl On {
+    fn new() -> R<Self> {
+        let l = lib().ok_or(windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
+        // SAFETY: cada arranque que va bien tiene su parada.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            (l.start)(MF_VERSION, 1).ok()?;
+        }
+        Ok(Self(l))
+    }
+}
+impl Drop for On {
+    fn drop(&mut self) {
+        // SAFETY: como en `new`.
+        unsafe { _ = (self.0.end)() };
+    }
 }
 
 const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
@@ -52,11 +75,9 @@ fn made<T: Interface>(f: impl FnOnce(*mut Raw) -> HRESULT) -> R<T> {
     Ok(unsafe { T::from_raw(p) })
 }
 
-fn reader(path: &Path) -> R<IMFSourceReader> {
-    let l = lib().ok_or(windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
+fn reader(l: &Lib, path: &Path) -> R<IMFSourceReader> {
     // SAFETY: punteros vivos durante cada llamada.
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let a: IMFAttributes = made(|p| (l.attributes)(p, 2))?;
         // Que convierta los colores y cambie de tamaño, y que use la tarjeta grafica si puede.
         a.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
@@ -67,7 +88,9 @@ fn reader(path: &Path) -> R<IMFSourceReader> {
 }
 
 pub fn info(path: &Path) -> R<Info> {
-    let r = reader(path)?;
+    // Antes que el lector, para que se pare despues.
+    let on = On::new()?;
+    let r = reader(on.0, path)?;
     // SAFETY: el lector esta abierto; el valor devuelto se libera solo.
     unsafe {
         let secs = r.GetPresentationAttribute(SOURCE, &MF_PD_DURATION).ok().and_then(|v| u64::try_from(&v).ok()).map(|t| t as f64 / TICKS);
@@ -90,6 +113,9 @@ pub struct Movie {
     skip: f64,
     path: PathBuf,
     max: Size,
+    /// La ultima: se suelta despues del lector.
+    #[expect(dead_code)]
+    on: On,
 }
 
 fn pair(v: u64) -> (u32, u32) {
@@ -98,10 +124,11 @@ fn pair(v: u64) -> (u32, u32) {
 
 impl Movie {
     pub fn open(path: &Path, video: bool, max: Size) -> R<Self> {
-        let l = lib().ok_or(windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
-        let r = reader(path)?;
+        let on = On::new()?;
+        let l = on.0;
+        let r = reader(l, path)?;
         let stream = if video { VIDEO } else { AUDIO };
-        let mut m = Self { r, stream, size: (0, 0), stride: 0, skip: 0.0, path: path.into(), max };
+        let mut m = Self { r, stream, size: (0, 0), stride: 0, skip: 0.0, path: path.into(), max, on };
         // SAFETY: interfaces vivas.
         unsafe {
             m.r.SetStreamSelection(ALL, false)?;

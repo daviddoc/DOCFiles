@@ -167,7 +167,9 @@ if (Test-Path "$env:windir\System32\mfplat.dll") {
   }
   Foto '9-video-final'
   Comprobar "Reproducir un video ($visto)" ($visto -match 'RVA$')
-  Teclas ' '
+  Teclas ' '; $p.Refresh(); "Memoria privada tras un video: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
+  foreach ($i in 1..6) { Teclas '{LEFT}'; Teclas '{RIGHT}'; Teclas '^ ' }
+  Teclas '{LEFT}'; Start-Sleep 2; $p.Refresh(); "Memoria privada tras siete: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
 } else { 'Este Windows no trae Media Foundation' }
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
