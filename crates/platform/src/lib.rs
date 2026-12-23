@@ -241,6 +241,18 @@ pub fn private_bytes() -> Option<u64> {
     Some(s.lines().filter(|l| l.starts_with("Private_")).filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).sum::<u64>() * 1024)
 }
 
+/// Acaba el programa, con todo ya guardado.
+pub fn quit() -> ! {
+    // En Windows, lo que cargan en nuestro proceso las miniaturas y los PDF falla a veces al descargarse: se termina sin esperarlo.
+    #[cfg(windows)]
+    // SAFETY: es nuestro propio proceso.
+    unsafe {
+        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        let _ = TerminateProcess(GetCurrentProcess(), 0);
+    }
+    std::process::exit(0)
+}
+
 #[cfg(windows)]
 mod sys {
     use super::*;

@@ -13,8 +13,8 @@ if ($modo -eq 'gl') {
   # El servidor no tiene tarjeta grafica: Mesa pone el OpenGL. Solo para la prueba, no va con el programa.
   Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
   7z x mesa.7z -omesa -y | Out-Null
-  # Solo el OpenGL: trae tambien su propio Direct3D, que se cae al dibujar un PDF y aqui no pinta nada.
-  Copy-Item mesa\x64\opengl32.dll, mesa\x64\libgallium_wgl.dll $dir
+  # Trae tambien su propio Direct3D, que se cae al dibujar un PDF y aqui no pinta nada.
+  Copy-Item mesa\x64\*.dll $dir -Exclude d3d*
 } else {
   # Lo que hacia la 0.1.0 en un equipo asi: cerrarse. Ahora deja escrito por que.
   $env:DOCFILES_DIBUJO = 'gl'

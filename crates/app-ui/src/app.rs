@@ -1862,7 +1862,7 @@ impl eframe::App for App {
         self.dnd.close();
         core_remote::leave();
         // El hilo del arrastre usa la conexion de la ventana: el proceso acaba antes de que se cierre.
-        std::process::exit(0);
+        platform::quit();
     }
 }
 
