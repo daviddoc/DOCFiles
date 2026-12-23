@@ -4,7 +4,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 
 **Estado:** versión 0.6.0 (fase 6). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
-## Qué hace la 0.5
+## Qué hace
 
 - Navegación por columnas, con el ratón o con el teclado.
 - Pestañas normales y fijadas, que se recuerdan al cerrar.
@@ -21,9 +21,20 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Cortar, copiar y pegar, también con Dolphin y el Explorador. Un texto o una imagen del portapapeles se pega como archivo.
 - Crear carpetas y archivos de una vez: `docs/2026/notas.md`. Si termina en `/`, solo carpetas.
 - Papelera del sistema y deshacer (las últimas 50 operaciones, hasta cerrar el programa).
+- Renombrar muchos archivos de una vez (`Mayús+F2`), viendo antes cómo quedan.
 - Bandeja para reunir archivos de varias carpetas y copiarlos o moverlos juntos.
 - Copias en cola por disco, con su velocidad y lo que falta, que se pueden pausar y cancelar.
 - Comprobar cada copia (`Ctrl+,`, desactivado de entrada): la lee de vuelta del disco o del servidor y compara su huella BLAKE3 con la del original.
+
+### Renombrar en bloque
+
+`Mayús+F2` con varios elegidos los renombra a ellos; con uno o ninguno, a todos los archivos de la carpeta (los que deje el filtro). También se abre desde la bandeja, con archivos de varias carpetas. No cambia nada hasta `Ctrl+Intro`, y `Ctrl+Z` lo deshace todo junto.
+
+- Los pasos se hacen de arriba abajo: buscar y reemplazar (con expresiones regulares si quieres), insertar o quitar texto, numerar, poner la fecha, mayúsculas y minúsculas, y plantilla. Cada uno, en el nombre, en la extensión o en los dos.
+- Plantilla: `{nombre}`, `{ext}`, `{carpeta}`, `{n}`, `{n:03}`, `{fecha}`, `{modificado}` y `{foto}`. Las fechas admiten formato: `{foto:AAAA-MM-DD hh.mm}`.
+- Formato de las fechas: en mayúsculas, el día (`AAAA`, `AA`, `MMMM`, `MMM`, `MM`, `DDDD`, `DD`); en minúsculas, la hora (`hh`, `mm`, `ss`).
+- En la lista se puede quitar algún archivo, escribir un nombre a mano (pulsando el nuevo) y arrastrar por la izquierda para cambiar el orden de la numeración.
+- Las combinaciones que guardes van a `renombrar.toml`, junto a la configuración.
 
 Al filtrar y buscar no importan las mayúsculas ni las tildes, valen `*` y `?` (`*.pdf`), y varias palabras se buscan en cualquier orden. La búsqueda mira solo los nombres, no el contenido. Lo oculto se incluye si se está mostrando.
 
@@ -104,6 +115,7 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar, cortar y pegar |
 | `Ctrl+Z` | Deshacer |
 | `F2` | Renombrar |
+| `Mayús+F2` | Renombrar en bloque |
 | `Ctrl+N` | Crear archivo o carpeta |
 | `Supr` | A la papelera |
 | `Mayús+Supr` | Borrar para siempre (pide confirmación) |

@@ -97,7 +97,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 
 * **Operaciones avanzadas:**
 * **Bandeja temporal (*Shelf*):** Zona colapsable para acumular archivos de distintas rutas y operarlos juntos.
-* **Renombrado masivo (*Bulk Rename*):** Buscar/reemplazar, regex, contadores, fechas y vista previa en vivo.
+* **Renombrado masivo (*Bulk Rename*):** Pasos encadenados (reemplazar con o sin regex, insertar o quitar, numerar, fecha de hoy, de modificación o de la foto, mayúsculas, plantilla), combinaciones guardadas y vista previa en vivo de cada nombre, con los repetidos y no válidos señalados.
 * **Deshacer (`Ctrl+Z`):** Historial reversible para renombrados y movimientos locales.
 * **Papelera nativa:** `Supr` envía a la papelera del SO (`trash`); `Shift+Supr` elimina definitivamente.
 * **Comparación de paneles:** Resaltado visual de diferencias (faltantes, más nuevos, distinto tamaño) en modo Dual Pane.
@@ -174,7 +174,7 @@ En Windows, las rutas `\\servidor\recurso` se abren además con el cliente del p
 | Módulo de origen | Uso en DOCFiles | Estado |
 | --- | --- | --- |
 | `rf-convert/doc.rs`, `doc_read.rs` y parte de `text.rs` | Leer documentos de Word y LibreOffice y libros EPUB (`core-docs`) | Copiado en la 0.4.1 |
-| `rf-core/rename.rs` | Renombrado masivo | Por decidir en la fase 6 |
+| `rf-core/rename.rs` | Renombrado masivo | No se usa: es propio, en `core-rename` |
 | `rf-core/panecompare.rs` | Comparación de paneles | Por decidir en la fase 6 |
 
 Hasta la 0.4.0 no se había copiado nada: la papelera, la bandeja, la ordenación y todo lo demás están escritos de cero, con rustyfiles como referencia. También se usa `rarchive`, la librería del mismo autor para RAR y 7Z.
@@ -205,7 +205,7 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Tab` | Cambiar foco entre panel izquierdo y derecho (en Dual Pane) |
 |  | `Ctrl+\` | Alternar Dual Pane por teclado (complemento al drag-to-split) |
 | **Operaciones** | `Ctrl+N` | Crear archivo o carpeta (soporta rutas anidadas `a/b/c.txt`) |
-|  | `F2` | Renombrado *inline* (`Shift+F2` para *Bulk Rename*) |
+|  | `F2` | Renombrado *inline* (`Shift+F2` para renombrar en bloque) |
 |  | `Ctrl+C` / `X` / `V` | Copiar / Cortar / Pegar (o crear archivo desde portapapeles) |
 |  | `Ctrl+Z` | Deshacer última operación local |
 |  | `Supr` / `Shift+Supr` | Papelera del SO / Borrado permanente |
@@ -351,6 +351,15 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.6.0 (renombrar en bloque), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Vista previa de 10.000 nombres | 70 ms de CPU por letra tecleada, con el dibujo de la ventana |
+| Renombrar 10.000 archivos | Menos de medio segundo, y se deshacen de una vez |
+| Intercambiar nombres entre archivos, en el disco, SMB, FTP y FTPS | Correcto, y se deshace |
+| Tamaño del ejecutable de Linux | 16,6 MB |
+
 ### Versión 0.5.2 (vídeo), en el entorno de desarrollo, con 2 núcleos y sin tarjeta gráfica
 
 | Prueba | Resultado |
@@ -409,6 +418,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| En Linux, al arrancar se crean el icono y la entrada del menú en `~/.local/share` si faltan | En Wayland no hay otra forma de que la ventana tenga icono. Aprobado por el usuario |
+| En el visor, las cuatro flechas pasan de archivo y se saltan las carpetas | Petición del usuario: ir al siguiente y al anterior sin cerrar la vista previa |
+| El renombrado en bloque no incluye limpiar tildes y símbolos ni sobrescribir texto | Decisión del usuario |
 | Límite del binario: de 15 a 20 MB | Decisión del usuario: la 0.5.1 ya ocupaba 15,6 MB |
 | El vídeo se reproduce dentro del programa | Petición del usuario. Lo descodifica FFmpeg en Linux y Media Foundation, que ya trae Windows, en Windows: no suma casi nada al ejecutable |
 | Escribir dentro de los comprimidos se descarta por ahora | Decisión del usuario |
