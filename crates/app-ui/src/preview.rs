@@ -113,6 +113,8 @@ pub struct Look {
     film: Option<(TextureHandle, f64)>,
     /// Se ha pedido reproducir lo elegido antes de tenerlo.
     eager: bool,
+    /// Lo mismo, para lo que se va a elegir en el fotograma que viene.
+    cued: bool,
     /// Los puntos que hay para el video.
     room: (u32, u32),
     volume: f32,
@@ -193,7 +195,7 @@ impl Look {
         let dirs: Vec<PathBuf> = exe.into_iter().chain(config.cloned()).collect();
         let c = ctx.clone();
         let prev = Previewer::new(dirs.clone(), move || c.request_repaint());
-        Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, media: None, film: None, eager: false, room: (1280, 720), volume: 0.8 }
+        Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, media: None, film: None, eager: false, cued: false, room: (1280, 720), volume: 0.8 }
     }
 
     /// Una vez por fotograma, antes de dibujar.
@@ -204,6 +206,7 @@ impl Look {
             self.code = false;
             (self.media, self.film, self.eager) = (None, None, false);
         }
+        self.eager |= std::mem::take(&mut self.cued);
         match &w {
             Some((p, deep)) => {
                 if self.prev.ask(p, view, How { deep: *deep, code: self.code }) && !same {
@@ -292,6 +295,11 @@ impl Look {
             }
         }
         true
+    }
+    /// Reproducir lo que se elija ahora, cuando llegue.
+    pub fn cue(&mut self) {
+        self.cued = true;
+        self.ctx.request_repaint();
     }
     /// Lo elegido se puede reproducir.
     pub fn playable(&self) -> bool {

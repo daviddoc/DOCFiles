@@ -84,7 +84,7 @@ fn con_windows() {
     assert!(i.video && i.audio && (i.secs.unwrap() - 3.0).abs() < 0.1, "{i:?}");
     decode(Box::new(mf::Movie::open(&v, true, MAX).unwrap()), Box::new(mf::Movie::open(&v, false, MAX).unwrap()));
     let mut p = mf::Movie::open(&sample("de-lado.mp4"), true, MAX).unwrap();
-    let f = p.next().unwrap().unwrap();
+    let f = Pictures::next(&mut p).unwrap().unwrap();
     // La marca blanca de arriba a la izquierda tiene que seguir ahi una vez girado.
     assert_eq!(f.size, [180, 320]);
     assert!(f.rgba[8 * 180 * 4 + 8 * 4 + 1] > 200, "no esta girado");

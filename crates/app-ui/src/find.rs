@@ -186,7 +186,13 @@ impl App {
             Some(Action::Search) => return self.find(Mode::Search),
             Some(Action::Commands) => return self.find(Mode::Commands),
             Some(Action::Play) => {
-                self.look.play();
+                // Sin la vista previa abierta se abre: es donde se ve y se para.
+                if self.preview {
+                    self.look.play();
+                } else {
+                    self.preview = true;
+                    self.look.cue();
+                }
                 return;
             }
             Some(Action::Source) => return self.look.code(),

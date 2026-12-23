@@ -72,7 +72,7 @@ Se pueden añadir el usuario y el puerto: `ftp://ana@nas:2121/fotos`. Una vez de
 | Word, PowerPoint, LibreOffice, EPUB | Títulos, negritas, listas, tablas e imágenes, no las páginas exactas | Nada |
 | Excel, ODS, CSV | La cuadrícula, hoja por hoja | Nada |
 | PDF | Todas las páginas | En Windows, nada. En Linux, Poppler (`pdftoppm`) |
-| MP3, M4A, AAC, FLAC, WAV, OGG, AIFF | Reproductor | Nada. Opus no se conoce todavía |
+| MP3, M4A, AAC, FLAC, WAV, OGG, AIFF | Reproductor | Nada |
 | ZIP, 7Z, RAR, TAR (y GZ, BZ2, XZ, ZST) | Lo que hay dentro | Nada |
 | Vídeo | Se reproduce, con sonido, barra de tiempo y volumen | FFmpeg en Linux. En Windows nada, salvo para los formatos que no conoce: ahí también usa FFmpeg si está |
 | Opus (notas de voz de WhatsApp), WMA, AMR | Se reproduce | Lo mismo que el vídeo |

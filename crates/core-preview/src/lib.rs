@@ -375,22 +375,18 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
             Err(e) => What::Nothing(format!("No se puede ver lo que lleva dentro: {e}")),
         });
     }
-    if core_audio::EXTS.contains(&ext.as_str()) {
-        return Ok(match core_audio::info(path) {
-            Ok(i) => {
-                let cover = image::guess_format(&i.cover).ok().and_then(|k| picture(io::Cursor::new(i.cover), k, Fit::Side(500)).ok());
-                let cover = cover.and_then(|w| if let What::Image { rgba, size, .. } = w { Some((rgba, size)) } else { None });
-                What::Audio { secs: i.secs, title: i.title, artist: i.artist, album: i.album, cover }
-            }
-            Err(e) => What::Nothing(e),
+    if core_audio::EXTS.contains(&ext.as_str()) || ["opus", "wma", "amr", "mka", "ac3", "ape"].contains(&ext.as_str()) {
+        let own = core_audio::info(path).map(|i| {
+            let cover = image::guess_format(&i.cover).ok().and_then(|k| picture(io::Cursor::new(i.cover), k, Fit::Side(500)).ok());
+            let cover = cover.and_then(|w| if let What::Image { rgba, size, .. } = w { Some((rgba, size)) } else { None });
+            What::Audio { secs: i.secs, title: i.title, artist: i.artist, album: i.album, cover }
         });
-    }
-    // Las notas de voz de WhatsApp y otros que no conoce nuestro reproductor de audio.
-    if ["opus", "wma", "amr", "mka", "ac3", "ape"].contains(&ext.as_str()) {
-        return Ok(match core_video::info(path, ffmpeg(dirs).as_deref()) {
-            Ok(i) => What::Audio { secs: i.secs, title: String::new(), artist: String::new(), album: String::new(), cover: None },
+        // Las notas de voz de WhatsApp (Opus) y otros que no conoce nuestro reproductor de audio.
+        return Ok(own.unwrap_or_else(|e| match core_video::info(path, ffmpeg(dirs).as_deref()) {
+            Ok(i) if i.audio => What::Audio { secs: i.secs, title: String::new(), artist: String::new(), album: String::new(), cover: None },
+            Ok(_) => What::Nothing(e),
             Err(e) => What::Nothing(e),
-        });
+        }));
     }
     if ["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ogv", "3gp", "m2ts", "mts", "flv"].contains(&ext.as_str()) {
         let (mut w, long) = video(path, dirs, old);
@@ -683,7 +679,8 @@ mod tests {
         assert!(matches!(see("tono.mp3").what, What::Audio { secs: Some(_), .. }));
         if tools::find("ffmpeg", &[]).is_some() {
             let p = see("clip.mp4");
-            assert!(matches!(p.what, What::Image { .. }) && p.extra == "00:01", "{}", p.extra);
+            assert!(matches!(p.what, What::Image { .. }) && p.video && p.extra == "00:01", "{}", p.extra);
+            assert!(matches!(see("nota.opus").what, What::Audio { secs: Some(s), .. } if (s - 2.0).abs() < 0.1));
         }
         #[cfg(windows)]
         assert!(win::thumb(&d.join("foto.png"), 256).is_ok());
