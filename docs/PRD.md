@@ -369,6 +369,8 @@ Aquí dibuja el procesador, y solo eso ocupa unos 20 MB que en un equipo con tar
 | Desplazar 50.000 archivos en columnas, detallada, iconos y lista | 60, 59, 56 y 48 FPS |
 | Procesador parado en la vista de iconos | 0 |
 | Tamaño del ejecutable de Linux | 17,3 MB |
+| Windows: memoria privada en iconos, con miniaturas | 69 MB con OpenGL y 114 MB con DirectX por software (sin tarjeta gráfica, abrirse ya cuesta 98 MB) |
+| Tamaño del ejecutable de Windows | 17,5 MB |
 
 ### Versión 0.7.0 (aspecto), en el entorno de desarrollo
 
@@ -456,6 +458,7 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | En los servidores no hay miniaturas mientras no se pida, y nunca de los vídeos | Habría que traer los archivos enteros |
 | Desde las columnas se sigue en columnas al entrar y al subir, aunque la carpeta no tenga vista propia | Si no, cambiaría de vista a cada paso |
 | Límite de memoria de la vista de iconos: 100 MB. Las demás siguen en 80 MB | Acordado con el usuario |
+| En Windows, al cerrar se termina el proceso en cuanto está todo guardado | Lo que Windows carga para las miniaturas y los PDF fallaba a veces al descargarse |
 | Los favoritos pasan a ser «Lugares», con nombre e icono propios | Así caben los de Dolphin, y todo se ordena junto |
 | Los iconos son los del sistema; donde no hay uno, se dibuja con trazo propio | Petición del usuario. No ocupan en el ejecutable |
 | El aspecto se acerca a Dolphin, y las columnas pasan a ser una vista entre cuatro; de entrada, la detallada | Petición del usuario |
