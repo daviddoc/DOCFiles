@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.7.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.8.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -105,6 +105,25 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 
 `Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. Mientras se escribe, es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
 
+## Comparar y sincronizar
+
+Con dos paneles, `Ctrl+D` compara la carpeta de uno con la del otro, con todo lo que llevan dentro, y enseña solo las diferencias. No se cambia nada hasta aceptarlo.
+
+| Modo | Lo que falta | Lo más nuevo en el origen | Lo más nuevo en el destino | Lo que sobra en el destino |
+| --- | --- | --- | --- | --- |
+| Solo actualizar (`A`) | Se copia | Se sustituye | Se queda | Se queda |
+| Espejo (`E`) | Se copia | Se sustituye | Se sustituye | Se borra |
+
+- `←` y `→` dicen hacia dónde se copia. De entrada, desde el panel en el que estás.
+- Cada línea se puede quitar de la lista con `Espacio` o pulsándola. Una carpeta arrastra lo que lleva dentro.
+- Dos archivos son iguales si coinciden el tamaño y la fecha. «Comparar el contenido» los lee enteros en vez de fiarse de la fecha.
+- Los archivos ocultos también cuentan.
+- Antes de borrar o de sustituir sin vuelta atrás, pregunta. En este equipo, lo borrado y lo sustituido va a la papelera y todo se deshace con `Ctrl+Z`. **En un servidor no hay papelera ni se puede deshacer.**
+- Lo que cambie entre la comparación y la copia no se toca: se avisa. Si algo no se puede copiar, no se borra nada.
+- Una carpeta que no se puede leer se deja como está en los dos lados.
+
+Muchos servidores FTP ponen a cada archivo la fecha en que se subió. Por eso, si ocupa lo mismo y el más nuevo es el del FTP, se da por igual.
+
 ## Vistas
 
 | Vista | Qué enseña | Flechas |
@@ -159,6 +178,7 @@ Las miniaturas se guardan solo en la memoria, y solo las de lo que se ve y poco 
 | `Ctrl+Tab` | Pestaña siguiente |
 | `Ctrl+Mayús+P` | Fijar la pestaña |
 | `Ctrl+\` | Uno o dos paneles |
+| `Ctrl+D` | Comparar los dos paneles y sincronizarlos |
 | `Tab` | Pasar al otro panel |
 | `Ctrl+H` | Archivos ocultos |
 | `Alt+Inicio` | Carpeta personal |

@@ -14,7 +14,7 @@ const PART: usize = 1 << 20;
 const ROUND: usize = 4096;
 
 /// La huella de un archivo. `fresh`: tal como ha quedado guardado, no como lo recuerda el sistema.
-fn digest(f: &Path, fresh: bool, p: &Progress) -> io::Result<Hash> {
+pub fn digest(f: &Path, fresh: bool, p: &Progress) -> io::Result<Hash> {
     let mut h = Hasher::new();
     let mut add = |b: &[u8]| {
         p.check()?;

@@ -71,9 +71,10 @@ pub enum Action {
     ViewList,
     ViewDetail,
     ViewColumns,
+    Compare,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 43] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 44] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -117,6 +118,7 @@ pub const ACTIONS: [(Action, &str, &str, &str); 43] = [
     (Action::ViewList, "vista_lista", "Ctrl+2", "Vista de lista"),
     (Action::ViewDetail, "vista_detallada", "Ctrl+3", "Vista detallada"),
     (Action::ViewColumns, "vista_columnas", "Ctrl+4", "Vista de columnas"),
+    (Action::Compare, "comparar", "Ctrl+D", "Comparar los dos paneles y sincronizarlos"),
 ];
 
 pub type Shortcut = (Modifiers, Key);

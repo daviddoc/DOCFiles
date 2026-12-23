@@ -505,7 +505,7 @@ impl App {
 
         // Ctrl y la rueda.
         let over = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| list.contains(p));
-        if over && !self.quick && self.finder.is_none() && self.bulk.is_none() && self.settings.is_none() {
+        if over && !self.quick && self.finder.is_none() && self.bulk.is_none() && self.compare.is_none() && self.settings.is_none() {
             let z = ui.input(|i| i.zoom_delta()).ln();
             self.wheel = if z == 0.0 { self.wheel } else { self.wheel + z };
             if self.wheel.abs() >= STEP {

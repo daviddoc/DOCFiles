@@ -6,7 +6,9 @@
 
 mod disk;
 mod check;
+mod compare;
 mod journal;
+mod mirror;
 mod net;
 mod queue;
 mod rename;
@@ -19,7 +21,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
+pub use compare::{compare, Act, Diff, Report, Side, State};
 pub use journal::orphans;
+pub use mirror::Op;
 pub use queue::{Info, Queue};
 pub use transfer::clean_name;
 pub use undo::Step;
@@ -63,6 +67,8 @@ pub enum Task {
     Fetch(PathBuf),
     /// Sacar cosas de un archivo comprimido a una carpeta de paso, para darselas a otro programa.
     Out(Vec<PathBuf>),
+    /// Lo elegido al comparar dos carpetas. `to`: la que cambia.
+    Sync { from: PathBuf, to: PathBuf, ops: Vec<Op> },
     Undo { title: String, steps: Vec<Step> },
 }
 

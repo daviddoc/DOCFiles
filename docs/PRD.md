@@ -102,7 +102,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * **Renombrado masivo (*Bulk Rename*):** Pasos encadenados (reemplazar con o sin regex, insertar o quitar, numerar, fecha de hoy, de modificación o de la foto, mayúsculas, plantilla), combinaciones guardadas y vista previa en vivo de cada nombre, con los repetidos y no válidos señalados.
 * **Deshacer (`Ctrl+Z`):** Historial reversible para renombrados y movimientos locales.
 * **Papelera nativa:** `Supr` envía a la papelera del SO (`trash`); `Shift+Supr` elimina definitivamente.
-* **Comparación de paneles:** Resaltado visual de diferencias (faltantes, más nuevos, distinto tamaño) en modo Dual Pane.
+* **Comparar y sincronizar paneles:** Con dos paneles, una ventana con las diferencias, también de las subcarpetas (falta, sobra, más nuevo, distinto), y dos formas de llevarlas de un lado a otro: solo actualizar o en espejo.
 
 
 
@@ -177,7 +177,7 @@ En Windows, las rutas `\\servidor\recurso` se abren además con el cliente del p
 | --- | --- | --- |
 | `rf-convert/doc.rs`, `doc_read.rs` y parte de `text.rs` | Leer documentos de Word y LibreOffice y libros EPUB (`core-docs`) | Copiado en la 0.4.1 |
 | `rf-core/rename.rs` | Renombrado masivo | No se usa: es propio, en `core-rename` |
-| `rf-core/panecompare.rs` | Comparación de paneles | Por decidir en la fase 6 |
+| `rf-core/panecompare.rs` | Comparación de paneles | No se usa: solo mira la carpeta de fuera. Hecho de nuevo en `core-ops` |
 
 Hasta la 0.4.0 no se había copiado nada: la papelera, la bandeja, la ordenación y todo lo demás están escritos de cero, con rustyfiles como referencia. También se usa `rarchive`, la librería del mismo autor para RAR y 7Z.
 
@@ -357,6 +357,14 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.8.0 (comparar y sincronizar), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Comparar dos carpetas locales de 50.000 archivos en 250 subcarpetas | Menos de 0,3 s, y 68 MB de memoria |
+| Subir, repetir (nada que hacer), espejo y bajar, con SMB, FTP y FTPS | Correcto; lo que sobra se borra solo si estaba en la lista |
+| Cambios hechos en el destino después de comparar | No se tocan |
+
 ### Versión 0.7.1 (vistas), en el entorno de desarrollo
 
 Aquí dibuja el procesador, y solo eso ocupa unos 20 MB que en un equipo con tarjeta gráfica no hacen falta.
@@ -454,6 +462,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| La comparación se enseña en su propia ventana, y no con colores en los paneles | Hay que ver también las subcarpetas, y elegir |
+| Al sincronizar, de entrada «solo actualizar» | Es lo que no puede perder nada |
+| Si algo no se puede copiar, no se borra lo que sobra | Puede ser el mismo archivo con otro nombre |
 | Las miniaturas no se guardan en el disco; se aprovechan las que ya tenga el escritorio | No llenar la caché de Dolphin ni crear otra |
 | En los servidores no hay miniaturas mientras no se pida, y nunca de los vídeos | Habría que traer los archivos enteros |
 | Desde las columnas se sigue en columnas al entrar y al subir, aunque la carpeta no tenga vista propia | Si no, cambiaría de vista a cada paso |

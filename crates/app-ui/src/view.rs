@@ -169,6 +169,7 @@ impl App {
         self.settings_box(ui, main);
         self.connect_box(ui, main);
         self.bulk_box(ui, main);
+        self.compare_box(ui, main);
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }

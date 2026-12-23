@@ -57,6 +57,7 @@ fn title(t: &Task) -> String {
         Task::Save { name, .. } => format!("Guardar «{name}»"),
         Task::Fetch(p) => format!("Traer «{}»", name(p)),
         Task::Out(v) => format!("Sacar {}", n(v)),
+        Task::Sync { from, to, .. } => format!("Llevar los cambios de «{}» a {}", core_remote::base(from).map_or_else(|| from.display().to_string(), |n| n.to_string_lossy().into_owned()), to.display()),
         Task::Undo { title, .. } => format!("Deshacer: {title}"),
     }
 }
@@ -79,6 +80,7 @@ impl Queue {
                 disks.extend(items.iter().filter_map(|i| i.parent()).map(disk::id));
             }
             Task::Resolve(v) => disks.extend(v.iter().flat_map(|(c, _)| [&c.src, &c.dst]).filter_map(|p| p.parent()).map(disk::id)),
+            Task::Sync { from, to, .. } => disks.extend([disk::id(from), disk::id(to)]),
             Task::Fetch(p) => disks.extend(disk::server(p)),
             _ => {}
         }
@@ -86,6 +88,7 @@ impl Queue {
         let paths: Vec<&PathBuf> = match &task {
             Task::Transfer { items, dest, .. } => items.iter().chain([dest]).collect(),
             Task::Resolve(v) => v.iter().flat_map(|(c, _)| [&c.src, &c.dst]).collect(),
+            Task::Sync { from, to, .. } => vec![from, to],
             _ => Vec::new(),
         };
         let net: HashSet<u64> = paths.into_iter().filter_map(|p| disk::server(p)).collect();
@@ -146,7 +149,7 @@ fn pump(inner: &Arc<Mutex<Inner>>, finished: &Arc<dyn Fn(Done) + Send + Sync>, d
 }
 
 fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
-    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Out(_) | Task::Undo { .. });
+    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Out(_) | Task::Sync { .. } | Task::Undo { .. });
     let j = if long { Journal::start(dir, info.id, &info.title) } else { Journal::none() };
     let mut cx = Cx::new(&info.progress, &j);
     let mut d = Done { title: info.title.clone(), ..Default::default() };
@@ -168,6 +171,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
             d.ok = cx.transfer_all(kind, &items, &dest);
         }
         Task::Resolve(v) => d.ok = cx.resolve(&v),
+        Task::Sync { to, ops, .. } => d.ok = cx.mirror(&ops, &to),
         Task::Trash(v) => d.ok = cx.trash_all(&v),
         Task::Delete(v) => d.ok = cx.delete_all(&v),
         Task::Undo { steps, .. } => {

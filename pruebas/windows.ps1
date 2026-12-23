@@ -206,6 +206,15 @@ for ($m = 210; $m -lt 700; $m += 6) { for ($n = 100; $n -lt 560; $n += 6) { $c =
 $i.Dispose()
 Comprobar "Miniaturas ($rojos)" ($rojos -gt 40)
 $p.Refresh(); "Memoria privada en iconos: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
+# Comparar dos carpetas y dejarlas iguales.
+New-Item -ItemType Directory "$a\s\origen\sub", "$a\s\destino\vieja" -Force | Out-Null
+Set-Content "$a\s\origen\sub\nuevo.txt" 'n'; Set-Content "$a\s\origen\cambia.txt" 'despues'; Set-Content "$a\s\destino\cambia.txt" 'antes, y mas largo'; Set-Content "$a\s\destino\vieja\sobra.txt" 's'
+(Get-Item "$a\s\destino\cambia.txt").LastWriteTime = (Get-Date).AddDays(-3)
+Teclas '^l'; Teclas "$a\s\origen{ENTER}"; Teclas '^\'; Teclas '^l'; Teclas "$a\s\destino{ENTER}"; Teclas '{TAB}'; Teclas '^d'; Teclas 'e'; Foto '9-comparar'
+Teclas '^{ENTER}'; Foto '9-confirmar'; Teclas '{ENTER}'; Start-Sleep 3; Foto '9-sincronizado'
+Comprobar 'Sincronizar en espejo' ((Test-Path "$a\s\destino\sub\nuevo.txt") -and (Get-Content "$a\s\destino\cambia.txt") -eq 'despues' -and -not (Test-Path "$a\s\destino\vieja"))
+Teclas '^z'; Start-Sleep 3
+Comprobar 'Deshacer la sincronizacion' ((Get-Content "$a\s\destino\cambia.txt") -eq 'antes, y mas largo' -and (Test-Path "$a\s\destino\vieja\sobra.txt") -and -not (Test-Path "$a\s\destino\sub"))
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null

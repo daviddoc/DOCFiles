@@ -443,3 +443,130 @@ fn renombrar_en_bloque() {
     clean(&all(&[("dst/m", "M")]));
     assert!(t.ls("dst").contains(&"M".to_string()));
 }
+
+/// Pone la fecha de un archivo, en segundos.
+fn date(p: &Path, secs: u64) {
+    File::options().write(true).open(p).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+}
+fn see(t: &T, content: bool) -> Report {
+    compare(&t.at("a"), &t.at("b"), content, &Progress::default(), &AtomicU64::new(0)).unwrap()
+}
+fn list(t: &T, r: &Report) -> Vec<(String, State)> {
+    r.diffs.iter().map(|d| (d.a.strip_prefix(t.at("a")).unwrap().to_string_lossy().replace('\\', "/"), d.state.clone())).collect()
+}
+fn ops(r: &Report, to_b: bool, mirror: bool) -> Vec<Op> {
+    r.diffs
+        .iter()
+        .map(|d| {
+            let (src, dst, from, there) = if to_b { (&d.a, &d.b, &d.left, &d.right) } else { (&d.b, &d.a, &d.right, &d.left) };
+            Op { act: d.act(to_b, mirror), src: src.clone(), dst: dst.clone(), from: from.clone(), there: there.clone() }
+        })
+        .filter(|o| o.act != Act::Nothing)
+        .collect()
+}
+fn sync(t: &T, r: &Report, to_b: bool, mirror: bool) -> Done {
+    let (from, to) = if to_b { (t.at("a"), t.at("b")) } else { (t.at("b"), t.at("a")) };
+    t.run(Task::Sync { from, to, ops: ops(r, to_b, mirror) })
+}
+/// Dos carpetas con un poco de todo.
+fn two() -> T {
+    let t = T::new();
+    for (p, s, d) in [("a/igual", "x", 100), ("b/igual", "x", 101), ("a/nuevo/sub/n.txt", "n", 100), ("a/mas nuevo", "a", 500), ("b/mas nuevo", "b!", 100), ("a/viejo", "a", 100), ("b/viejo", "b!", 500), ("a/raro", "uno", 100), ("b/raro", "dos!", 100), ("b/sobra/x/s.txt", "s", 100), ("b/sobra.txt", "s", 100), ("a/com/un", "1", 100), ("b/com/un", "2", 100)] {
+        date(&t.put(p, s), d);
+    }
+    t
+}
+
+#[test]
+fn comparar() {
+    let t = two();
+    let r = see(&t, false);
+    use State::*;
+    let s = |v: &[(&str, State)]| v.iter().map(|(n, s)| (n.to_string(), s.clone())).collect::<Vec<_>>();
+    assert_eq!(list(&t, &r), s(&[("mas nuevo", NewerA), ("nuevo", OnlyA), ("nuevo/sub", OnlyA), ("nuevo/sub/n.txt", OnlyA), ("raro", Other), ("sobra", OnlyB), ("sobra/x", OnlyB), ("sobra/x/s.txt", OnlyB), ("sobra.txt", OnlyB), ("viejo", NewerB)]));
+    assert_eq!((r.same, r.empty), (2, [false, false]));
+    // Mismo tamaño y misma fecha: solo leyendolos se ve que no son iguales.
+    let r = see(&t, true);
+    assert!(list(&t, &r).contains(&("com/un".into(), Other)) && r.same == 1);
+    // Una dentro de otra, o la misma.
+    let c = |a: &str, b: &str| compare(&t.at(a), &t.at(b), false, &Progress::default(), &AtomicU64::new(0)).is_err();
+    assert!(c("a", "a") && c("a", "a/com") && c("b/com", "b") && c("a", "no existe"));
+}
+#[test]
+fn espejo_y_vuelta_atras() {
+    let t = two();
+    let d = sync(&t, &see(&t, false), true, true);
+    assert!(d.errors.is_empty() && !d.lasting, "{d:?}");
+    assert_eq!(t.ls("b"), ["com", "igual", "mas nuevo", "nuevo", "raro", "viejo"]);
+    assert_eq!((t.read("b/mas nuevo"), t.read("b/viejo"), t.read("b/raro"), t.read("b/nuevo/sub/n.txt")), ("a".into(), "a".into(), "uno".into(), "n".into()));
+    let r = see(&t, false);
+    assert!(r.diffs.is_empty(), "{:?}", r.diffs);
+    // Deshacerlo lo deja como estaba.
+    let u = t.run(Task::Undo { title: String::new(), steps: d.steps });
+    assert!(u.errors.is_empty(), "{u:?}");
+    assert_eq!(t.ls("b"), ["com", "igual", "mas nuevo", "raro", "sobra", "sobra.txt", "viejo"]);
+    assert_eq!((t.read("b/mas nuevo"), t.read("b/viejo"), t.read("b/sobra/x/s.txt")), ("b!".into(), "b!".into(), "s".into()));
+}
+#[test]
+fn actualizar_no_borra_ni_pisa_lo_mas_nuevo() {
+    let t = two();
+    let d = sync(&t, &see(&t, false), true, false);
+    assert!(d.errors.is_empty(), "{d:?}");
+    assert_eq!(t.ls("b"), ["com", "igual", "mas nuevo", "nuevo", "raro", "sobra", "sobra.txt", "viejo"]);
+    assert_eq!((t.read("b/mas nuevo"), t.read("b/viejo"), t.read("b/raro")), ("a".into(), "b!".into(), "dos!".into()));
+    // Y en la otra direccion.
+    let d = sync(&t, &see(&t, false), false, false);
+    assert!(d.errors.is_empty(), "{d:?}");
+    assert_eq!((t.read("a/viejo"), t.read("a/sobra/x/s.txt"), t.read("a/raro")), ("b!".into(), "s".into(), "uno".into()));
+}
+#[test]
+fn lo_que_cambia_despues_de_comparar_no_se_toca() {
+    let t = two();
+    let r = see(&t, false);
+    t.put("b/mas nuevo", "recien escrito");
+    t.put("b/sobra.txt", "tambien");
+    t.put("b/sobra/x/otro.txt", "nadie lo ha visto");
+    t.put("b/nuevo/sub/n.txt", "aparecido");
+    let d = sync(&t, &r, true, true);
+    // Con errores al copiar no se borra nada.
+    assert_eq!(d.errors.len(), 3, "{d:?}");
+    assert_eq!((t.read("b/mas nuevo"), t.read("b/sobra.txt"), t.read("b/nuevo/sub/n.txt"), t.read("b/raro")), ("recien escrito".into(), "tambien".into(), "aparecido".into(), "uno".into()));
+    assert!(t.has("b/sobra/x/s.txt"));
+    // Solo los borrados: de una carpeta con algo nuevo se quita lo que se vio.
+    let v: Vec<Op> = ops(&r, true, true).into_iter().filter(|o| o.act == Act::Remove).collect();
+    let d = t.run(Task::Sync { from: t.at("a"), to: t.at("b"), ops: v });
+    assert_eq!((d.errors.len(), d.ok), (1, 1), "{d:?}");
+    assert_eq!((t.ls("b/sobra/x"), t.has("b/sobra.txt")), (vec!["otro.txt".to_string()], true));
+}
+#[test]
+fn quitar_cosas_de_la_lista() {
+    let t = two();
+    // Sin la carpeta, pero con su archivo; y la que sobra, salvo un archivo.
+    let v: Vec<Op> = ops(&see(&t, false), true, true).into_iter().filter(|o| !o.dst.ends_with("nuevo") && !o.dst.ends_with("sub") && !o.dst.ends_with("s.txt")).collect();
+    let d = t.run(Task::Sync { from: t.at("a"), to: t.at("b"), ops: v });
+    assert!(d.errors.is_empty(), "{d:?}");
+    assert_eq!((t.read("b/nuevo/sub/n.txt"), t.read("b/sobra/x/s.txt"), t.has("b/sobra.txt")), ("n".into(), "s".into(), false));
+}
+#[cfg(unix)]
+#[test]
+fn una_carpeta_ilegible_no_cuenta_como_vacia() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let t = two();
+    t.put("a/cerrada/x", "1");
+    t.put("b/cerrada/x", "1");
+    t.put("b/cerrada/y", "1");
+    symlink("igual", t.at("a/enlace")).unwrap();
+    symlink("viejo", t.at("b/enlace")).unwrap();
+    symlink("com", t.at("a/a carpeta")).unwrap();
+    fs::set_permissions(t.at("a/cerrada"), fs::Permissions::from_mode(0)).unwrap();
+    let root = fs::read_dir(t.at("a/cerrada")).is_ok();
+    let r = see(&t, false);
+    if !root {
+        assert!(r.diffs.iter().any(|d| d.a.ends_with("cerrada") && matches!(d.state, State::Skip(_))));
+        assert!(!r.diffs.iter().any(|d| d.a.ends_with("cerrada/y")));
+    }
+    fs::set_permissions(t.at("a/cerrada"), fs::Permissions::from_mode(0o755)).unwrap();
+    let d = sync(&t, &see(&t, false), true, true);
+    assert!(d.errors.is_empty(), "{d:?}");
+    assert_eq!((fs::read_link(t.at("b/enlace")).unwrap(), fs::read_link(t.at("b/a carpeta")).unwrap()), ("igual".into(), "com".into()));
+}

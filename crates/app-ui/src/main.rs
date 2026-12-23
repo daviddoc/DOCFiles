@@ -13,6 +13,7 @@ mod preview;
 mod settings;
 mod side;
 mod start;
+mod sync;
 mod tab;
 mod view;
 mod views;

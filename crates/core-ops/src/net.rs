@@ -25,12 +25,12 @@ use crate::{valid_name, Choice, Conflict, Kind, Progress};
 /// Las veces que se vuelve a intentar un archivo si se corta la conexion.
 const TRIES: u32 = 3;
 
-struct One {
+pub struct One {
     /// Se va a borrar el original: que el destino lo tenga de verdad en su disco.
-    sync: bool,
-    src: PathBuf,
-    dst: PathBuf,
-    item: Item,
+    pub sync: bool,
+    pub src: PathBuf,
+    pub dst: PathBuf,
+    pub item: Item,
 }
 
 #[derive(Default)]
@@ -60,11 +60,6 @@ fn name(p: &Path) -> io::Result<String> {
     Ok(remote::base(p).ok_or_else(|| other("no se puede copiar un servidor entero"))?.to_string_lossy().into_owned())
 }
 
-/// SMB no distingue mayusculas.
-fn same(dir: &Path, a: &str, b: &str) -> bool {
-    a == b || Addr::parse(dir).is_some_and(|d| d.scheme == Scheme::Smb) && a.to_lowercase() == b.to_lowercase()
-}
-
 fn local(p: &Path) -> io::Result<Item> {
     let own = fs::symlink_metadata(p)?;
     let link = own.file_type().is_symlink();
@@ -90,7 +85,7 @@ impl Cx<'_> {
         Ok(v)
     }
 
-    fn look(&mut self, p: &Path) -> io::Result<Option<Item>> {
+    pub fn look(&mut self, p: &Path) -> io::Result<Option<Item>> {
         if !is_remote(p) {
             return match local(p) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -100,8 +95,15 @@ impl Cx<'_> {
         let Some(up) = remote::up(p) else { return remote::stat(p).map(Some) };
         let n = name(p)?;
         // Hay carpetas a las que se llega sin poder leer la de encima.
-        match self.kids(&up) {
-            Ok(v) => Ok(v.iter().find(|i| i.name == n).or_else(|| v.iter().find(|i| same(&up, &i.name, &n))).cloned()),
+        // Se busca una vez por archivo: ni copiar la lista ni descifrar la direccion en cada vuelta.
+        let read = if self.seen.contains_key(&up) { Ok(()) } else { self.kids(&up).map(drop) };
+        match read {
+            Ok(()) => {
+                let v = self.seen.get(&up).map_or(&[][..], Vec::as_slice);
+                let fold = Addr::parse(&up).is_some_and(|d| d.scheme == Scheme::Smb);
+                let low = n.to_lowercase();
+                Ok(v.iter().find(|i| i.name == n).or_else(|| v.iter().find(|i| fold && i.name.to_lowercase() == low)).cloned())
+            }
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && remote::needs_login(&e).is_none() => match remote::stat(p) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
                 r => r.map(Some),
@@ -111,7 +113,7 @@ impl Cx<'_> {
     }
 
     /// Ha cambiado algo en esa carpeta.
-    fn touch(&mut self, p: &Path) {
+    pub fn touch(&mut self, p: &Path) {
         if let Some(up) = remote::up(p) {
             self.seen.remove(&up);
             self.touched.insert(up);
@@ -187,7 +189,7 @@ impl Cx<'_> {
     }
 
     /// Solo quita carpetas vacias.
-    fn rmdir_any(&mut self, p: &Path) -> io::Result<()> {
+    pub fn rmdir_any(&mut self, p: &Path) -> io::Result<()> {
         if is_remote(p) {
             // Algun servidor borraria tambien lo de dentro.
             if !remote::list(p)?.is_empty() {
@@ -543,7 +545,7 @@ impl Cx<'_> {
 }
 
 /// Da su nombre definitivo a un temporal ya completo.
-fn place(t: &Path, to: &Path, replace: bool) -> io::Result<()> {
+pub fn place(t: &Path, to: &Path, replace: bool) -> io::Result<()> {
     if is_remote(t) {
         return remote::rename(t, to, replace).inspect_err(|_| drop(remote::remove(t, false)));
     }
@@ -623,7 +625,7 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
 }
 
 /// Copia un archivo a un temporal junto al destino y devuelve su ruta.
-fn temp_net(f: &One, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
+pub fn temp_net(f: &One, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
     p.check()?;
     let t = temp_in(f.dst.parent().ok_or(io::ErrorKind::InvalidInput)?);
     j.temp(&t, f.item.size);
@@ -887,6 +889,37 @@ mod tests {
             assert!(d.ok == 1 && d.checked as usize >= 2, "{d:?}");
             run(&q, &rx, Task::Delete(remote::list(&far.join("otra")).unwrap().iter().map(|i| far.join("otra").join(&i.name)).collect()));
             q.verify.store(false, Relaxed);
+            // Comparar y sincronizar: subir los cambios, no ver ninguno despues, y bajar en espejo.
+            let (one, two) = (here.join("sinc"), far.join("sinc"));
+            for n in ["1.txt", "sub/2.txt", "sub/hondo/ñ 3.txt"] {
+                fs::create_dir_all(one.join(n).parent().unwrap()).unwrap();
+                fs::write(one.join(n), n).unwrap();
+            }
+            run(&q, &rx, Task::Create { dir: far.clone(), text: "sinc/sobra/x.txt".into() });
+            let see = |c| crate::compare(&one, &two, c, &Progress::default(), &Default::default()).unwrap();
+            let go = |up: bool, mirror: bool| {
+                let ops = see(false).diffs.into_iter().map(|d| {
+                    let act = d.act(up, mirror);
+                    if up { crate::Op { act, src: d.a, dst: d.b, from: d.left, there: d.right } } else { crate::Op { act, src: d.b, dst: d.a, from: d.right, there: d.left } }
+                });
+                let ops = ops.filter(|o| o.act != crate::Act::Nothing).collect();
+                run(&q, &rx, if up { Task::Sync { from: one.clone(), to: two.clone(), ops } } else { Task::Sync { from: two.clone(), to: one.clone(), ops } })
+            };
+            assert_eq!(see(false).diffs.len(), 7);
+            let d = go(true, false);
+            assert!(d.ok == 5 && d.errors.is_empty() && d.lasting, "{d:?}");
+            assert_eq!(names(&two), ["1.txt", "sobra", "sub"]);
+            let d = go(true, true);
+            assert!(d.ok == 2 && d.errors.is_empty() && names(&two) == ["1.txt", "sub"], "{d:?}");
+            assert!(see(false).diffs.is_empty() && see(true).diffs.is_empty(), "{:?}", see(false).diffs);
+            fs::write(one.join("sub/2.txt"), "otra cosa, larga").unwrap();
+            let d = go(true, true);
+            assert!(d.ok == 1 && d.errors.is_empty() && text(&two.join("sub/2.txt")) == "otra cosa, larga", "{d:?}");
+            fs::write(one.join("mio.txt"), "local").unwrap();
+            run(&q, &rx, Task::Delete(vec![two.join("sub/hondo")]));
+            let d = go(false, true);
+            assert!(d.ok == 3 && d.errors.is_empty() && !d.lasting && names(&one) == ["1.txt", "sub"] && names(&one.join("sub")) == ["2.txt"], "{d:?}");
+            run(&q, &rx, Task::Delete(vec![two.clone()]));
             // Pegar una imagen y crear con carpetas.
             let d = run(&q, &rx, Task::Save { dir: far.clone(), name: "a.png".into(), data: vec![7; 300_000] });
             assert!(d.select == Some(far.join("a.png")), "{d:?}");

@@ -313,10 +313,10 @@ impl<'a> Cx<'a> {
     }
 }
 
-struct Piece {
-    src: PathBuf,
-    dst: PathBuf,
-    meta: Metadata,
+pub struct Piece {
+    pub src: PathBuf,
+    pub dst: PathBuf,
+    pub meta: Metadata,
 }
 
 /// Todo lo que hay que copiar, decidido antes de empezar: lo que se cree dentro despues no entra, ni se borra.
@@ -351,7 +351,7 @@ impl Plan {
     }
 }
 
-fn copy_one(f: &Piece, p: &Progress, j: &Journal) -> io::Result<()> {
+pub fn copy_one(f: &Piece, p: &Progress, j: &Journal) -> io::Result<()> {
     p.check()?;
     if f.meta.file_type().is_symlink() {
         return sys::symlink(&fs::read_link(&f.src)?, &f.dst, &f.src);
@@ -361,7 +361,7 @@ fn copy_one(f: &Piece, p: &Progress, j: &Journal) -> io::Result<()> {
 }
 
 /// Copia a un temporal junto al destino y devuelve su ruta.
-fn copy_temp(f: &Piece, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
+pub fn copy_temp(f: &Piece, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
     if !f.meta.is_file() {
         return Err(io::Error::other("no es un archivo normal"));
     }

@@ -88,6 +88,9 @@ impl App {
             resp.on_hover_text(if key.is_empty() { what.to_string() } else { format!("{what} ({key})") });
         };
         left.into_iter().enumerate().for_each(|(i, b)| button(r.left() + 6.0 + i as f32 * 36.0, b));
+        if split {
+            button(r.right() - 40.0 - 4.0 * 36.0, (Tool::Compare, Action::Compare, true, self.compare.is_some()));
+        }
         views.into_iter().enumerate().for_each(|(i, (t, a, m))| button(r.left() + 166.0 + i as f32 * 36.0, (t, a, true, m == mode)));
         right.into_iter().enumerate().for_each(|(i, b)| button(r.right() - 40.0 - i as f32 * 36.0, b));
     }

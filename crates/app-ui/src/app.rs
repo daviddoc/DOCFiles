@@ -50,6 +50,8 @@ pub enum Msg {
     Played(PathBuf, bool),
     /// Lo que se va a renombrar en bloque.
     Bulk(u64, crate::bulk::Loaded),
+    /// Las dos carpetas, comparadas.
+    Compared(u64, Result<core_ops::Report, String>),
     /// Las fechas de unas fotos, y si son las ultimas.
     Photos(u64, Vec<(PathBuf, Option<chrono::NaiveDateTime>)>, bool),
 }
@@ -197,6 +199,7 @@ pub struct App {
     pub edit: Option<Edit>,
     pub input: Option<Input>,
     pub bulk: Option<crate::bulk::Bulk>,
+    pub compare: Option<crate::sync::Compare>,
     /// Los pasos de la ultima vez.
     pub bulk_steps: Vec<core_rename::Step>,
     /// Para el fotograma siguiente: lo que se pega en un cuadro de texto, y lo tecleado justo despues de abrirlo o cerrarlo.
@@ -361,7 +364,7 @@ impl App {
         }
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
-            typing: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
+            typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, cfg_accent), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, families: Vec::new(), settings_moved: false,
             drives: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
@@ -466,6 +469,7 @@ impl App {
                     self.note(format!("Tu reproductor solo abre archivos de este equipo: trayendo «{}»…", crate::tab::name_of(&p)));
                     self.queue.add(Task::Fetch(p));
                 }
+                Msg::Compared(id, r) => self.compared(id, r),
                 Msg::Bulk(id, l) => self.bulk_loaded(id, l),
                 Msg::Photos(id, v, last) => self.bulk_photos(id, v, last),
                 Msg::Edited(c) => {
@@ -745,7 +749,7 @@ impl App {
         // La letra que contesta a una pregunta no es tambien el principio de un filtro.
         let asked = self.drop_menu.is_some() || self.confirm.is_some() || self.settings.is_some();
         let mut used = false;
-        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some() || a.mark_edit.is_some() || a.fonts.is_some();
+        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some() || a.compare.is_some() || a.mark_edit.is_some() || a.fonts.is_some();
         let before = boxed(self);
         for p in keys {
             if !before && boxed(self) {
@@ -1213,6 +1217,7 @@ impl App {
                 self.input = Some(i);
             }
             Action::RenameMany => self.rename_many(None),
+            Action::Compare => self.compare(),
             Action::New => {
                 let c = self.tab().col();
                 self.input = Some(Input { col: c.id, place: c.dir.clone(), from: None, dir: false, text: String::new(), fresh: true });
@@ -1704,7 +1709,7 @@ impl eframe::App for App {
             raw.events = e;
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
-        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() || self.mark_edit.is_some() || self.fonts.is_some() {
+        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() || self.compare.is_some() || self.mark_edit.is_some() || self.fonts.is_some() {
             // egui pasa al cuadro siguiente al acabar el fotograma: lo tecleado detras del tabulador espera a que lo haya hecho.
             if let Some(i) = raw.events.iter().position(|e| matches!(e, egui::Event::Key { key: Key::Tab, pressed: true, .. })) {
                 let (later, now) = raw.events.split_off(i + 1).into_iter().partition(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { .. }));

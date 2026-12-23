@@ -40,6 +40,7 @@ pub enum Tool {
     Detail,
     List,
     Icons,
+    Compare,
 }
 
 type Key = (Icon, u32, u32);
@@ -192,6 +193,12 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                     line(&[(x + 2.0, y), (x + 5.5, y)]);
                 }
             }
+            Tool::Compare => {
+                line(&[(-7.0, -4.0), (6.5, -4.0)]);
+                line(&[(3.0, -7.5), (6.5, -4.0), (3.0, -0.5)]);
+                line(&[(7.0, 4.0), (-6.5, 4.0)]);
+                line(&[(-3.0, 0.5), (-6.5, 4.0), (-3.0, 7.5)]);
+            }
             Tool::Icons => {
                 for (x, y) in [(-4.2, -4.2), (4.2, -4.2), (-4.2, 4.2), (4.2, 4.2)] {
                     p.rect_stroke(Rect::from_center_size(c + vec2(x, y) * k, vec2(6.0, 6.0) * k), 0.0, s, StrokeKind::Inside);
@@ -260,6 +267,7 @@ impl Source {
                 Tool::Columns => &["view-file-columns", "view-column"],
                 Tool::Detail => &["view-list-tree", "view-list-details"],
                 Tool::List => &["view-list-details", "view-list-text"],
+                Tool::Compare => &["folder-sync", "vcs-diff", "document-compare"],
                 Tool::Icons => &["view-list-icons", "view-grid"],
                 Tool::Settings => &["configure", "preferences-system", "settings-configure"],
             }),
