@@ -111,6 +111,9 @@ impl Clip {
         }
     }
     pub fn data(&self, mime: &str) -> String {
+        if let Some(c) = self.outside() {
+            return c.data(mime);
+        }
         match self {
             Self::Text(s) => s.clone(),
             Self::Files { paths, cut } => match mime {
@@ -120,6 +123,41 @@ impl Clip {
                 _ => paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"),
             },
         }
+    }
+}
+
+/// Lo elegido dentro de archivos comprimidos, y las copias que se han sacado para otros programas. Sin copias: no se han podido sacar.
+type Given = (Vec<PathBuf>, Vec<PathBuf>);
+static GIVEN: std::sync::Mutex<Vec<Given>> = std::sync::Mutex::new(Vec::new());
+
+pub fn given(asked: Vec<PathBuf>, got: Vec<PathBuf>) {
+    let mut g = GIVEN.lock().unwrap();
+    g.retain(|x| x.0 != asked);
+    if g.len() >= 4 {
+        g.remove(0);
+    }
+    g.push((asked, got));
+}
+
+/// Si son copias sacadas de un comprimido, lo que se eligio alli: asi se saca directamente a su destino.
+pub fn asked(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    GIVEN.lock().unwrap().iter().find(|g| !files.is_empty() && g.1 == files).map_or(files, |g| g.0.clone())
+}
+
+impl Clip {
+    /// Otro programa no sabe entrar en un comprimido: se le dan las copias. Se piden al elegirlo, y suelen estar ya; si no, se esperan.
+    fn outside(&self) -> Option<Self> {
+        let Self::Files { paths, .. } = self else { return None };
+        if !paths.iter().any(|p| core_remote::arch::is_arch(p)) {
+            return None;
+        }
+        for _ in 0..60 {
+            if let Some(g) = GIVEN.lock().unwrap().iter().find(|g| g.0 == *paths) {
+                return (!g.1.is_empty()).then(|| Self::Files { paths: g.1.clone(), cut: false });
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        None
     }
 }
 

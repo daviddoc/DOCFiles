@@ -29,8 +29,9 @@ fn scheme(s: &str) -> Option<(&'static str, Scheme, &str)> {
     SCHEMES.iter().find_map(|(n, k)| s.strip_prefix(n).filter(|r| r.is_empty() || r.starts_with(['/', '\\'])).map(|r| (*n, *k, r)))
 }
 
+/// No lo lee el sistema, sino nosotros: un servidor o el interior de un archivo comprimido.
 pub fn is_remote(p: &Path) -> bool {
-    p.to_str().is_some_and(|s| scheme(s).is_some())
+    crate::arch::is_arch(p) || p.to_str().is_some_and(|s| scheme(s).is_some())
 }
 
 /// `\\equipo` o `\\equipo\carpeta`, en Windows.
@@ -40,6 +41,9 @@ pub fn is_unc(p: &Path) -> bool {
 
 /// Esta en otro equipo, lo lleve quien lo lleve.
 pub fn on_net(p: &Path) -> bool {
+    if let Some((f, _)) = crate::arch::split(p) {
+        return on_net(&f);
+    }
     if is_remote(p) || is_unc(p) {
         return true;
     }
@@ -73,6 +77,9 @@ impl Addr {
 
 /// La carpeta de encima. En la raiz de un servidor no hay.
 pub fn up(p: &Path) -> Option<PathBuf> {
+    if crate::arch::is_arch(p) {
+        return crate::arch::up(p);
+    }
     if is_remote(p) {
         let a = Addr::parse(p)?;
         let (up, _) = a.path.rsplit_once('/')?;
@@ -93,6 +100,9 @@ pub fn up(p: &Path) -> Option<PathBuf> {
 
 /// El nombre dentro de la carpeta de encima; `None` en la raiz de un disco o de un servidor.
 pub fn base(p: &Path) -> Option<OsString> {
+    if crate::arch::is_arch(p) {
+        return crate::arch::base(p);
+    }
     if is_remote(p) {
         let a = Addr::parse(p)?;
         return a.path.rsplit_once('/').map(|(_, n)| n.into());
@@ -106,6 +116,10 @@ pub fn base(p: &Path) -> Option<OsString> {
 
 /// Para el portapapeles y el arrastre.
 pub fn uri(p: &Path) -> String {
+    if crate::arch::is_arch(p) {
+        // Solo lo entendemos nosotros. El `%` se escapa porque al leerlo se deshace.
+        return p.to_str().unwrap_or("").replace('%', "%25");
+    }
     let Some(a) = Addr::parse(p) else { return String::new() };
     let mut s = a.key;
     for b in a.path.bytes() {
@@ -121,6 +135,9 @@ pub fn uri(p: &Path) -> String {
 /// Lo que alguien ha escrito, como ruta de red; con su usuario y su contraseña si venian dentro.
 pub fn clean(text: &str) -> Option<(PathBuf, Option<(String, String)>)> {
     let t = text.trim().trim_matches('"');
+    if crate::arch::split(Path::new(t)).is_some() {
+        return Some((PathBuf::from(t), None));
+    }
     let slashed = t.replace('\\', "/");
     let low = slashed.to_ascii_lowercase();
     let (name, rest) = if let Some(r) = slashed.strip_prefix("//") {

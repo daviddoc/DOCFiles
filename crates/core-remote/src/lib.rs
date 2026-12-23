@@ -4,6 +4,7 @@
 //! Todo se llama desde hilos de trabajo: un servidor apagado puede tardar segundos en no contestar.
 
 mod addr;
+pub mod arch;
 mod cache;
 mod ftp;
 mod pool;
@@ -19,7 +20,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 pub use addr::{base, clean, is_remote, is_unc, on_net, uri, up, Addr, Scheme};
-pub use cache::{desk, fetch, leave, sweep};
+pub use cache::{desk, fetch, leave, sweep, tray};
 pub use pool::{forget, init, keep, login, reset, trust};
 
 /// Una cosa dentro de una carpeta del servidor.
@@ -43,8 +44,8 @@ pub(crate) trait Server: Send {
     fn alive(&mut self) -> bool;
     fn list(&mut self, path: &str) -> io::Result<Vec<Item>>;
     fn get(&mut self, path: &str, from: u64, sink: &mut Sink) -> io::Result<()>;
-    /// Escribe el archivo entero, este o no.
-    fn put(&mut self, path: &str, feed: &mut Feed, modified: Option<SystemTime>) -> io::Result<()>;
+    /// Escribe el archivo entero, este o no. `sync`: que el servidor lo pase al disco antes de contestar, si sabe hacerlo.
+    fn put(&mut self, path: &str, feed: &mut Feed, modified: Option<SystemTime>, sync: bool) -> io::Result<()>;
     /// La fecha exacta, si la de la lista no lo es.
     fn modified(&mut self, _: &str) -> Option<SystemTime> {
         None
@@ -99,7 +100,13 @@ pub fn broken(e: &io::Error) -> bool {
     matches!(e.kind(), ConnectionReset | ConnectionAborted | ConnectionRefused | BrokenPipe | NotConnected | TimedOut | WouldBlock | UnexpectedEof | HostUnreachable | NetworkUnreachable | NetworkDown)
 }
 
+pub const READ_ONLY: &str = "Dentro de un archivo comprimido solo se puede mirar y copiar";
+
 fn at(p: &Path) -> io::Result<Addr> {
+    // Leer ya se ha atendido antes de llegar aqui.
+    if arch::is_arch(p) {
+        return Err(io::Error::new(io::ErrorKind::ReadOnlyFilesystem, READ_ONLY));
+    }
     Addr::parse(p).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "la dirección no es válida"))
 }
 
@@ -109,6 +116,9 @@ fn sane(n: &str) -> bool {
 }
 
 pub fn list(p: &Path) -> io::Result<Vec<Item>> {
+    if arch::is_arch(p) {
+        return arch::list(p);
+    }
     let a = at(p)?;
     let mut v = pool::with(&a, true, |s| s.list(&a.path))?;
     v.retain(|i| sane(&i.name));
@@ -117,6 +127,9 @@ pub fn list(p: &Path) -> io::Result<Vec<Item>> {
 
 /// Lo que se sabe de una ruta. La raiz de un servidor es siempre una carpeta.
 pub fn stat(p: &Path) -> io::Result<Item> {
+    if arch::is_arch(p) {
+        return arch::stat(p);
+    }
     let a = at(p)?;
     let (up, name) = a.path.rsplit_once('/').unwrap_or(("", ""));
     let dir = |name: &str| Item { name: name.into(), dir: true, link: false, hidden: false, size: 0, modified: None };
@@ -134,6 +147,9 @@ pub fn stat(p: &Path) -> io::Result<Item> {
 }
 
 pub fn get(p: &Path, from: u64, sink: &mut Sink) -> io::Result<()> {
+    if arch::is_arch(p) {
+        return arch::get(p, from, sink);
+    }
     let a = at(p)?;
     pool::with(&a, false, |s| s.get(&a.path, from, sink))
 }
@@ -142,9 +158,9 @@ pub fn modified(p: &Path, i: &Item) -> Option<SystemTime> {
     let a = at(p).ok()?;
     pool::with(&a, true, |s| Ok(s.modified(&a.path))).ok().flatten().or(i.modified)
 }
-pub fn put(p: &Path, feed: &mut Feed, modified: Option<SystemTime>) -> io::Result<()> {
+pub fn put(p: &Path, feed: &mut Feed, modified: Option<SystemTime>, sync: bool) -> io::Result<()> {
     let a = at(p)?;
-    pool::with(&a, false, |s| s.put(&a.path, feed, modified))
+    pool::with(&a, false, |s| s.put(&a.path, feed, modified, sync))
 }
 pub fn mkdir(p: &Path) -> io::Result<()> {
     let a = at(p)?;

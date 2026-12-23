@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use core_remote::Item;
 
 use crate::journal::Journal;
+use crate::net::Batch;
 use crate::sys::{self, rename_new};
 use crate::undo::{to_trash, Step};
 use crate::{disk, explain, Choice, Conflict, Kind, Progress};
@@ -26,6 +27,10 @@ pub struct Cx<'a> {
     pub touched: BTreeSet<PathBuf>,
     /// Lo que hay en las carpetas de los servidores, segun se van mirando.
     pub seen: HashMap<PathBuf, Vec<Item>>,
+    /// Lo que se va a sacar de archivos comprimidos, todo junto al final.
+    pub batch: Option<Batch>,
+    /// El trabajo en curso borrara los originales.
+    pub sync: bool,
 }
 
 pub fn cut(e: &io::Error) -> bool {
@@ -34,7 +39,7 @@ pub fn cut(e: &io::Error) -> bool {
 
 impl<'a> Cx<'a> {
     pub fn new(p: &'a Progress, j: &'a Journal) -> Self {
-        Self { p, j, errors: Vec::new(), conflicts: Vec::new(), steps: Vec::new(), lasting: false, touched: BTreeSet::new(), seen: HashMap::new() }
+        Self { p, j, errors: Vec::new(), conflicts: Vec::new(), steps: Vec::new(), lasting: false, touched: BTreeSet::new(), seen: HashMap::new(), batch: None, sync: false }
     }
 
     pub fn fail(&mut self, p: &Path, e: &io::Error) {
@@ -53,6 +58,11 @@ impl<'a> Cx<'a> {
             bytes += self.size_net(kind, i, dest);
         }
         self.p.total.fetch_add(bytes, Relaxed);
+        if core_remote::arch::is_arch(dest) {
+            self.fail(dest, &io::Error::other(core_remote::READ_ONLY));
+            return 0;
+        }
+        self.batch = items.iter().any(|i| core_remote::arch::is_arch(i)).then(Batch::default);
         let mut ok = 0;
         for i in items {
             if self.p.check().is_err() {
@@ -66,7 +76,7 @@ impl<'a> Cx<'a> {
                 Err(e) => self.fail(i, &e),
             }
         }
-        ok
+        ok.saturating_sub(self.run_batch())
     }
 
     fn transfer(&mut self, kind: Kind, src: &Path, dir: &Path, name: &OsStr) -> io::Result<()> {
@@ -229,6 +239,7 @@ impl<'a> Cx<'a> {
         let size = |c: &Conflict| if c.kind == Kind::Copy || c.src.parent().map(disk::id) != c.dst.parent().map(disk::id) { tree_size(&c.src, self.p) } else { 0 };
         let far = |c: &Conflict| core_remote::is_remote(&c.src) || core_remote::is_remote(&c.dst);
         self.p.total.fetch_add(list.iter().filter(|(c, h)| *h != Choice::Skip && !far(c)).map(|(c, _)| size(c)).sum(), Relaxed);
+        self.batch = list.iter().any(|(c, _)| core_remote::arch::is_arch(&c.src)).then(Batch::default);
         let mut ok = 0;
         for (c, h) in list {
             if self.p.check().is_err() {
@@ -240,7 +251,7 @@ impl<'a> Cx<'a> {
                 Err(e) => self.fail(&c.src, &e),
             }
         }
-        ok
+        ok.saturating_sub(self.run_batch())
     }
 
     fn resolve_one(&mut self, c: &Conflict, h: Choice) -> io::Result<bool> {
@@ -356,7 +367,8 @@ fn copy_temp(f: &Piece, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
     }
     let tmp = temp_in(f.dst.parent().unwrap_or(Path::new("/")));
     j.temp(&tmp, f.meta.len());
-    sys::copy_file(&f.src, &tmp, p).inspect_err(|_| remove_own(&tmp))?;
+    let check = || if p.verify.load(Relaxed) { crate::check::same(&f.src, None, &tmp, f.meta.len(), p) } else { Ok(()) };
+    sys::copy_file(&f.src, &tmp, p).and_then(|()| check()).inspect_err(|_| remove_own(&tmp))?;
     Ok(tmp)
 }
 

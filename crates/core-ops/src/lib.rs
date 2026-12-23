@@ -5,6 +5,7 @@
 //! 3. Al mover a otro disco, el original se borra al final, solo si todo lo suyo se copio bien y no ha cambiado entretanto.
 
 mod disk;
+mod check;
 mod journal;
 mod net;
 mod queue;
@@ -57,6 +58,8 @@ pub enum Task {
     Save { dir: PathBuf, name: String, data: Vec<u8> },
     /// Traer un archivo de un servidor para abrirlo con otro programa.
     Fetch(PathBuf),
+    /// Sacar cosas de un archivo comprimido a una carpeta de paso, para darselas a otro programa.
+    Out(Vec<PathBuf>),
     Undo { title: String, steps: Vec<Step> },
 }
 
@@ -66,6 +69,10 @@ pub struct Progress {
     pub done: AtomicU64,
     pub cancel: AtomicBool,
     pub pause: AtomicBool,
+    /// Leer cada copia de vuelta y compararla.
+    pub verify: AtomicBool,
+    /// Las copias comprobadas.
+    pub checked: AtomicU64,
 }
 
 impl Progress {
@@ -101,6 +108,13 @@ pub struct Done {
     pub touched: Vec<PathBuf>,
     /// La copia local de lo que se queria abrir, y de donde es.
     pub open: Option<(PathBuf, PathBuf)>,
+    /// Lo pedido con `Out`, y donde ha quedado.
+    pub out: Option<(Vec<PathBuf>, Vec<PathBuf>)>,
+    /// Lo copiado y lo que ha tardado, para decir la velocidad.
+    pub bytes: u64,
+    pub secs: f64,
+    /// Copias comprobadas.
+    pub checked: u64,
 }
 
 /// Donde lo borrado no va a ninguna papelera.

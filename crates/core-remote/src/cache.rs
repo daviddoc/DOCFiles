@@ -48,6 +48,13 @@ pub fn desk() -> io::Result<PathBuf> {
     Ok(d)
 }
 
+/// Una carpeta de paso, que se borra al salir.
+pub fn tray() -> io::Result<PathBuf> {
+    let d = mine().join(N.fetch_add(1, Relaxed).to_string());
+    make(&d)?;
+    Ok(d)
+}
+
 /// Trae un archivo para mirarlo, o da el que ya trajo si no ha cambiado.
 pub fn fetch(p: &Path, i: &Item, old: &dyn Fn() -> bool) -> io::Result<PathBuf> {
     let mut k = KEPT.lock().unwrap_or_else(|e| e.into_inner());

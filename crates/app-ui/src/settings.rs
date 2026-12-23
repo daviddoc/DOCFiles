@@ -1,12 +1,14 @@
 //! El cuadro de ajustes: lo que se cambia sin tener que escribir en `config.toml`.
 
+use std::sync::atomic::Ordering::Relaxed;
+
 use eframe::egui::{self, pos2, vec2, Key, Rect, Sense, Stroke, StrokeKind};
 
 use crate::app::{App, Cmd};
 use crate::view::{line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 const ROW: f32 = 30.0;
-const N: usize = 5;
+const N: usize = 6;
 
 impl App {
     fn setting(&mut self, i: usize) {
@@ -15,6 +17,7 @@ impl App {
             1 => self.found_dirs_first ^= true,
             2 => self.loader.view.hidden ^= true,
             3 => self.last_col ^= true,
+            4 => drop(self.queue.verify.fetch_xor(true, Relaxed)),
             _ => {
                 self.settings = None;
                 match self.cfg.dir.as_ref().map(|d| d.join("config.toml")) {
@@ -48,6 +51,7 @@ impl App {
             ("Carpetas primero en el buscador (Ctrl+F y Ctrl+P)", Some(self.found_dirs_first)),
             ("Mostrar archivos ocultos", Some(v.hidden)),
             ("Vista previa en la última columna", Some(self.last_col)),
+            ("Comprobar cada copia leyéndola de nuevo (tarda más)", Some(self.queue.verify.load(Relaxed))),
             ("Color, atajos y lo demás: abrir config.toml", None),
         ];
         let w = (main.width() - 40.0).min(460.0);

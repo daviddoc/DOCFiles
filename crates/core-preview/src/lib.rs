@@ -282,7 +282,7 @@ fn far(p: &mut Preview, view: View, how: How, dirs: &[PathBuf], old: &dyn Fn() -
         return folder(&p.path, view);
     }
     if i.size > FAR {
-        return Ok(What::Nothing(format!("Pesa más de {} MB: ábrelo para traerlo del servidor", FAR >> 20)));
+        return Ok(What::Nothing(format!("Pesa más de {} MB: {}", FAR >> 20, if core_remote::arch::is_arch(&p.path) { "sácalo para verlo" } else { "ábrelo para traerlo del servidor" })));
     }
     if i.size > 0 {
         p.file = core_remote::fetch(&p.path, &i, old)?;

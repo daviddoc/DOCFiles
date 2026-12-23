@@ -1,11 +1,13 @@
 //! El estado del programa y lo que hace cada orden. El dibujo esta en `view.rs`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use core_remote::arch::is_arch;
 use core_ops::{Choice, Done, Kind, Queue, Step, Task};
 use core_search::Frecency;
 use core_vfs::{SortBy, View, Watcher};
@@ -16,7 +18,7 @@ use platform::{Drive, Place};
 use crate::config::{Action, Config, PaneSession, Session, TabSession};
 use crate::find::{Finder, Mode};
 use crate::preview::{Act, Look};
-use crate::panels::{Clash, DropMenu, Meta};
+use crate::panels::{Clash, DropMenu, Meta, Speed};
 use crate::net::{Connect, Opened};
 use crate::tab::{join, Ask, Loader, PaneLayout, Tab, TabGroup};
 
@@ -69,6 +71,8 @@ pub enum Cmd {
     Visit { side: usize, path: PathBuf, dir: bool, show: bool },
     /// Olvidar lo frecuente.
     Forget,
+    /// Abrir con otro programa, aunque se pueda entrar.
+    OpenOut(PathBuf),
     /// Quitar el filtro de una columna.
     Unfilter(usize, usize),
     /// Identificarse en un servidor.
@@ -123,6 +127,10 @@ pub struct App {
     /// Lo que se ha abierto desde un servidor con otro programa.
     pub opened: Vec<Opened>,
     pub looked: Instant,
+    /// La velocidad de cada trabajo.
+    pub speed: HashMap<u64, Speed>,
+    /// Un arrastre que ha salido de la ventana y espera a que se saquen sus archivos de un comprimido.
+    leaving: Option<Vec<PathBuf>>,
     pub col_w: f32,
     pub queue: Queue,
     watcher: Watcher,
@@ -242,12 +250,14 @@ impl App {
                     }
                 });
             }
-            Queue::new(dir, move |mut d| {
+            let q = Queue::new(dir, move |mut d| {
                 // Las fechas y los tamanos se leen aqui, no en la interfaz.
                 let c = std::mem::take(&mut d.conflicts).into_iter().map(|c| Clash { src: Meta::of(&c.src), dst: Meta::of(&c.dst), c }).collect();
                 let _ = tx.send(Msg::Done(d, c));
                 w();
-            })
+            });
+            q.verify.store(s.comprobar_copias, Relaxed);
+            q
         };
         let watcher = {
             let (tx, w) = (tx.clone(), wake.clone());
@@ -290,7 +300,7 @@ impl App {
         let mut a = Self {
             typing: None, finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
-            places: Vec::new(), drives: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
+            places: Vec::new(), drives: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
@@ -355,7 +365,7 @@ impl App {
                         t.go(&path, &path, &self.loader);
                     }
                 }
-                Msg::Open(p) => self.open(&p),
+                Msg::Open(p) => self.cmds.push(Cmd::Open(p)),
                 Msg::Gone(p) => {
                     self.frequent.forget(&p);
                     self.note(format!("Ya no existe {}", p.display()));
@@ -443,6 +453,9 @@ impl App {
 
     /// Algo soltado en `dest`. Si no se ha dicho con una tecla ni en la configuracion, se pregunta si copiar o mover.
     pub fn receive(&mut self, files: Vec<PathBuf>, dest: PathBuf, mv: Option<bool>, at: Pos2) {
+        let files = dnd::asked(files);
+        // De un comprimido solo se puede copiar: no hay nada que preguntar.
+        let mv = if files.iter().any(|f| is_arch(f)) { Some(false) } else { mv };
         // Lo que ya esta en esa carpeta, o es esa carpeta, no se toca: casi siempre es un arrastre sin querer.
         let files: Vec<PathBuf> = files.into_iter().filter(|f| core_vfs::up(f).as_ref() != Some(&dest) && *f != dest).collect();
         if files.is_empty() {
@@ -491,6 +504,7 @@ impl App {
             return;
         };
         let (files, _) = if mime == dnd::URI { dnd::parse_uris(&data) } else { Default::default() };
+        let files = dnd::asked(files);
         if !files.is_empty() {
             if cut {
                 // Solo se puede mover una vez.
@@ -535,6 +549,9 @@ impl App {
         if !ok || same || i.text.trim().is_empty() {
             return;
         }
+        if is_arch(&i.place) {
+            return self.note(core_remote::READ_ONLY);
+        }
         let Some(from) = &i.from else {
             return self.queue.add(Task::Create { dir: i.place, text: i.text });
         };
@@ -551,6 +568,21 @@ impl App {
     }
 
     fn finished(&mut self, d: Done, clashes: Vec<Clash>) {
+        if let Some((asked, got)) = d.out {
+            if got.is_empty() && self.clip.is_some() {
+                self.note("Dentro de DOCFiles puedes pegarlo; para otro programa es mucho, o no se ha podido sacar: sácalo antes a una carpeta");
+            }
+            let ours = matches!(&self.clip, Some(Clip::Files { paths, .. }) if *paths == asked);
+            dnd::given(asked.clone(), got.clone());
+            if cfg!(windows) && ours && !got.is_empty() {
+                self.dnd.copy(Clip::Files { paths: got.clone(), cut: false });
+            }
+            if self.leaving.take().is_some_and(|l| l == asked) && !got.is_empty() {
+                self.release_pointer = true;
+                self.dnd.start(&got);
+            }
+            return;
+        }
         // Donde no hay avisos del sistema (red), se releen las carpetas tocadas.
         let up = |p: &Path| core_vfs::up(p);
         self.dirty.extend(d.touched.iter().cloned());
@@ -569,7 +601,16 @@ impl App {
             (_, true, _) => format!("Deshecho: {name}"),
             (_, _, 0) if d.errors.is_empty() && clashes.is_empty() => format!("Sin cambios: {name}"),
             (_, _, 0) => name.to_string(),
-            _ => format!("Hecho: {name}"),
+            _ => {
+                let mut s = format!("Hecho: {name}");
+                // Con poco, la velocidad no dice nada.
+                if d.bytes >= 5 << 20 && d.checked == 0 && d.secs > 0.0 {
+                    s += &format!(" ({} a {}/s)", crate::view::size(d.bytes), crate::view::size((d.bytes as f64 / d.secs) as u64));
+                } else if d.checked > 0 {
+                    s += &format!(" ({})", plural(d.checked as usize, "copia comprobada", "copias comprobadas"));
+                }
+                s
+            }
         };
         if !clashes.is_empty() {
             s += &format!(". {} por decidir", plural(clashes.len(), "nombre repetido", "nombres repetidos"));
@@ -728,7 +769,8 @@ impl App {
                     let c = t.col();
                     if c.cursor.and_then(|i| c.entries.get(i)).is_some_and(|e| e.dir) {
                         t.right(l);
-                    } else {
+                    } else if !t.into(l) {
+                        let c = t.col();
                         // Un Intro con cientos de archivos elegidos no debe abrir cientos de ventanas.
                         let files = c.selected();
                         self.cmds.extend(files.into_iter().take(10).map(Cmd::Open));
@@ -748,7 +790,16 @@ impl App {
         }
     }
 
+    /// Va sacando de los comprimidos lo que quiza pida otro programa.
+    fn take_out(&mut self, paths: &[PathBuf]) {
+        if paths.iter().any(|p| is_arch(p)) {
+            self.queue.add(Task::Out(paths.to_vec()));
+        }
+    }
+
     pub fn clip_files(&mut self, paths: Vec<PathBuf>, cut: bool) {
+        let cut = cut && !paths.iter().any(|p| is_arch(p));
+        self.take_out(&paths);
         let what = if let [p] = &paths[..] { format!("«{}»", crate::tab::name_of(p)) } else { plural(paths.len(), "elemento", "elementos") };
         self.note(format!("{} {what}", if cut { "Para mover:" } else { "Para copiar:" }));
         self.cut = if cut { paths.iter().cloned().collect() } else { HashSet::new() };
@@ -818,7 +869,7 @@ impl App {
     pub fn open(&mut self, p: &Path) {
         self.quick = false;
         if core_remote::is_remote(p) {
-            self.note(format!("Trayendo «{}» del servidor…", crate::tab::name_of(p)));
+            self.note(format!("{} «{}»…", if is_arch(p) { "Sacando" } else { "Trayendo del servidor" }, crate::tab::name_of(p)));
             return self.queue.add(Task::Fetch(p.into()));
         }
         match platform::open(p) {
@@ -919,6 +970,7 @@ impl App {
                 }
                 self.clip_paths(&paths);
             }
+            Action::Paste | Action::Rename | Action::New | Action::Trash | Action::Delete if is_arch(self.tab().dir()) => self.note(core_remote::READ_ONLY),
             Action::Paste => {
                 self.paste_to = Some(self.tab().dir().to_path_buf());
                 if !self.dnd.paste() {
@@ -1008,7 +1060,19 @@ impl App {
                 t.active = col;
                 t.follow(col, l);
             }
-            Cmd::Open(p) => self.open(&p),
+            // Un comprimido es una carpeta, venga la orden de donde venga.
+            Cmd::Open(p) => {
+                let f = self.focus;
+                let t = self.layout.group(f).tab();
+                if t.col().selected() == [p.clone()] && t.into(l) {
+                    return;
+                }
+                match core_remote::arch::enter(&p) {
+                    Some(z) => self.run(Cmd::Go(f, z)),
+                    None => self.open(&p),
+                }
+            }
+            Cmd::OpenOut(p) => self.open(&p),
             Cmd::Visit { side, path, dir, show } => {
                 let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
                 // Puede estar en un disco de red apagado: se mira fuera de la interfaz.
@@ -1101,6 +1165,7 @@ impl App {
             Cmd::Drag(paths) => {
                 self.log.push(format!("{:>7.1} s  se arrastra {}", self.t0.elapsed().as_secs_f32(), plural(paths.len(), "elemento", "elementos")));
                 if self.dnd.from_the_start() {
+                    self.take_out(&paths);
                     self.dnd.start(&paths);
                     self.release_pointer = true;
                 } else {
@@ -1150,6 +1215,10 @@ impl App {
 
     /// Arrastre dentro de la ventana en Windows y X11; al salir de ella pasa a llevarlo el sistema.
     fn inner_drag(&mut self) {
+        if self.leaving.is_some() && !self.ctx.input(|i| i.pointer.primary_down()) {
+            self.leaving = None;
+            self.note("Los archivos aún se estaban sacando del comprimido: prueba otra vez");
+        }
         if self.drag.is_none() {
             return;
         }
@@ -1174,7 +1243,10 @@ impl App {
             None => {
                 let files = self.drag.take().unwrap();
                 self.log.push(format!("{:>7.1} s  sale de la ventana ({pos:?})", self.t0.elapsed().as_secs_f32()));
-                if cfg!(windows) && files.iter().any(|f| core_remote::is_remote(f)) {
+                if files.iter().any(|f| is_arch(f)) {
+                    self.take_out(&files);
+                    self.leaving = Some(files);
+                } else if cfg!(windows) && files.iter().any(|f| core_remote::is_remote(f)) {
                     self.note("Windows no deja arrastrar a otro programa lo que está en un FTP: cópialo antes a una carpeta tuya");
                 } else if self.dnd.error().is_none() {
                     self.release_pointer = true;
@@ -1230,6 +1302,7 @@ impl App {
             descendente: v.desc,
             carpetas_primero: v.dirs_first,
             buscador_carpetas_primero: self.found_dirs_first,
+            comprobar_copias: self.queue.verify.load(Relaxed),
             vista_previa: self.last_col,
             ancho_columna: self.col_w,
             proporcion: if let PaneLayout::Split { ratio, .. } = self.layout { ratio } else { self.saved.proporcion },

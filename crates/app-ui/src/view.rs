@@ -387,7 +387,7 @@ impl App {
                             let resp = ui.interact(b.intersect(clip), ui.scope_id().with(("entrar", col.id)), Sense::click());
                             let p = ui.painter().with_clip_rect(clip);
                             p.rect(b, 0.0, if resp.hovered() { HOVER } else { BG2 }, Stroke::new(1.0, accent), StrokeKind::Inside);
-                            p.text(b.center(), Align2::CENTER_CENTER, "Identificarse…", sans(12.5), TEXT);
+                            p.text(b.center(), Align2::CENTER_CENTER, if matches!(col.ask, Some(crate::tab::Ask::Key(_))) { "Contraseña…" } else { "Identificarse…" }, sans(12.5), TEXT);
                             if resp.clicked() {
                                 self.cmds.push(Cmd::Login(col.dir.clone()));
                             }
@@ -398,6 +398,7 @@ impl App {
                                 (None, true) if !col.filter.is_empty() => "Nada coincide con el filtro".into(),
                                 (None, true) => "Carpeta vacía".into(),
                                 (None, false) if core_remote::on_net(&col.dir) => "Conectando…".into(),
+                                (None, false) if core_remote::arch::is_arch(&col.dir) => "Leyendo…".into(),
                                 (None, false) => String::new(),
                             };
                             line(&ui.painter().with_clip_rect(clip), pos2(list.left() + 12.0, list.top() + 16.0), &msg, sans(12.5), DIM, list.width() - 20.0);
@@ -502,14 +503,23 @@ impl App {
                                                 self.cmds.push(Cmd::Favorite(path()));
                                             }
                                         }
+                                        let inside = (!e.dir).then(|| core_remote::arch::enter(&path())).flatten();
+                                        if let Some(z) = &inside {
+                                            if ui.button("Entrar").clicked() {
+                                                self.cmds.push(Cmd::Open(path()));
+                                            }
+                                            if ui.button("Abrir en otra pestaña").clicked() {
+                                                self.cmds.push(Cmd::NewTab(side, z.clone()));
+                                            }
+                                        }
                                         for (t, a) in [("Cortar", Action::Cut), ("Copiar", Action::Copy), ("Pegar", Action::Paste), ("Renombrar", Action::Rename), ("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf), ("Llevar a la papelera", Action::Trash)] {
                                             if ui.button(t).clicked() {
                                                 self.cmds.push(Cmd::Do(a));
                                             }
                                         }
                                         ui.separator();
-                                        if ui.button(if e.dir { "Abrir con el programa del sistema" } else { "Abrir" }).clicked() {
-                                            self.cmds.push(Cmd::Open(path()));
+                                        if ui.button(if e.dir || inside.is_some() { "Abrir con el programa del sistema" } else { "Abrir" }).clicked() {
+                                            self.cmds.push(Cmd::OpenOut(path()));
                                         }
                                     });
                                     if cut && !busy {
@@ -698,7 +708,8 @@ impl App {
             p.rect_filled(bar, 0.0, LINE);
             p.rect_filled(bar.with_max_x(bar.left() + bar.width() * (done as f32 / total.max(1) as f32).min(1.0)), 0.0, self.cfg.accent);
             let paused = jobs.iter().any(|j| j.progress.pause.load(Relaxed));
-            let s = format!("{}{}", plural(jobs.len(), "trabajo", "trabajos"), if paused { ", en pausa" } else { "" });
+            let rate = self.speed.values().map(|s| s.rate).sum::<f64>();
+            let s = format!("{}{}", plural(jobs.len(), "trabajo", "trabajos"), if paused { ", en pausa".into() } else if rate > 0.0 { format!(", {}/s", size(rate as u64)) } else { String::new() });
             let g = p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, s, sans(12.5), TEXT);
             right = g.left() - 14.0;
             let b = ui.interact(r.with_min_x(right), ui.scope_id().with("trabajos"), Sense::click()).on_hover_text("Ver, pausar o cancelar");

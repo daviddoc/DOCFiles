@@ -548,7 +548,7 @@ impl Server for Ftp {
         self.why(r)
     }
 
-    fn put(&mut self, path: &str, feed: &mut Feed, modified: Option<SystemTime>) -> io::Result<()> {
+    fn put(&mut self, path: &str, feed: &mut Feed, modified: Option<SystemTime>, _: bool) -> io::Result<()> {
         let p = self.full(path);
         let t = self.s.data(&format!("STOR {p}"), 0);
         let mut t = self.why(t)?;

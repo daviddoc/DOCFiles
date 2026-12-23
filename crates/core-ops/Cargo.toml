@@ -7,6 +7,8 @@ license.workspace = true
 [dependencies]
 core-remote = { path = "../core-remote" }
 trash = "5.4"
+# «pure»: sin compilar ensamblador; usa igual las instrucciones del procesador.
+blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

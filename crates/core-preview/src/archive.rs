@@ -1,6 +1,6 @@
 //! Lo que lleva dentro un archivo comprimido, sin sacarlo.
 
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, Read};
 use std::path::Path;
 
 use crate::{Guard, Names};
@@ -17,23 +17,7 @@ pub fn list(path: &Path, name: &str, head: &[u8], mut f: Guard<'_>) -> Option<io
     if head.starts_with(b"7z\xBC\xAF\x27\x1C") || head.starts_with(b"Rar!\x1A\x07") {
         return Some(packed(path));
     }
-    let tar = head.get(257..262) == Some(b"ustar") || name.ends_with(".tar");
-    let inner = [".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz", ".tar.zst", ".tzst"].iter().any(|e| name.ends_with(e));
-    if !tar && !inner {
-        return None;
-    }
-    if let Err(e) = f.seek(SeekFrom::Start(0)) {
-        return Some(Err(e));
-    }
-    let f = BufReader::with_capacity(1 << 16, f);
-    Some(match head {
-        _ if tar => untar(f),
-        [0x1F, 0x8B, ..] => untar(flate2::read::MultiGzDecoder::new(f)),
-        [b'B', b'Z', b'h', ..] => untar(bzip2::read::MultiBzDecoder::new(f)),
-        [0xFD, b'7', b'z', b'X', ..] => untar(lzma_rust2::XzReader::new(f, true)),
-        [0x28, 0xB5, 0x2F, 0xFD, ..] => zstd::Decoder::new(f).and_then(untar),
-        _ => Err(io::Error::other("no tiene la forma esperada")),
-    })
+    core_remote::arch::tar_stream(f, head, name).map(|r| r.and_then(untar))
 }
 
 fn packed(p: &Path) -> io::Result<Names> {

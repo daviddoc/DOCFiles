@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use core_ops::{Conflict, Kind};
-use core_remote::{is_remote, is_unc, Addr, Cert, Scheme};
+use core_remote::{arch, is_remote, is_unc, Addr, Cert, Scheme};
 use eframe::egui::{self, vec2, Align2, Button, Key, Rect, RichText, Stroke, TextEdit};
 
 use crate::app::{App, Msg};
@@ -24,6 +24,8 @@ pub struct Connect {
     cert: Option<Cert>,
     busy: bool,
     fresh: bool,
+    /// Es la contraseña de un archivo comprimido.
+    zip: bool,
     /// Es para una carpeta concreta que no se ha podido leer: la direccion no se toca.
     fixed: bool,
 }
@@ -34,7 +36,7 @@ impl Connect {
     }
     pub fn to(p: PathBuf) -> Self {
         let user = Addr::parse(&p).and_then(|a| a.user).unwrap_or_default();
-        Self { addr: p.display().to_string(), user, fixed: true, ..Self::new() }
+        Self { zip: arch::is_arch(&p), addr: p.display().to_string(), user, fixed: true, ..Self::new() }
     }
 }
 
@@ -53,6 +55,9 @@ fn mark(p: &Path) -> Option<Mark> {
 }
 
 fn root(p: &Path) -> PathBuf {
+    if let Some(z) = arch::split(p).and_then(|(f, _)| arch::enter(&f)) {
+        return z;
+    }
     Addr::parse(p).map_or_else(|| std::iter::successors(Some(p.to_path_buf()), |d| core_vfs::up(d)).last().unwrap(), |a| a.root())
 }
 
@@ -70,7 +75,7 @@ pub fn title(p: &Path) -> String {
 impl App {
     fn add_server(&mut self, p: &Path) {
         let r = root(p);
-        if (is_remote(&r) || is_unc(&r)) && !self.servers.contains(&r) {
+        if !arch::is_arch(&r) && (is_remote(&r) || is_unc(&r)) && !self.servers.contains(&r) {
             self.servers.push(r);
         }
     }
@@ -143,12 +148,13 @@ impl App {
         let (user, pass, keep) = (c.user.trim().to_string(), c.pass.clone(), c.keep);
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let r = core_remote::login(&p, &user, &pass);
+            let zip = arch::is_arch(&p);
+            let r = if zip { arch::unlock(&p, &pass) } else { core_remote::login(&p, &user, &pass) };
             let ok = r.is_ok();
             let _ = tx.send(Msg::Entered(p.clone(), r));
             ctx.request_repaint();
             // Despues de entrar: la cartera puede estar cerrada y pedir su clave.
-            if ok && keep && !user.is_empty() && !core_remote::keep(&p, &user, &pass) {
+            if ok && keep && !zip && !user.is_empty() && !core_remote::keep(&p, &user, &pass) {
                 let _ = tx.send(Msg::Note("No se ha podido guardar la contraseña: DOCFiles la recordará hasta que lo cierres".into()));
                 ctx.request_repaint();
             }
@@ -169,8 +175,8 @@ impl App {
             Ok(()) => {
                 self.connect = None;
                 self.add_server(&p);
-                self.note(format!("Conectado con {}", title(&p)));
                 let r = root(&p);
+                self.note(format!("{} {}", if arch::is_arch(&r) { "Abierto" } else { "Conectado con" }, title(&r)));
                 let l = &self.loader;
                 let mut any = false;
                 for c in self.layout.tabs_mut().flat_map(|t| t.cols.iter_mut()).filter(|c| c.dir.starts_with(&r) && (c.error.is_some() || !c.loaded)) {
@@ -191,7 +197,8 @@ impl App {
 
     /// Lo abierto desde un servidor ya esta aqui.
     pub fn open_copy(&mut self, local: &Path, remote: &Path) {
-        if let Some(seen) = mark(local) {
+        // Lo de dentro de un comprimido no se puede devolver a su sitio.
+        if let Some(seen) = mark(local).filter(|_| !arch::is_arch(remote)) {
             self.opened.push(Opened { local: local.into(), remote: remote.into(), seen, maybe: None });
         }
         self.frequent.visit(remote, false);
@@ -240,32 +247,34 @@ impl App {
             egui::Frame::NONE.fill(BG2).stroke(Stroke::new(1.0, accent)).inner_margin(16).show(ui, |ui| {
                 ui.set_width(w - 32.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(RichText::new(if c.fixed { "Identificarse en el servidor" } else { "Conectar con un servidor" }).size(14.0).color(TEXT));
+                ui.label(RichText::new(if c.zip { format!("Contraseña de «{}»", title(&root(Path::new(&c.addr)))) } else if c.fixed { "Identificarse en el servidor".into() } else { "Conectar con un servidor".into() }).size(14.0).color(TEXT));
                 ui.add_space(4.0);
                 let field = |ui: &mut egui::Ui, name: &str, text: &mut String, hint: &str, secret: bool, on: bool| {
                     ui.label(RichText::new(name).size(12.0).color(DIM));
                     ui.add_enabled(on, TextEdit::singleline(text).hint_text(hint).password(secret).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(6, 5)))
                 };
                 let busy = c.busy;
-                let a = field(ui, "Dirección", &mut c.addr, "smb://nas, ftp://nas o ftps://nas", false, !c.fixed && !busy);
-                let u = field(ui, "Usuario", &mut c.user, "En blanco, como invitado", false, !busy);
+                let a = (!c.zip).then(|| field(ui, "Dirección", &mut c.addr, "smb://nas, ftp://nas o ftps://nas", false, !c.fixed && !busy));
+                let u = (!c.zip).then(|| field(ui, "Usuario", &mut c.user, "En blanco, como invitado", false, !busy));
                 let p = field(ui, "Contraseña", &mut c.pass, "", true, !busy);
                 if fresh {
-                    if !c.user.is_empty() && (c.fixed || !c.error.is_empty()) {
+                    let next = if c.zip || !c.user.is_empty() && (c.fixed || !c.error.is_empty()) {
                         // Tras un fallo, lo siguiente es escribir otra vez la contraseña.
                         let mut st = egui::TextEdit::load_state(ui.ctx(), p.id).unwrap_or_default();
                         let end = egui::text::CCursor::new(c.pass.chars().count());
                         st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
                         st.store(ui.ctx(), p.id);
-                        p
+                        Some(p)
                     } else if c.fixed {
                         u
                     } else {
                         a
-                    }
-                    .request_focus();
+                    };
+                    next.inspect(|r| r.request_focus());
                 }
-                ui.checkbox(&mut c.keep, if cfg!(windows) { "Guardar la contraseña en el Administrador de credenciales" } else { "Guardar la contraseña en la cartera del sistema" });
+                if !c.zip {
+                    ui.checkbox(&mut c.keep, if cfg!(windows) { "Guardar la contraseña en el Administrador de credenciales" } else { "Guardar la contraseña en la cartera del sistema" });
+                }
                 if c.addr.trim_start().to_ascii_lowercase().starts_with("ftp:") {
                     ui.label(RichText::new("Con FTP sin cifrar, la contraseña y los archivos se pueden leer desde la misma red. Si tu servidor lo admite, usa ftps://").size(12.0).color(DIM));
                 }
@@ -278,7 +287,7 @@ impl App {
                 }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    let text = if busy { "Conectando…" } else if c.cert.is_some() { "Confiar y conectar" } else { "Conectar (Intro)" };
+                    let text = if busy { if c.zip { "Abriendo…" } else { "Conectando…" } } else if c.zip { "Abrir (Intro)" } else if c.cert.is_some() { "Confiar y conectar" } else { "Conectar (Intro)" };
                     go = ui.add_enabled(!busy, Button::new(text)).clicked();
                     close = ui.button("Cancelar (Esc)").clicked();
                 });
@@ -315,6 +324,7 @@ impl Connect {
         match a {
             Ask::Login(l) => self.error = if l.wrong { "Usuario o contraseña incorrectos" } else { "Hace falta usuario y contraseña" }.into(),
             Ask::Trust(c) => self.cert = Some(c),
+            Ask::Key(k) => self.error = if k.wrong { "La contraseña no es esa" } else { "" }.into(),
         }
     }
 }

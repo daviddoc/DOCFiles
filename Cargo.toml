@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["prototipos"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/daviddoc/DOCFiles"
@@ -16,3 +16,41 @@ codegen-units = 1
 # Un archivo estropeado puede hacer fallar al que lo dibuja: se recoge ahi y el programa sigue. Cualquier otro fallo si lo cierra.
 panic = "unwind"
 strip = true
+
+# Lo que cifra, firma, descomprime y comprueba: compilado para ocupar poco, iba a una quinta parte de la velocidad.
+[profile.release.package.smb2]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+[profile.release.package.ccm]
+opt-level = 3
+[profile.release.package.cmac]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.hmac]
+opt-level = 3
+[profile.release.package.polyval]
+opt-level = 3
+[profile.release.package.ghash]
+opt-level = 3
+[profile.release.package.ctr]
+opt-level = 3
+[profile.release.package.rarchive]
+opt-level = 3
+[profile.release.package.zlib-rs]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.lzma-rust2]
+opt-level = 3
+[profile.release.package.zstd-sys]
+opt-level = 3
+[profile.release.package.libbz2-rs-sys]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package.blake3]
+opt-level = 3

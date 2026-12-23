@@ -275,6 +275,7 @@ pub struct Session {
     pub descendente: bool,
     pub carpetas_primero: bool,
     pub buscador_carpetas_primero: bool,
+    pub comprobar_copias: bool,
     pub vista_previa: bool,
     pub ancho_columna: f32,
     pub proporcion: f32,
@@ -304,7 +305,7 @@ pub struct TabSession {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, vista_previa: true, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, paneles: Vec::new() }
     }
 }
 

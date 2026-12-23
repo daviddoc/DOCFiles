@@ -38,7 +38,7 @@ pub fn connect(a: &Addr, acc: Option<(String, String)>) -> io::Result<Box<dyn Se
     let guest = acc.is_none();
     let (user, pass) = acc.unwrap_or_default();
     let (domain, user) = user.split_once('\\').map_or((String::new(), user.clone()), |(d, u)| (d.into(), u.into()));
-    let conf = ClientConfig { addr: at, timeout: Duration::from_secs(8), username: user, password: pass, domain, ..Default::default() };
+    let conf = ClientConfig { addr: at, timeout: Duration::from_secs(8), username: user, password: pass, domain, compression: false, ..Default::default() };
     let c = rt().block_on(SmbClient::connect(conf)).map_err(|e| match e.kind() {
         K::AuthRequired | K::GuestSessionRefused | K::AccessDenied | K::SigningRequired => need(!guest),
         K::ConnectionLost | K::InvalidData | K::Unsupported => io::Error::new(io::ErrorKind::Unsupported, format!("«{}» no habla SMB 2 ni 3 ({e})", a.host)),
@@ -123,6 +123,14 @@ impl Server for Smb {
     }
 
     fn get(&mut self, path: &str, from: u64, sink: &mut Sink) -> io::Result<()> {
+        if from == 0 {
+            // Pide por adelantado cada vez mas, segun lo que de de si la red.
+            let mut d = at!(self, path, |c, t, p| c.open_file_download(t, p).await)?;
+            while let Some(b) = rt().block_on(d.next_chunk()) {
+                sink(&b.map_err(|e| self.why(e))?)?;
+            }
+            return Ok(());
+        }
         let r = at!(self, path, |c, t, p| c.open_file_reader(t, p).await)?;
         let (size, mut pos) = (r.size(), from);
         while pos < size {
@@ -144,7 +152,7 @@ impl Server for Smb {
         Ok(())
     }
 
-    fn put(&mut self, path: &str, feed: &mut Feed, modified: Option<SystemTime>) -> io::Result<()> {
+    fn put(&mut self, path: &str, feed: &mut Feed, modified: Option<SystemTime>, sync: bool) -> io::Result<()> {
         let mut w = at!(self, path, |c, t, p| c.create_file_writer(t, p).await)?;
         let mut b = vec![0; PART as usize];
         loop {
@@ -157,11 +165,16 @@ impl Server for Smb {
                 }
             }
         }
-        rt().block_on(w.finish()).map_err(|e| self.why(e))?;
-        if let Some(m) = modified {
-            let _ = at!(self, path, |c, t, p| c.set_times(t, p, FileTimes::new().set_modified(m)).await);
+        // Poner la fecha espera a que el servidor confirme todo lo escrito. Cerrar despues sin `finish` ahorra obligarle a pasarlo al disco,
+        // que con archivos pequeños es casi todo el tiempo; hace falta solo si a continuacion se va a borrar el original.
+        if let (Some(m), false) = (modified, sync) {
+            if rt().block_on(w.set_times(FileTimes::new().set_modified(m))).is_ok() {
+                return rt().block_on(w.abort()).map(|_| ()).map_err(|e| self.why(e));
+            }
+        } else if let Some(m) = modified {
+            let _ = rt().block_on(w.set_times(FileTimes::new().set_modified(m)));
         }
-        Ok(())
+        rt().block_on(w.finish()).map(|_| ()).map_err(|e| self.why(e))
     }
 
     fn mkdir(&mut self, path: &str) -> io::Result<()> {

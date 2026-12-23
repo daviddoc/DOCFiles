@@ -10,8 +10,11 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use blake3::Hasher;
+use core_remote::arch::{self, is_arch};
 use core_remote::{self as remote, broken, is_remote, Addr, Item, Scheme};
 
+use crate::check;
 use crate::journal::Journal;
 use crate::queue::parts;
 use crate::sys::{self, rename_new};
@@ -23,14 +26,25 @@ use crate::{valid_name, Choice, Conflict, Kind, Progress};
 const TRIES: u32 = 3;
 
 struct One {
+    /// Se va a borrar el original: que el destino lo tenga de verdad en su disco.
+    sync: bool,
     src: PathBuf,
     dst: PathBuf,
     item: Item,
 }
 
+#[derive(Default)]
 struct Plan {
     dirs: Vec<One>,
     files: Vec<One>,
+}
+
+/// Lo que sale de archivos comprimidos se junta para sacarlo de una pasada.
+#[derive(Default)]
+pub struct Batch {
+    plan: Plan,
+    /// Lo pedido: el resto cuelga de ello.
+    tops: Vec<PathBuf>,
 }
 
 fn other(s: &str) -> io::Error {
@@ -133,6 +147,9 @@ impl Cx<'_> {
         self.p.check()?;
         let i = self.look(src)?.ok_or(io::ErrorKind::NotFound)?;
         let dst = dir.join(n);
+        if kind == Kind::Move && is_arch(src) {
+            return Err(other("de un archivo comprimido se puede copiar, pero no mover"));
+        }
         if i.dir && dir.starts_with(src) {
             return Err(other("una carpeta no cabe dentro de sí misma"));
         }
@@ -208,10 +225,17 @@ impl Cx<'_> {
                 Err(e) => return Err(e),
             }
         }
-        let mut plan = Plan { dirs: Vec::new(), files: Vec::new() };
+        let mut plan = Plan::default();
+        self.sync = kind == Kind::Move;
         self.plan(&mut plan, src, dst, i.clone(), true)?;
         self.touch(dst);
-        let errors = self.copy_net(&plan, i.dir)?;
+        if let Some(b) = self.batch.as_mut().filter(|_| is_arch(src)) {
+            b.plan.dirs.append(&mut plan.dirs);
+            b.plan.files.append(&mut plan.files);
+            b.tops.push(dst.into());
+            return Ok(());
+        }
+        let errors = self.copy_net(&plan, i.dir, &[dst.to_path_buf()])?;
         if kind == Kind::Copy {
             return Ok(());
         }
@@ -230,8 +254,12 @@ impl Cx<'_> {
             self.errors.push(format!("{}: es un enlace a una carpeta y no se ha copiado", src.display()));
             return Ok(());
         }
+        if item.link && is_arch(src) {
+            self.errors.push(format!("{}: es un enlace y no se ha sacado", src.display()));
+            return Ok(());
+        }
         let dir = item.dir;
-        let one = One { src: src.into(), dst: dst.into(), item };
+        let one = One { sync: self.sync, src: src.into(), dst: dst.into(), item };
         if !dir {
             plan.files.push(one);
             return Ok(());
@@ -244,24 +272,39 @@ impl Cx<'_> {
         Ok(())
     }
 
-    fn copy_net(&mut self, plan: &Plan, folder: bool) -> io::Result<bool> {
+    /// Saca lo juntado. Devuelve cuantos de los pedidos han fallado.
+    pub fn run_batch(&mut self) -> usize {
+        let Some(b) = self.batch.take().filter(|b| !b.tops.is_empty()) else { return 0 };
         let before = self.errors.len();
-        for (n, d) in plan.dirs.iter().enumerate() {
+        if let Err(e) = self.copy_net(&b.plan, true, &b.tops) {
+            if !cut(&e) {
+                self.errors.push(crate::explain(&e));
+            }
+        }
+        (self.errors.len() - before).min(b.tops.len())
+    }
+
+    /// `folder`: los errores se apuntan uno a uno; si no, el de su unico archivo es el del trabajo. `tops`: lo pedido.
+    fn copy_net(&mut self, plan: &Plan, folder: bool, tops: &[PathBuf]) -> io::Result<bool> {
+        let before = self.errors.len();
+        for d in &plan.dirs {
             self.p.check()?;
             if is_remote(&d.dst) {
                 remote::mkdir(&d.dst)?;
                 self.lasting = true;
             } else {
                 fs::create_dir(&d.dst)?;
-                if n == 0 {
+                if tops.contains(&d.dst) {
                     self.steps.push(Step::Created(d.dst.clone()));
                 }
             }
         }
         let (next, errors) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
         let (p, j) = (self.p, self.j);
+        let (packed, files): (Vec<&One>, Vec<&One>) = plan.files.iter().partition(|f| is_arch(&f.src));
+        let r = pull(&packed, p, j, &errors);
         let work = || {
-            while let Some(f) = plan.files.get(next.fetch_add(1, Relaxed)) {
+            while let Some(&f) = files.get(next.fetch_add(1, Relaxed)) {
                 match temp_net(f, p, j).and_then(|t| place(&t, &f.dst, false)) {
                     Err(e) if cut(&e) => break,
                     Err(e) => errors.lock().unwrap().push((f, e)),
@@ -270,13 +313,18 @@ impl Cx<'_> {
             }
         };
         // Con archivos pequeños casi todo es esperar respuestas: varios a la vez. De servidor a servidor harian falta el doble de conexiones.
-        let n = if plan.files.len() < 6 || plan.files.iter().any(|f| is_remote(&f.src) && is_remote(&f.dst)) { 1 } else { 3 };
+        let n = if files.len() < 6 || plan.files.iter().any(|f| is_remote(&f.src) && is_remote(&f.dst)) { 1 } else { 3 };
         std::thread::scope(|s| {
             (1..n).for_each(|_| drop(s.spawn(work)));
             work();
         });
         self.p.check()?;
         let mut errors = errors.into_inner().unwrap();
+        // Lo que haya salido antes de un fallo general se queda, y se puede deshacer.
+        for f in packed.iter().filter(|f| !is_remote(&f.dst) && tops.contains(&f.dst) && fs::symlink_metadata(&f.dst).is_ok()) {
+            self.steps.push(Step::Created(f.dst.clone()));
+        }
+        r?;
         // Lo subido se comprueba con lo que el servidor dice que tiene.
         let up: BTreeSet<&Path> = plan.files.iter().filter(|f| is_remote(&f.dst)).filter_map(|f| f.dst.parent()).collect();
         for d in up {
@@ -294,7 +342,7 @@ impl Cx<'_> {
             if let Some((_, e)) = errors.into_iter().next() {
                 return Err(e);
             }
-            if !is_remote(&plan.files[0].dst) {
+            if !is_remote(&plan.files[0].dst) && packed.is_empty() {
                 self.steps.push(Step::Created(plan.files[0].dst.clone()));
             }
             return Ok(false);
@@ -376,7 +424,7 @@ impl Cx<'_> {
             }
         }
         // Primero la copia entera al lado.
-        let f = One { src: c.src.clone(), dst: c.dst.clone(), item: i };
+        let f = One { sync: c.kind == Kind::Move, src: c.src.clone(), dst: c.dst.clone(), item: i };
         let t = temp_net(&f, self.p, self.j)?;
         if is_remote(&c.dst) {
             place(&t, &c.dst, true)?;
@@ -457,7 +505,7 @@ impl Cx<'_> {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
             if last && !folder {
-                remote::put(&at, &mut |_| Ok(0), None)?;
+                remote::put(&at, &mut |_| Ok(0), None, true)?;
             } else if there.is_none() {
                 remote::mkdir(&at)?;
             }
@@ -475,7 +523,7 @@ impl Cx<'_> {
             }
             let t = temp_in(dir);
             let mut left = data;
-            remote::put(&t, &mut |b| left.read(b), None).and_then(|()| place(&t, &to, false)).inspect_err(|_| drop(remote::remove(&t, false)))?;
+            remote::put(&t, &mut |b| left.read(b), None, true).and_then(|()| place(&t, &to, false)).inspect_err(|_| drop(remote::remove(&t, false)))?;
             self.lasting = true;
             self.touch(&to);
             return Ok(to);
@@ -488,7 +536,7 @@ impl Cx<'_> {
         let item = self.look(p)?.ok_or(io::ErrorKind::NotFound)?;
         self.p.total.fetch_add(item.size, Relaxed);
         let dst = remote::desk()?.join(clean_name(&item.name));
-        let f = One { src: p.into(), dst: dst.clone(), item };
+        let f = One { sync: false, src: p.into(), dst: dst.clone(), item };
         place(&temp_net(&f, self.p, self.j)?, &dst, false)?;
         Ok(dst)
     }
@@ -502,16 +550,91 @@ fn place(t: &Path, to: &Path, replace: bool) -> io::Result<()> {
     rename_new(t, to).inspect_err(|_| remove_own(t))
 }
 
+/// Saca de sus archivos comprimidos lo que haya en `files`.
+fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'a One, io::Error)>>) -> io::Result<()> {
+    struct Pull<'a, 'b> {
+        files: Vec<&'a One>,
+        temps: Vec<PathBuf>,
+        seen: Vec<Mutex<Hasher>>,
+        p: &'b Progress,
+        j: &'b Journal,
+        errors: &'b Mutex<Vec<(&'a One, io::Error)>>,
+    }
+    impl Pull<'_, '_> {
+        fn land(&self, n: usize, w: File) -> io::Result<()> {
+            let (f, t) = (self.files[n], &self.temps[n]);
+            if let Some(m) = f.item.modified {
+                let _ = w.set_modified(m);
+            }
+            drop(w);
+            if self.p.verify.load(Relaxed) {
+                check::same(t, Some(self.seen[n].lock().unwrap().finalize()), t, f.item.size, self.p)?;
+            }
+            if !is_remote(&f.dst) {
+                return place(t, &f.dst, false);
+            }
+            self.p.total.fetch_add(f.item.size, Relaxed);
+            let r = temp_net(&One { sync: false, src: t.clone(), dst: f.dst.clone(), item: f.item.clone() }, self.p, self.j).and_then(|t| place(&t, &f.dst, false));
+            remove_own(t);
+            r
+        }
+    }
+    impl arch::Out for Pull<'_, '_> {
+        fn open(&self, n: usize) -> io::Result<File> {
+            self.j.temp(&self.temps[n], self.files[n].item.size);
+            self.seen[n].lock().unwrap().reset();
+            File::create(&self.temps[n])
+        }
+        fn tick(&self, n: Option<usize>, b: &[u8]) -> io::Result<()> {
+            self.p.check()?;
+            if let Some(n) = n.filter(|_| self.p.verify.load(Relaxed)) {
+                self.seen[n].lock().unwrap().update(b);
+            }
+            self.p.done.fetch_add(if n.is_some() { b.len() as u64 } else { 0 }, Relaxed);
+            Ok(())
+        }
+        fn done(&self, n: usize, r: io::Result<File>) {
+            if let Err(e) = r.and_then(|w| self.land(n, w)) {
+                remove_own(&self.temps[n]);
+                self.errors.lock().unwrap().push((self.files[n], e));
+            }
+        }
+    }
+    let mut left: Vec<(PathBuf, String, &One)> = files.iter().filter_map(|f| arch::split(&f.src).map(|(a, i)| (a, i, *f))).collect();
+    while let Some(a) = left.first().map(|x| x.0.clone()) {
+        let (mine, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(|x| x.0 == a);
+        left = rest;
+        // Lo que va a un servidor pasa antes por este disco.
+        let desk = if mine.iter().any(|x| is_remote(&x.2.dst)) { Some(remote::tray()?) } else { None };
+        let temps: Vec<PathBuf> = mine.iter().map(|x| temp_in(desk.as_deref().or(x.2.dst.parent()).unwrap_or(Path::new("/")))).collect();
+        let want: Vec<(String, u64)> = mine.iter().map(|x| (x.1.clone(), x.2.item.size)).collect();
+        let out = Pull { files: mine.iter().map(|x| x.2).collect(), seen: temps.iter().map(|_| Mutex::default()).collect(), temps, p, j, errors };
+        let r = arch::extract(&a, &want, &out);
+        if r.is_err() {
+            // Los que han llegado ya no se llaman asi.
+            out.temps.iter().for_each(|t| remove_own(t));
+        }
+        if let Some(d) = desk {
+            let _ = fs::remove_dir_all(d);
+        }
+        r.map_err(|e| if cut(&e) { e } else { io::Error::new(e.kind(), format!("{}: {}", a.display(), crate::explain(&e))) })?;
+    }
+    Ok(())
+}
+
 /// Copia un archivo a un temporal junto al destino y devuelve su ruta.
 fn temp_net(f: &One, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
     p.check()?;
     let t = temp_in(f.dst.parent().ok_or(io::ErrorKind::InvalidInput)?);
     j.temp(&t, f.item.size);
+    // La huella de lo que se va leyendo: asi el original no se lee dos veces.
+    let mut h = p.verify.load(Relaxed).then(Hasher::new);
     let r = match (is_remote(&f.src), is_remote(&f.dst)) {
-        (true, false) => down(f, &t, p),
-        (false, _) => upload(f, &t, p),
-        (true, true) => across(f, &t, p),
+        (true, false) => down(f, &t, p, &mut h),
+        (false, _) => upload(f, &t, p, &mut h),
+        (true, true) => across(f, &t, p, &mut h),
     };
+    let r = r.and_then(|()| h.map_or(Ok(()), |h| check::same(&f.src, Some(h.finalize()), &t, f.item.size, p)));
     r.inspect_err(|_| if is_remote(&t) { drop(remote::remove(&t, false)) } else { remove_own(&t) })?;
     Ok(t)
 }
@@ -521,7 +644,7 @@ fn wait(n: u32, p: &Progress) -> io::Result<()> {
     p.check()
 }
 
-fn down(f: &One, t: &Path, p: &Progress) -> io::Result<()> {
+fn down(f: &One, t: &Path, p: &Progress, h: &mut Option<Hasher>) -> io::Result<()> {
     let mut out = File::options().write(true).create_new(true).open(t)?;
     let mut got = 0;
     for n in 1.. {
@@ -530,6 +653,9 @@ fn down(f: &One, t: &Path, p: &Progress) -> io::Result<()> {
             // Un fallo del disco no es de la red: no se reintenta.
             out.write_all(b).map_err(|e| if broken(&e) { io::Error::other(e) } else { e })?;
             got += b.len() as u64;
+            if let Some(h) = h {
+                h.update(b);
+            }
             p.done.fetch_add(b.len() as u64, Relaxed);
             Ok(())
         });
@@ -550,18 +676,24 @@ fn down(f: &One, t: &Path, p: &Progress) -> io::Result<()> {
     Ok(())
 }
 
-fn upload(f: &One, t: &Path, p: &Progress) -> io::Result<()> {
+fn upload(f: &One, t: &Path, p: &Progress, h: &mut Option<Hasher>) -> io::Result<()> {
     let mut src = File::open(&f.src)?;
     for n in 1.. {
         src.seek(SeekFrom::Start(0))?;
         let mut sent = 0;
+        if let Some(h) = h {
+                h.reset();
+            }
         let r = remote::put(t, &mut |b| {
             p.check()?;
             let k = src.read(b)?;
             sent += k as u64;
+            if let Some(h) = h {
+                h.update(&b[..k]);
+            }
             p.done.fetch_add(k as u64, Relaxed);
             Ok(k)
-        }, f.item.modified);
+        }, f.item.modified, f.sync);
         match r {
             Err(e) if broken(&e) && n < TRIES => {
                 p.done.fetch_sub(sent, Relaxed);
@@ -577,7 +709,7 @@ fn upload(f: &One, t: &Path, p: &Progress) -> io::Result<()> {
 }
 
 /// De un servidor a otro, sin pasar por el disco.
-fn across(f: &One, t: &Path, p: &Progress) -> io::Result<()> {
+fn across(f: &One, t: &Path, p: &Progress, h: &mut Option<Hasher>) -> io::Result<()> {
     std::thread::scope(|s| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<io::Result<Vec<u8>>>(4);
         s.spawn(move || {
@@ -596,9 +728,12 @@ fn across(f: &One, t: &Path, p: &Progress) -> io::Result<()> {
             let k = b.len().min(have.len() - at);
             b[..k].copy_from_slice(&have[at..at + k]);
             at += k;
+            if let Some(h) = h {
+                h.update(&b[..k]);
+            }
             p.done.fetch_add(k as u64, Relaxed);
             Ok(k)
-        }, remote::modified(&f.src, &f.item))
+        }, remote::modified(&f.src, &f.item), true)
     })
 }
 
@@ -622,6 +757,50 @@ mod tests {
         let mut v = Vec::new();
         remote::get(p, 0, &mut |b| Ok(v.extend_from_slice(b))).unwrap();
         String::from_utf8(v).unwrap()
+    }
+
+    #[test]
+    fn sacar_de_comprimidos() {
+        let samples = PathBuf::from(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pruebas/muestras").canonicalize().unwrap().to_str().unwrap().trim_start_matches(r"\\?\"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let q = Queue::new(None, move |d| drop(tx.send(d)));
+        let here = std::env::temp_dir().join(format!("ops-arch-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&here);
+        let mut first: Option<Vec<String>> = None;
+        for (n, e) in ["cosas.rar", "varias.zip", "varias.7z", "varias.tar.xz"].iter().enumerate() {
+            q.verify.store(n % 2 == 0, Relaxed);
+            let d = here.join(e);
+            fs::create_dir_all(&d).unwrap();
+            let z = arch::enter(&samples.join(e)).unwrap();
+            if n == 0 {
+                arch::unlock(&z, "şifre 123").unwrap();
+            }
+            let items: Vec<PathBuf> = remote::list(&z).unwrap().iter().map(|i| z.join(&i.name)).collect();
+            let r = run(&q, &rx, Task::Transfer { kind: Kind::Copy, items: items.clone(), dest: d.clone() });
+            assert!(r.ok == items.len() && r.errors.is_empty() && r.steps.len() == items.len() && !r.lasting, "{e}: {r:?}");
+            assert_eq!(r.checked > 0, n % 2 == 0);
+            if n > 0 {
+                assert_eq!(*first.get_or_insert_with(|| names(&d)), names(&d));
+                assert_eq!(names(&d.join("sub dir")), ["hondo", "ñ [1].txt"]);
+                assert_eq!(fs::read_to_string(d.join("f12.txt")).unwrap(), "línea 12\n".repeat(3600));
+            }
+            assert!(!names(&d).iter().any(|n| n.contains(".part")));
+            // Otra vez: todo repetido. Y conservar los dos.
+            let r = run(&q, &rx, Task::Transfer { kind: Kind::Copy, items: items.clone(), dest: d.clone() });
+            assert!(!r.conflicts.is_empty() && r.errors.is_empty() && r.steps.is_empty(), "{e}: {r:?}");
+            let r2 = run(&q, &rx, Task::Resolve(r.conflicts.iter().map(|c| (c.clone(), Choice::KeepBoth)).collect()));
+            assert!(r2.ok == r.conflicts.len() && r2.errors.is_empty(), "{e}: {r2:?}");
+            // Mover, borrar y meter no se puede, y no estropea nada.
+            let before = fs::metadata(samples.join(e)).unwrap().len();
+            assert_eq!(run(&q, &rx, Task::Transfer { kind: Kind::Move, items: items.clone(), dest: here.clone() }).ok, 0);
+            assert_eq!(run(&q, &rx, Task::Transfer { kind: Kind::Copy, items: vec![d.clone()], dest: z.clone() }).errors.len(), 1);
+            assert_eq!(run(&q, &rx, Task::Delete(items.clone())).ok, 0);
+            assert_eq!(fs::metadata(samples.join(e)).unwrap().len(), before);
+            let r = run(&q, &rx, Task::Out(items.clone()));
+            let (_, got) = r.out.unwrap();
+            assert!(got.len() == items.len() && got.iter().all(|p| p.exists()) && r.steps.is_empty());
+        }
+        let _ = fs::remove_dir_all(&here);
     }
 
     #[test]
@@ -689,6 +868,21 @@ mod tests {
             assert!(d.ok == 1 && d.errors.is_empty() && d.lasting, "{d:?}");
             assert_eq!((names(&far.join("otra")).len(), names(&down.join("cosas/sub")).len()), (0, 20));
             assert_eq!(fs::read_to_string(down.join("cosas/acta ñ.txt")).unwrap(), "dos!");
+            // De un comprimido al servidor, comprobado, y de uno que esta en el servidor.
+            let zip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pruebas/muestras/varias.zip");
+            q.verify.store(true, Relaxed);
+            let z = arch::enter(&zip).unwrap();
+            let items: Vec<PathBuf> = remote::list(&z).unwrap().iter().map(|i| z.join(&i.name)).collect();
+            let d = run(&q, &rx, Task::Transfer { kind: Kind::Copy, items: items.clone(), dest: far.join("otra") });
+            assert!(d.ok == items.len() && d.errors.is_empty() && d.lasting && d.checked > 0, "{d:?}");
+            let d = run(&q, &rx, Task::Transfer { kind: Kind::Copy, items: vec![zip], dest: far.join("otra") });
+            assert!(d.ok == 1 && d.checked == 1, "{d:?}");
+            let z = arch::enter(&far.join("otra/varias.zip")).unwrap();
+            assert_eq!(remote::list(&z).unwrap().len(), items.len());
+            let d = run(&q, &rx, Task::Transfer { kind: Kind::Copy, items: vec![far.join("otra")], dest: down.clone() });
+            assert!(d.ok == 1 && d.checked as usize >= 2, "{d:?}");
+            run(&q, &rx, Task::Delete(remote::list(&far.join("otra")).unwrap().iter().map(|i| far.join("otra").join(&i.name)).collect()));
+            q.verify.store(false, Relaxed);
             // Pegar una imagen y crear con carpetas.
             let d = run(&q, &rx, Task::Save { dir: far.clone(), name: "a.png".into(), data: vec![7; 300_000] });
             assert!(d.select == Some(far.join("a.png")), "{d:?}");

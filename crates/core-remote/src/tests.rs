@@ -90,7 +90,7 @@ fn servidores() {
             b[..n].copy_from_slice(&data[pos..pos + n]);
             pos += n;
             Ok(n)
-        }, Some(when)).unwrap();
+        }, Some(when), true).unwrap();
         eprintln!("subir {:?}", t.elapsed());
         let i = stat(&f).unwrap();
         assert_eq!((i.size, i.dir, modified(&f, &i)), (data.len() as u64, false, Some(when)));
@@ -105,7 +105,7 @@ fn servidores() {
         if !stuck(k) {
             assert!(get(&f, 0, &mut |_| Err(io::ErrorKind::Interrupted.into())).is_err());
         }
-        put(&d.join("a.bin"), &mut |_| Ok(0), None).unwrap();
+        put(&d.join("a.bin"), &mut |_| Ok(0), None, false).unwrap();
         assert_eq!(rename(&d.join("a.bin"), &f, false).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(stat(&f).unwrap().size, data.len() as u64);
         rename(&d.join("a.bin"), &f, true).unwrap();
@@ -160,4 +160,104 @@ fn unc_de_verdad() {
     assert_eq!(secret::load(k), Some(("ana".into(), "cla\"ve ñ".into())));
     secret::remove(k);
     assert_eq!(secret::load(k), None);
+}
+
+fn samples() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pruebas/muestras").canonicalize().map(|p| PathBuf::from(p.to_str().unwrap().trim_start_matches(r"\\?\"))).unwrap()
+}
+
+#[test]
+fn rutas_de_comprimidos() {
+    let z = arch::enter(&samples().join("cosas.zip")).unwrap();
+    assert!(arch::is_arch(&z) && is_remote(&z) && !on_net(&z) && arch::enter(&z).is_none());
+    assert_eq!((up(&z).unwrap(), base(&z).unwrap()), (samples(), "cosas.zip".into()));
+    let a = z.join("x").join("50% ñ.txt");
+    assert_eq!((up(&a).unwrap(), base(&a).unwrap()), (z.join("x"), "50% ñ.txt".into()));
+    assert_eq!(up(&z.join("x")).unwrap(), z);
+    assert_eq!(arch::split(&a).unwrap(), (samples().join("cosas.zip"), "x/50% ñ.txt".into()));
+    assert_eq!(clean(a.to_str().unwrap()).unwrap().0, a);
+    assert!(on_net(Path::new("comprimido:smb://nas/a.zip/b")));
+    assert_eq!(arch::split(Path::new("comprimido:smb://nas/a.zip/b.zip/c")).unwrap().1, "b.zip/c");
+    for (n, ok) in [("a.zip", true), ("A.Tar.GZ", true), ("a.docx", false), (".zip", false), ("a.gz", false), ("a.rar", true)] {
+        assert_eq!(arch::known(n), ok, "{n}");
+    }
+    // Una carpeta que se llama como un comprimido.
+    let d = std::env::temp_dir().join(format!("arch-{}.zip", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::copy(samples().join("cosas.zip"), d.join("b.zip")).unwrap();
+    assert_eq!(arch::split(&arch::enter(&d.join("b.zip")).unwrap().join("x")).unwrap(), (d.join("b.zip"), "x".into()));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+fn tree(p: &Path, at: &str, out: &mut Vec<(String, Vec<u8>)>) {
+    for i in list(p).unwrap() {
+        let (p, n) = (p.join(&i.name), format!("{at}/{}", i.name));
+        assert_eq!(stat(&p).unwrap(), i);
+        if i.dir {
+            tree(&p, &n, out);
+        } else {
+            let mut v = Vec::new();
+            get(&p, 0, &mut |b| Ok(v.extend_from_slice(b))).unwrap();
+            assert_eq!(v.len() as u64, i.size);
+            assert!(i.modified.is_some());
+            out.push((n, v));
+        }
+    }
+}
+
+#[test]
+fn todos_los_comprimidos_llevan_lo_mismo() {
+    let mut first = None;
+    for e in ["zip", "7z", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
+        let z = arch::enter(&samples().join(format!("cosas.{e}"))).unwrap();
+        let mut v = Vec::new();
+        tree(&z, "", &mut v);
+        v.sort();
+        assert!(!v.is_empty(), "{e}");
+        assert_eq!(first.get_or_insert_with(|| v.clone()), &v, "{e}");
+        assert_eq!(list(&z.join("nada")).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert!(mkdir(&z.join("nueva")).is_err() && remove(&z.join(&v[0].0[1..]), false).is_err());
+        // Cortar a medias.
+        assert!(get(&z.join(&v[0].0[1..]), 0, &mut |_| Err(io::ErrorKind::Interrupted.into())).is_err());
+    }
+}
+
+#[test]
+fn comprimido_con_clave() {
+    let z = arch::enter(&samples().join("con-clave.7z")).unwrap();
+    assert_eq!(arch::needs_key(&list(&z).unwrap_err()), Some(arch::Key { wrong: false }));
+    assert_eq!(arch::needs_key(&arch::unlock(&z, "otra").unwrap_err()), Some(arch::Key { wrong: true }));
+    assert!(list(&z).is_err());
+    arch::unlock(&z.join("dentro"), "clave").unwrap();
+    let mut v = Vec::new();
+    tree(&z, "", &mut v);
+    assert_eq!(v.len(), 2);
+    let z = arch::enter(&samples().join("cosas.rar")).unwrap();
+    assert_eq!(arch::needs_key(&list(&z).unwrap_err()), Some(arch::Key { wrong: false }));
+    assert_eq!(arch::needs_key(&arch::unlock(&z, "otra").unwrap_err()), Some(arch::Key { wrong: true }));
+    arch::unlock(&z, "şifre 123").unwrap();
+    v.clear();
+    tree(&z, "", &mut v);
+    assert!(v.len() > 1);
+}
+
+#[test]
+fn nada_se_sale_de_la_carpeta() {
+    let f = std::env::temp_dir().join(format!("malo-{}.tar", std::process::id()));
+    let mut t = tar::Builder::new(std::fs::File::create(&f).unwrap());
+    for (n, d) in [("../fuera.txt", "1"), ("a/../../b", "2"), ("/abs/c.txt", "3"), ("bien.txt", "vieja"), ("bien.txt", "nueva!")] {
+        let mut h = tar::Header::new_ustar();
+        h.as_mut_bytes()[..n.len()].copy_from_slice(n.as_bytes());
+        h.set_size(d.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        t.append(&h, d.as_bytes()).unwrap();
+    }
+    t.finish().unwrap();
+    drop(t);
+    let mut v = Vec::new();
+    tree(&arch::enter(&f).unwrap(), "", &mut v);
+    v.sort();
+    assert_eq!(v, [("/abs/c.txt".into(), b"3".to_vec()), ("/bien.txt".into(), b"nueva!".to_vec())]);
+    std::fs::remove_file(&f).unwrap();
 }

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use core_ops::{Choice, Conflict, Kind};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, UiBuilder};
@@ -35,6 +35,22 @@ pub struct Clash {
     pub dst: Meta,
 }
 
+/// Lo que va copiando un trabajo por segundo, suavizado para que se pueda leer.
+pub struct Speed {
+    at: Instant,
+    done: u64,
+    pub rate: f64,
+}
+
+/// «quedan 3 min»
+fn left(s: f64) -> String {
+    match s.ceil() as u64 {
+        s @ 0..60 => format!("quedan {s} s"),
+        s @ 60..3600 => format!("quedan {} min", s.div_ceil(60)),
+        s => format!("quedan {} h {} min", s / 3600, s % 3600 / 60),
+    }
+}
+
 pub struct DropMenu {
     pub at: egui::Pos2,
     pub files: Vec<PathBuf>,
@@ -56,6 +72,17 @@ impl App {
             Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), h))
         };
         let jobs = self.queue.jobs();
+        self.speed.retain(|id, _| jobs.iter().any(|j| j.id == *id));
+        for j in jobs.iter().filter(|j| !j.waiting) {
+            let done = j.progress.done.load(Relaxed);
+            let v = self.speed.entry(j.id).or_insert(Speed { at: Instant::now(), done, rate: 0.0 });
+            let t = v.at.elapsed().as_secs_f64();
+            if t >= 0.5 {
+                let now = done.saturating_sub(v.done) as f64 / t;
+                v.rate = if v.rate == 0.0 { now } else { v.rate * 0.6 + now * 0.4 };
+                (v.at, v.done) = (Instant::now(), done);
+            }
+        }
         if jobs.is_empty() {
             self.jobs_open = false;
         }
@@ -135,7 +162,17 @@ impl App {
                 }
             }
             let (done, total) = (p.done.load(Relaxed), p.total.load(Relaxed));
-            let state = if j.waiting { "En espera".into() } else if total > 0 { format!("{} de {}", size(done), size(total)) } else { String::new() };
+            let state = if j.waiting {
+                "En espera".into()
+            } else if total > 0 {
+                let mut s = format!("{} de {}", size(done), size(total));
+                if let Some(v) = self.speed.get(&j.id).filter(|v| v.rate > 0.0) {
+                    s = format!("{}/s   {s}   {}", size(v.rate as u64), left((total.saturating_sub(done)) as f64 / v.rate));
+                }
+                s
+            } else {
+                String::new()
+            };
             let q = ui.painter();
             let g = q.text(pos2(x - 6.0, y), Align2::RIGHT_CENTER, state, FontId::monospace(11.5), DIM);
             if !j.waiting && total > 0 {

@@ -60,11 +60,13 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub enum Ask {
     Login(core_remote::Login),
     Trust(core_remote::Cert),
+    /// La contraseña de un archivo comprimido.
+    Key(core_remote::arch::Key),
 }
 
 impl Ask {
     pub fn of(e: &std::io::Error) -> Option<Self> {
-        core_remote::needs_login(e).map(Self::Login).or_else(|| core_remote::needs_trust(e).map(Self::Trust))
+        core_remote::needs_login(e).map(Self::Login).or_else(|| core_remote::needs_trust(e).map(Self::Trust)).or_else(|| core_remote::arch::needs_key(e).map(Self::Key))
     }
 }
 
@@ -227,15 +229,23 @@ impl Tab {
         t
     }
     pub fn go(&mut self, root: &Path, dir: &Path, l: &Loader) {
-        let mut at = if dir.starts_with(root) { root.to_path_buf() } else { dir.to_path_buf() };
-        let rest: Vec<OsString> = dir.strip_prefix(&at).map(|r| r.iter().map(OsString::from).collect()).unwrap_or_default();
-        self.cols.clear();
-        for n in rest {
-            let next = join(&at, &n);
-            self.cols.push(Column::new(at, Some(n), l));
-            at = next;
+        // Subiendo desde `dir`: asi se pasa tambien de dentro de un comprimido a la carpeta donde esta.
+        let mut way = vec![dir.to_path_buf()];
+        while way.last().is_some_and(|d| d != root) {
+            match core_vfs::up(way.last().unwrap()) {
+                Some(d) => way.push(d),
+                // `root` no esta encima.
+                None => way.truncate(1),
+            }
+            if way.len() == 1 {
+                break;
+            }
         }
-        self.cols.push(Column::new(at, None, l));
+        self.cols.clear();
+        for n in (0..way.len()).rev() {
+            let next = n.checked_sub(1).and_then(|n| core_vfs::base(&way[n]));
+            self.cols.push(Column::new(way[n].clone(), next, l));
+        }
         self.active = self.cols.len() - 1;
         self.reveal = true;
     }
@@ -324,7 +334,21 @@ impl Tab {
         self.click(c, to as usize, false, extend, l);
     }
 
+    /// Si lo elegido es un archivo comprimido, entra en el como si fuera una carpeta.
+    pub fn into(&mut self, l: &Loader) -> bool {
+        let c = self.col();
+        let Some(d) = c.cursor.filter(|_| c.sel.len() == 1).and_then(|i| c.path(i).filter(|_| !c.entries[i].dir)).and_then(|p| core_remote::arch::enter(&p)) else { return false };
+        self.cols.truncate(self.active + 1);
+        self.cols.push(Column::new(d, None, l));
+        self.active += 1;
+        self.reveal = true;
+        true
+    }
+
     pub fn right(&mut self, l: &Loader) {
+        if self.active + 1 == self.cols.len() && self.into(l) {
+            return;
+        }
         if self.active + 1 < self.cols.len() {
             self.active += 1;
             self.reveal = true;
@@ -341,6 +365,10 @@ impl Tab {
             c.sel.clear();
             c.cursor = None;
             self.active -= 1;
+            // Al salir de un comprimido vuelve a verse lo que es: un archivo.
+            if core_remote::arch::is_arch(&self.cols[self.active + 1].dir) && !core_remote::arch::is_arch(self.dir()) {
+                self.cols.truncate(self.active + 1);
+            }
         } else if let (Some(p), Some(n)) = (core_vfs::up(self.dir()), core_vfs::base(self.dir())) {
             self.cols.truncate(1);
             let c = self.col();
@@ -365,10 +393,10 @@ impl Tab {
         // Si la carpeta que seguia a la derecha ya no esta, se cierran sus columnas.
         if let Some(n) = self.cols.get(c + 1) {
             let name = core_vfs::base(&n.dir);
-            let ok = self.cols[c].entries.iter().any(|e| e.dir && Some(&e.name) == name.as_ref());
+            let ok = self.cols[c].entries.iter().any(|e| (e.dir || core_remote::arch::is_arch(&n.dir)) && Some(&e.name) == name.as_ref());
             // Una carpeta oculta abierta a proposito no sale en la lista, pero existe.
             // De un servidor no se puede saber aqui sin esperar; si falta, su columna ya lo dice.
-            if !ok && !core_remote::on_net(&n.dir) && !n.dir.is_dir() {
+            if !ok && !core_remote::on_net(&n.dir) && (core_remote::arch::is_arch(&n.dir) || !n.dir.is_dir()) {
                 self.cols.truncate(c + 1);
                 self.active = self.active.min(c);
             }

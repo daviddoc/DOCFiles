@@ -3,7 +3,8 @@ name: Compilar
 on:
   workflow_dispatch:
   push:
-    branches: [main, "fase-*"]
+    # En main no: llega siempre desde una rama ya compilada y probada.
+    branches: ["fase-*"]
     paths: ["crates/**", "Cargo.*", "pruebas/**", ".github/workflows/compilar.yml"]
 
 concurrency:

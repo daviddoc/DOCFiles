@@ -1,0 +1,473 @@
+//! Un archivo comprimido como si fuera una carpeta de solo lectura. La ruta es `comprimido:/home/ana/cosas.zip/dentro/a.txt`: la del
+//! archivo y, a continuacion, la de dentro. Encima de su raiz esta la carpeta de verdad donde vive.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::fs::File;
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::{Item, Sink};
+
+const MARK: &str = "comprimido:";
+const EXTS: [&str; 16] = [".zip", ".7z", ".rar", ".cbz", ".cbr", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".cb7"];
+/// Lo que se trae de un servidor para poder mirar dentro.
+const FAR: u64 = 300 << 20;
+
+/// Falta la contraseña del archivo, o no es esa.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Key {
+    pub wrong: bool,
+}
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.wrong { "la contraseña no es esa" } else { "tiene contraseña" })
+    }
+}
+impl std::error::Error for Key {}
+fn key(wrong: bool) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, Key { wrong })
+}
+pub fn needs_key(e: &io::Error) -> Option<Key> {
+    e.get_ref()?.downcast_ref::<Key>().copied()
+}
+
+/// Por el nombre, si se puede entrar en el.
+pub fn known(name: &str) -> bool {
+    let n = name.to_lowercase();
+    EXTS.iter().any(|e| n.len() > e.len() && n.ends_with(e))
+}
+
+pub fn is_arch(p: &Path) -> bool {
+    p.to_str().is_some_and(|s| s.starts_with(MARK))
+}
+
+/// La raiz de un archivo comprimido.
+pub fn enter(p: &Path) -> Option<PathBuf> {
+    let s = p.to_str()?;
+    // Uno dentro de otro no: hay que sacarlo antes.
+    (!is_arch(p) && known(s)).then(|| PathBuf::from(format!("{MARK}{s}")))
+}
+
+/// El archivo, y lo de dentro (`a/b`, o vacio en la raiz).
+pub fn split(p: &Path) -> Option<(PathBuf, String)> {
+    let s = p.to_str()?.strip_prefix(MARK)?;
+    let sep = |c: char| c == '/' || (cfg!(windows) && c == '\\');
+    let ends = s.char_indices().filter(|(_, c)| sep(*c)).map(|x| x.0).chain([s.len()]);
+    let mut last = None;
+    for n in ends {
+        if !known(s[..n].rsplit(sep).next().unwrap_or("")) {
+            continue;
+        }
+        let f = Path::new(&s[..n]);
+        let inner: Vec<&str> = s[n..].split(sep).filter(|x| !x.is_empty()).collect();
+        last = Some((f.to_path_buf(), inner.join("/")));
+        // Una carpeta tambien puede llamarse «cosas.zip».
+        if crate::is_remote(f) || !f.is_dir() {
+            break;
+        }
+    }
+    last
+}
+
+pub fn up(p: &Path) -> Option<PathBuf> {
+    let (f, inner) = split(p)?;
+    match inner.rsplit_once('/') {
+        _ if inner.is_empty() => crate::up(&f),
+        None => enter(&f),
+        Some((d, _)) => Some(PathBuf::from(format!("{}/{d}", enter(&f)?.to_str()?))),
+    }
+}
+pub fn base(p: &Path) -> Option<std::ffi::OsString> {
+    let (f, inner) = split(p)?;
+    if inner.is_empty() { crate::base(&f) } else { Some(inner.rsplit('/').next()?.into()) }
+}
+
+static KEYS: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+fn password(f: &Path) -> Option<String> {
+    KEYS.lock().unwrap().iter().find(|k| k.0 == f).map(|k| k.1.clone())
+}
+
+/// Prueba la contraseña de un archivo y, si vale, la recuerda hasta cerrar el programa.
+pub fn unlock(p: &Path, pass: &str) -> io::Result<()> {
+    let (f, _) = split(p).ok_or(io::ErrorKind::InvalidInput)?;
+    let old = {
+        let mut k = KEYS.lock().unwrap();
+        let old = k.iter().position(|k| k.0 == f).map(|n| k.remove(n));
+        k.push((f.clone(), pass.into()));
+        old
+    };
+    SEEN.lock().unwrap().retain(|s| s.0 != f);
+    index(&f).map(|_| ()).inspect_err(|_| {
+        let mut k = KEYS.lock().unwrap();
+        k.retain(|k| k.0 != f);
+        k.extend(old);
+    })
+}
+
+#[derive(Default)]
+struct Index {
+    /// Lo que hay en cada carpeta; la raiz es la cadena vacia.
+    dirs: HashMap<String, Vec<Item>>,
+}
+
+impl Index {
+    fn add(&mut self, raw: &str, dir: bool, link: bool, size: u64, modified: Option<SystemTime>) {
+        let Some(p) = tidy(raw) else { return };
+        let (mut at, mut rest) = (String::new(), p.as_str());
+        // Muchos archivos no apuntan sus carpetas.
+        while let Some((d, r)) = rest.split_once('/') {
+            self.put(&at, Item { name: d.into(), dir: true, link: false, hidden: d.starts_with('.'), size: 0, modified: None });
+            at = if at.is_empty() { d.into() } else { format!("{at}/{d}") };
+            rest = r;
+        }
+        self.put(&at, Item { name: rest.into(), dir, link, hidden: rest.starts_with('.'), size: if dir { 0 } else { size }, modified });
+        if dir {
+            self.dirs.entry(p).or_default();
+        }
+    }
+    fn put(&mut self, at: &str, i: Item) {
+        // Las carpetas vacias tambien existen.
+        let full = if at.is_empty() { i.name.clone() } else { format!("{at}/{}", i.name) };
+        if i.dir {
+            if self.dirs.contains_key(&full) {
+                return;
+            }
+            self.dirs.insert(full, Vec::new());
+        }
+        self.dirs.entry(at.into()).or_default().push(i);
+    }
+    /// Un `tar` puede traer varias veces el mismo archivo: vale el ultimo.
+    fn end(mut self) -> Self {
+        for v in self.dirs.values_mut() {
+            let mut have = HashSet::new();
+            v.reverse();
+            v.retain(|i| have.insert(i.name.clone()));
+            v.reverse();
+        }
+        self
+    }
+}
+
+/// La ruta de un elemento, limpia. `None`: intenta salirse, o no vale.
+fn tidy(raw: &str) -> Option<String> {
+    let s = raw.replace('\\', "/");
+    let v: Vec<&str> = s.split('/').filter(|x| !x.is_empty() && *x != ".").collect();
+    (!v.is_empty() && !v.iter().any(|x| *x == ".." || x.contains('\0'))).then(|| v.join("/"))
+}
+
+type Mark = (u64, Option<SystemTime>);
+static SEEN: Mutex<Vec<(PathBuf, Mark, Arc<Index>)>> = Mutex::new(Vec::new());
+
+/// El archivo en este equipo: el mismo, o una copia si esta en un servidor.
+fn here(f: &Path) -> io::Result<PathBuf> {
+    if !crate::is_remote(f) {
+        return Ok(f.into());
+    }
+    let i = crate::stat(f)?;
+    if i.size > FAR {
+        return Err(io::Error::other(format!("pesa más de {} MB: cópialo antes a tu equipo para mirar dentro", FAR >> 20)));
+    }
+    crate::fetch(f, &i, &|| false)
+}
+
+fn index(f: &Path) -> io::Result<Arc<Index>> {
+    let file = here(f)?;
+    let m = std::fs::metadata(&file)?;
+    let mark = (m.len(), m.modified().ok());
+    if let Some(s) = SEEN.lock().unwrap().iter().find(|s| s.0 == f && s.1 == mark) {
+        return Ok(s.2.clone());
+    }
+    let mut x = Index::default();
+    match open(&file, f)? {
+        Kind::Packed(a) => {
+            if a.needs_password() && password(f).is_none() {
+                return Err(key(false));
+            }
+            a.verify_password().map_err(error)?;
+            for e in a.entries() {
+                x.add(&e.name, e.is_dir, e.is_link, e.size, e.mtime.or_else(|| dos(e.dos_time?)));
+            }
+        }
+        Kind::Tar(r) => {
+            let mut a = tar::Archive::new(r);
+            for e in a.entries()? {
+                let e = match e {
+                    Ok(e) => e,
+                    // Cortado o dañado: vale lo leido hasta aqui, si hay algo.
+                    Err(e) if x.dirs.is_empty() => return Err(e),
+                    Err(_) => break,
+                };
+                let t = e.header().entry_type();
+                if t.is_file() || t.is_dir() || t.is_symlink() || t.is_hard_link() || t.is_contiguous() || t.is_gnu_sparse() {
+                    let when = e.header().mtime().ok().map(|s| UNIX_EPOCH + Duration::from_secs(s));
+                    x.add(&String::from_utf8_lossy(&e.path_bytes()), t.is_dir(), t.is_symlink() || t.is_hard_link(), e.size(), when);
+                }
+            }
+        }
+    }
+    let x = Arc::new(x.end());
+    let mut s = SEEN.lock().unwrap();
+    s.retain(|s| s.0 != f);
+    if s.len() >= 6 {
+        s.remove(0);
+    }
+    s.push((f.into(), mark, x.clone()));
+    Ok(x)
+}
+
+/// La fecha de MS-DOS de los ZIP, que es la hora local de quien lo hizo; se toma por la de aqui.
+fn dos(d: u32) -> Option<SystemTime> {
+    use chrono::TimeZone;
+    let b = |at: u32, n: u32| d >> at & ((1 << n) - 1);
+    let t = chrono::Local.with_ymd_and_hms(1980 + b(25, 7) as i32, b(21, 4), b(16, 5), b(11, 5), b(5, 6), (b(0, 5) * 2).min(59)).earliest()?;
+    Some(t.into())
+}
+
+enum Kind {
+    Packed(rarchive::Archive),
+    Tar(Box<dyn Read>),
+}
+
+fn error(e: rarchive::Error) -> io::Error {
+    use rarchive::Error::*;
+    match e {
+        Io(e) => e,
+        NeedPassword => key(false),
+        BadPassword => key(true),
+        BadChecksum(_) | Corrupt(_) => io::Error::new(io::ErrorKind::InvalidData, "está dañado"),
+        e => io::Error::other(format!("no se sabe leer: {e}")),
+    }
+}
+
+/// `named`: el que escribio el usuario, que es el de la contraseña.
+fn open(file: &Path, named: &Path) -> io::Result<Kind> {
+    let mut f = File::open(file)?;
+    let mut head = [0; 512];
+    let mut n = 0;
+    while n < head.len() {
+        match f.read(&mut head[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    if let Some(r) = tar_stream(f, &head[..n], &named.to_string_lossy().to_lowercase()) {
+        return r.map(Kind::Tar);
+    }
+    let mut a = rarchive::Archive::open_with_password(file, password(named).as_deref()).map_err(error)?;
+    a.set_priority(rarchive::Priority::Normal);
+    a.set_memory_budget(256 << 20);
+    Ok(Kind::Packed(a))
+}
+
+/// El contenido de un `tar`, descomprimido si hace falta. `None`: no es un `tar`.
+pub fn tar_stream<'a>(mut f: impl Read + Seek + 'a, head: &[u8], name: &str) -> Option<io::Result<Box<dyn Read + 'a>>> {
+    let tar = head.get(257..262) == Some(b"ustar") || name.ends_with(".tar");
+    let inner = [".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz", ".tar.zst", ".tzst"].iter().any(|e| name.ends_with(e));
+    if !tar && !inner {
+        return None;
+    }
+    if let Err(e) = f.seek(SeekFrom::Start(0)) {
+        return Some(Err(e));
+    }
+    let f = BufReader::with_capacity(1 << 17, f);
+    Some(match head {
+        _ if head.get(257..262) == Some(b"ustar") => Ok(Box::new(f)),
+        [0x1F, 0x8B, ..] => Ok(Box::new(flate2::read::MultiGzDecoder::new(f))),
+        [b'B', b'Z', b'h', ..] => Ok(Box::new(bzip2::read::MultiBzDecoder::new(f))),
+        [0xFD, b'7', b'z', b'X', ..] => Ok(Box::new(lzma_rust2::XzReader::new(f, true))),
+        [0x28, 0xB5, 0x2F, 0xFD, ..] => zstd::Decoder::with_buffer(f).map(|d| Box::new(d) as Box<dyn Read>),
+        _ if tar => Ok(Box::new(f)),
+        _ => Err(io::Error::other("no tiene la forma esperada")),
+    })
+}
+
+pub fn list(p: &Path) -> io::Result<Vec<Item>> {
+    let (f, inner) = split(p).ok_or(io::ErrorKind::InvalidInput)?;
+    let x = index(&f)?;
+    match x.dirs.get(&inner) {
+        Some(v) => Ok(v.clone()),
+        None if inner.is_empty() => Ok(Vec::new()),
+        None => Err(io::ErrorKind::NotFound.into()),
+    }
+}
+
+pub fn stat(p: &Path) -> io::Result<Item> {
+    let (f, inner) = split(p).ok_or(io::ErrorKind::InvalidInput)?;
+    let (at, name) = inner.rsplit_once('/').unwrap_or(("", &inner));
+    let x = index(&f)?;
+    if inner.is_empty() {
+        let name = base(p).unwrap_or_default().to_string_lossy().into_owned();
+        return Ok(Item { name, dir: true, link: false, hidden: false, size: 0, modified: None });
+    }
+    x.dirs.get(at).and_then(|v| v.iter().find(|i| i.name == name)).cloned().ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+/// Lee un solo archivo, desde `from`.
+pub fn get(p: &Path, from: u64, sink: &mut Sink) -> io::Result<()> {
+    struct One<'a, 'b> {
+        want: &'a str,
+        size: u64,
+        skip: u64,
+        sink: &'a mut Sink<'b>,
+        on: bool,
+        done: bool,
+    }
+    impl One<'_, '_> {
+        fn feed(&mut self, b: &[u8]) -> io::Result<()> {
+            let n = self.skip.min(b.len() as u64);
+            self.skip -= n;
+            (self.sink)(&b[n as usize..])
+        }
+    }
+    impl rarchive::Sink for One<'_, '_> {
+        fn begin(&mut self, e: &rarchive::Entry) -> io::Result<bool> {
+            self.on = !self.done && !e.is_dir && e.size == self.size && tidy(&e.name).as_deref() == Some(self.want);
+            Ok(self.on)
+        }
+        fn data(&mut self, b: &[u8]) -> io::Result<()> {
+            // Vacio, mientras se descomprime lo de delante: sirve para poder cancelar.
+            if self.on { self.feed(b) } else { (self.sink)(&[]) }
+        }
+        fn end(&mut self, _: &rarchive::Entry) -> io::Result<()> {
+            self.done |= std::mem::take(&mut self.on);
+            // No hace falta seguir con los demas.
+            if self.done { Err(io::Error::other("ya está")) } else { Ok(()) }
+        }
+    }
+    let (f, inner) = split(p).ok_or(io::ErrorKind::InvalidInput)?;
+    let i = stat(p)?;
+    if i.dir || i.link {
+        return Err(io::Error::other("es un enlace y no se puede sacar"));
+    }
+    let mut one = One { want: &inner, size: i.size, skip: from, sink, on: false, done: false };
+    match open(&here(&f)?, &f)? {
+        Kind::Packed(a) => {
+            let r = a.extract(&mut one).map_err(error);
+            if one.done { Ok(()) } else { r.and(Err(io::ErrorKind::NotFound.into())) }
+        }
+        Kind::Tar(r) => {
+            let mut a = tar::Archive::new(r);
+            let mut b = vec![0; 1 << 17];
+            for e in a.entries()? {
+                let mut e = e?;
+                (one.sink)(&[])?;
+                if e.size() != i.size || tidy(&String::from_utf8_lossy(&e.path_bytes())).as_deref() != Some(&inner) {
+                    continue;
+                }
+                loop {
+                    let n = e.read(&mut b)?;
+                    if n == 0 {
+                        return Ok(());
+                    }
+                    one.feed(&b[..n])?;
+                }
+            }
+            Err(io::ErrorKind::NotFound.into())
+        }
+    }
+}
+
+/// Lo que hay que hacer con cada archivo que se saca. Se llama desde varios hilos.
+pub trait Out: Sync {
+    /// Donde escribir el elemento `n`. Puede pedirse otra vez, si hubo que repetir.
+    fn open(&self, n: usize) -> io::Result<File>;
+    /// Han salido estos bytes del elemento `n`; con `None`, sigue trabajando. Un error lo corta todo.
+    fn tick(&self, n: Option<usize>, b: &[u8]) -> io::Result<()>;
+    fn done(&self, n: usize, r: io::Result<File>);
+}
+
+/// Saca varios de una pasada: en un 7Z o un TAR.GZ, sacarlos de uno en uno seria descomprimirlo entero cada vez.
+/// `want`: la ruta de dentro y el tamaño de cada uno. Devuelve error solo si no se ha podido seguir.
+pub fn extract(f: &Path, want: &[(String, u64)], out: &dyn Out) -> io::Result<()> {
+    let left: Mutex<HashMap<&str, usize>> = Mutex::new(want.iter().enumerate().map(|(n, w)| (w.0.as_str(), n)).collect());
+    let file = here(f)?;
+    struct Many<'a> {
+        left: &'a Mutex<HashMap<&'a str, usize>>,
+        want: &'a [(String, u64)],
+        out: &'a dyn Out,
+        cur: Option<(usize, File)>,
+        bad: &'a Mutex<Vec<usize>>,
+    }
+    impl rarchive::Sink for Many<'_> {
+        fn begin(&mut self, e: &rarchive::Entry) -> io::Result<bool> {
+            let Some(p) = tidy(&e.name).filter(|_| !e.is_dir && !e.is_link) else { return Ok(false) };
+            let n = self.left.lock().unwrap().get(p.as_str()).copied().filter(|n| self.want[*n].1 == e.size);
+            self.cur = n.map(|n| self.out.open(n).map(|f| (n, f))).transpose()?;
+            Ok(self.cur.is_some())
+        }
+        fn data(&mut self, b: &[u8]) -> io::Result<()> {
+            if let Some((_, f)) = &mut self.cur {
+                f.write_all(b)?;
+            }
+            self.out.tick(self.cur.as_ref().map(|c| c.0), b)
+        }
+        fn end(&mut self, _: &rarchive::Entry) -> io::Result<()> {
+            if let Some((n, f)) = self.cur.take() {
+                self.left.lock().unwrap().remove(self.want[n].0.as_str());
+                self.out.done(n, Ok(f));
+            }
+            Ok(())
+        }
+    }
+    impl Drop for Many<'_> {
+        fn drop(&mut self) {
+            // Se quedo a medias: o es el estropeado, o lo ha cortado otro.
+            self.bad.lock().unwrap().extend(self.cur.take().map(|c| c.0));
+        }
+    }
+    let bad = Mutex::new(Vec::new());
+    match open(&file, f)? {
+        Kind::Packed(a) => loop {
+            bad.lock().unwrap().clear();
+            let (l, b) = (&left, &bad);
+            let r = a.extract_parallel(rarchive::threads().min(4), move || Many { left: l, want, out, cur: None, bad: b });
+            let Err(e) = r else { break };
+            // Uno estropeado no impide sacar los demas: se aparta y se repite con lo que falta.
+            let name = match &e {
+                rarchive::Error::BadChecksum(n) => tidy(n),
+                rarchive::Error::Corrupt(_) => bad.lock().unwrap().first().map(|n| want[*n].0.clone()),
+                _ => None,
+            };
+            let e = error(e);
+            let Some(n) = name.and_then(|n| left.lock().unwrap().remove(n.as_str())) else { return Err(e) };
+            out.done(n, Err(e));
+            if left.lock().unwrap().is_empty() {
+                break;
+            }
+        },
+        Kind::Tar(r) => {
+            let mut a = tar::Archive::new(r);
+            let mut b = vec![0; 1 << 17];
+            for e in a.entries()? {
+                let mut e = e?;
+                out.tick(None, &[])?;
+                let Some(p) = tidy(&String::from_utf8_lossy(&e.path_bytes())) else { continue };
+                let t = e.header().entry_type();
+                let Some(n) = left.lock().unwrap().get(p.as_str()).copied().filter(|n| want[*n].1 == e.size() && !t.is_dir() && !t.is_symlink() && !t.is_hard_link()) else { continue };
+                let mut f = out.open(n)?;
+                loop {
+                    let k = e.read(&mut b)?;
+                    if k == 0 {
+                        break;
+                    }
+                    f.write_all(&b[..k])?;
+                    out.tick(Some(n), &b[..k])?;
+                }
+                left.lock().unwrap().remove(p.as_str());
+                out.done(n, Ok(f));
+                if left.lock().unwrap().is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+    let left: Vec<usize> = left.lock().unwrap().values().copied().collect();
+    for n in left {
+        out.done(n, Err(io::Error::other("no está en el archivo, o es un enlace")));
+    }
+    Ok(())
+}

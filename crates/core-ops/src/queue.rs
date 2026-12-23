@@ -4,7 +4,7 @@ use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use crate::journal::Journal;
@@ -37,7 +37,12 @@ pub struct Queue {
     inner: Arc<Mutex<Inner>>,
     finished: Arc<dyn Fn(Done) + Send + Sync>,
     dir: Option<PathBuf>,
+    /// Comprobar las copias que se pidan desde ahora.
+    pub verify: AtomicBool,
 }
+
+/// Lo que se saca de un comprimido solo por si lo pide otro programa.
+const OUT_MAX: u64 = 300 << 20;
 
 fn title(t: &Task) -> String {
     let n = |v: &[PathBuf]| if let [p] = v { format!("«{}»", name(p)) } else { plural(v.len(), "elemento", "elementos") };
@@ -50,6 +55,7 @@ fn title(t: &Task) -> String {
         Task::Create { text, .. } => format!("Crear «{text}»"),
         Task::Save { name, .. } => format!("Guardar «{name}»"),
         Task::Fetch(p) => format!("Traer «{}»", name(p)),
+        Task::Out(v) => format!("Sacar {}", n(v)),
         Task::Undo { title, .. } => format!("Deshacer: {title}"),
     }
 }
@@ -61,7 +67,7 @@ fn name(p: &Path) -> String {
 impl Queue {
     /// `dir`: donde llevar el diario.
     pub fn new(dir: Option<PathBuf>, finished: impl Fn(Done) + Send + Sync + 'static) -> Self {
-        Self { inner: Default::default(), finished: Arc::new(finished), dir }
+        Self { inner: Default::default(), finished: Arc::new(finished), dir, verify: AtomicBool::new(false) }
     }
 
     pub fn add(&self, task: Task) {
@@ -88,7 +94,7 @@ impl Queue {
         {
             let mut i = self.inner.lock().unwrap();
             i.next += 1;
-            let info = Info { id: i.next, title: title(&task), waiting: true, progress: Default::default() };
+            let info = Info { id: i.next, title: title(&task), waiting: true, progress: Arc::new(Progress { verify: AtomicBool::new(self.verify.load(Relaxed)), ..Default::default() }) };
             i.waiting.push_back(Job { info, task, disks });
         }
         pump(&self.inner, &self.finished, &self.dir);
@@ -139,11 +145,24 @@ fn pump(inner: &Arc<Mutex<Inner>>, finished: &Arc<dyn Fn(Done) + Send + Sync>, d
 }
 
 fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
-    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Undo { .. });
+    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Out(_) | Task::Undo { .. });
     let j = if long { Journal::start(dir, info.id, &info.title) } else { Journal::none() };
     let mut cx = Cx::new(&info.progress, &j);
     let mut d = Done { title: info.title.clone(), ..Default::default() };
+    let t = std::time::Instant::now();
     match task {
+        // Mucho: quien lo quiera fuera, que lo saque a una carpeta.
+        Task::Out(v) if v.iter().map(|p| cx.size_net(Kind::Copy, p, Path::new(""))).sum::<u64>() > OUT_MAX => d.out = Some((v, Vec::new())),
+        Task::Out(v) => match core_remote::tray() {
+            Ok(to) => {
+                d.ok = cx.transfer_all(Kind::Copy, &v, &to);
+                cx.steps.clear();
+                cx.conflicts.clear();
+                let got: Vec<PathBuf> = v.iter().filter_map(|p| Some(to.join(core_remote::base(p)?))).filter(|p| p.exists()).collect();
+                d.out = Some((v, got));
+            }
+            Err(e) => cx.errors.push(explain(&e)),
+        },
         Task::Transfer { kind, items, dest } => {
             d.ok = cx.transfer_all(kind, &items, &dest);
         }
@@ -196,6 +215,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
             Err(e) => cx.errors.push(format!("{name}: {}", explain(&e))),
         },
     }
+    (d.bytes, d.secs, d.checked) = (info.progress.done.load(Relaxed), t.elapsed().as_secs_f64(), info.progress.checked.load(Relaxed));
     d.cancelled = info.progress.cancel.load(Relaxed);
     (d.errors, d.conflicts, d.steps, d.lasting) = (cx.errors, cx.conflicts, cx.steps, cx.lasting);
     d.touched = cx.touched.into_iter().collect();
