@@ -165,7 +165,7 @@ impl App {
             self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir }).collect::<Vec<_>>()
         } else {
             let q = plain(&f.text);
-            let sorts = [(SortBy::Name, "Ordenar por nombre"), (SortBy::Size, "Ordenar por tamaño"), (SortBy::Date, "Ordenar por fecha")];
+            let sorts = [(SortBy::Name, "Ordenar por nombre"), (SortBy::Size, "Ordenar por tamaño"), (SortBy::Date, "Ordenar por fecha"), (SortBy::Type, "Ordenar por tipo")];
             let all = ACTIONS.iter().filter(|a| a.0 != Action::Commands).map(|a| (Order::Act(a.0), a.3, self.cfg.key_text(a.0)));
             let all = all.chain(sorts.map(|(by, t)| (Order::Sort(by), t, String::new()))).chain([(Order::Forget, "Olvidar las carpetas y los archivos frecuentes", String::new())]);
             let mut v: Vec<(i32, Item)> = all.filter_map(|(act, t, key)| Some((fuzzy(&q, &plain(t))?, Item::Do { act, text: t.into(), key }))).collect();

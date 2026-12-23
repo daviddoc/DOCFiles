@@ -2,11 +2,11 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.7.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.7.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
-- Navegación por columnas, con el ratón o con el teclado.
+- Cuatro vistas, con el ratón o con el teclado: detallada (con las carpetas desplegables), lista, iconos con miniaturas y columnas. Cada carpeta recuerda la suya y cada panel puede tener una distinta.
 - Pestañas normales y fijadas, que se recuerdan al cerrar.
 - Uno o dos paneles: arrastra una pestaña al borde izquierdo o derecho.
 - Arrastrar archivos entre paneles, y hacia y desde otros programas (Windows y Linux con Wayland).
@@ -105,11 +105,28 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 
 `Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. Mientras se escribe, es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
 
+## Vistas
+
+| Vista | Qué enseña | Flechas |
+| --- | --- | --- |
+| Detallada (`Ctrl+3`) | Nombre, tamaño, fecha y tipo. Se ordena pulsando la cabecera, y las carpetas se despliegan dentro | `→` despliega y entra; `←` sale y pliega |
+| Lista (`Ctrl+2`) | Solo nombres, en varias columnas | En las cuatro direcciones |
+| Iconos (`Ctrl+1`) | Iconos grandes, con miniaturas de imágenes, vídeos y PDF | En las cuatro direcciones |
+| Columnas (`Ctrl+4`) | Cada carpeta en su columna, y la vista previa en la última | `→` entra; `←` sube |
+
+Cada carpeta recuerda la vista que se elige en ella. Las demás se abren en la detallada, o en la que se ponga en los ajustes. Desde las columnas se sigue en columnas al entrar y al subir.
+
+El tamaño de los iconos se cambia con `Ctrl` y la rueda, con `Ctrl` y `+` o `-`, o con el mando de abajo a la derecha. En lista e iconos se pueden elegir varios arrastrando un recuadro desde un hueco.
+
+Las miniaturas se guardan solo en la memoria, y solo las de lo que se ve y poco más. En Linux se aprovechan las que ya hayan hecho Dolphin u otros programas, y en Windows, las del Explorador. En los servidores vienen quitadas, porque para hacerlas hay que traer cada foto entera; se activan en los ajustes, y nunca se hacen de los vídeos.
+
 ## Teclado
 
 | Tecla | Acción |
 | --- | --- |
-| Flechas | Moverse por las columnas |
+| Flechas | Moverse (ver las vistas) |
+| `Retroceso` | Subir una carpeta |
+| `Ctrl+1` a `Ctrl+4` | Iconos, lista, detallada y columnas |
 | `Mayús` + flechas, `Ctrl+A` | Elegir varios |
 | `Intro` | Entrar en la carpeta o abrir el archivo |
 | Escribir, o `/` | Filtrar la carpeta |
@@ -117,7 +134,7 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 | `Ctrl+P` | Ir a una carpeta o archivo frecuente |
 | `Ctrl+K` | Buscar una orden por su nombre |
 | `Espacio` | Visor rápido |
-| `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa. En el visor, también sin `Ctrl` |
+| `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa o, si no hay ninguna, de los iconos. En el visor, también sin `Ctrl` |
 | `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente o anterior. En el visor, también sin `Ctrl` |
 | `Ctrl+Espacio` | Reproducir o parar el audio o el vídeo |
 | `Ctrl+←` / `Ctrl+→` | Atrasar o adelantar 5 segundos lo que se reproduce |
@@ -129,7 +146,7 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 | `Alt+←` / `Alt+→` / `Alt+↑` | Atrás, adelante y subir una carpeta |
 | `Alt+Inicio` | Ir a la carpeta de inicio |
 | `F9` | Mostrar u ocultar la barra lateral |
-| `F11` | Vista previa en la última columna |
+| `F11` | Vista previa en la última columna o, en las demás vistas, al lado de la lista |
 | `F2` | Renombrar |
 | `Mayús+F2` | Renombrar en bloque |
 | `Ctrl+N` | Crear archivo o carpeta |
@@ -147,7 +164,7 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 | `Alt+Inicio` | Carpeta personal |
 | `F5` | Actualizar |
 | `F12` | Medidas de rendimiento e informe |
-| `Ctrl+,` | Ajustes: carpetas primero o no, archivos ocultos y vista previa en la última columna |
+| `Ctrl+,` | Ajustes: letras, vistas, miniaturas, barra lateral, qué se abre al empezar… |
 
 En `Ctrl+F` y `Ctrl+P`, con lo elegido:
 

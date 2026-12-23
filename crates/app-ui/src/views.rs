@@ -1,0 +1,532 @@
+//! Las vistas de una sola carpeta: detallada, lista e iconos. La de columnas esta en `view.rs`.
+
+use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
+use std::path::PathBuf;
+
+use core_preview::thumb::{has, Thumbs, Want};
+use core_vfs::{Entry, SortBy};
+use eframe::egui::{
+    self, pos2, scroll_area::ScrollSource, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureHandle,
+    UiBuilder,
+};
+
+use crate::app::{App, Cmd};
+use crate::tab::{depth, join, Column, Mode};
+use crate::view::{acts, bare, date, info_card, input_box, line, sans, size, top_bars, BG, BG2, DIM, HOVER, LINE, TEXT, TRAIL};
+
+/// Los tamaños de los iconos en cada vista.
+pub const SMALL: [u32; 5] = [16, 22, 32, 48, 64];
+pub const BIG: [u32; 8] = [48, 64, 80, 96, 128, 160, 192, 256];
+
+/// Las miniaturas de lo que se ve, y de una pantalla antes y otra despues. Las demas se sueltan.
+pub struct Minis {
+    engine: Option<Thumbs>,
+    map: HashMap<PathBuf, Mini>,
+    turn: u64,
+    /// Lo que falta, con lo que esta a la vista delante.
+    need: Vec<(bool, Want)>,
+    told: Vec<Want>,
+    dirs: Vec<PathBuf>,
+}
+
+struct Mini {
+    want: Want,
+    done: bool,
+    tex: Option<TextureHandle>,
+    turn: u64,
+}
+
+impl Minis {
+    pub fn new(dirs: Vec<PathBuf>) -> Self {
+        Self { engine: None, map: HashMap::new(), turn: 0, need: Vec::new(), told: Vec::new(), dirs }
+    }
+    /// Al empezar el fotograma.
+    pub fn collect(&mut self, ctx: &egui::Context) {
+        self.turn += 1;
+        for t in self.engine.iter().flat_map(Thumbs::take) {
+            let Some(m) = self.map.get_mut(&t.want.path).filter(|m| m.want == t.want) else { continue };
+            m.done = true;
+            m.tex = t.image.map(|(size, b)| ctx.load_texture("miniatura", egui::ColorImage::from_rgba_unmultiplied(size, &b), egui::TextureOptions::LINEAR));
+        }
+    }
+    /// La de ese archivo, si ya esta. `seen`: se ve, y no solo esta cerca.
+    fn get(&mut self, w: Want, seen: bool) -> Option<&TextureHandle> {
+        let turn = self.turn;
+        let m = self.map.entry(w.path.clone()).or_insert_with(|| Mini { want: w.clone(), done: false, tex: None, turn });
+        m.turn = turn;
+        if m.want != w {
+            // Ha cambiado el archivo o el tamaño: hasta que llegue la nueva se ve la de antes.
+            (m.want, m.done) = (w, false);
+        }
+        if !m.done {
+            self.need.push((!seen, m.want.clone()));
+        }
+        m.tex.as_ref()
+    }
+    /// Al terminarlo.
+    pub fn end(&mut self, ctx: &egui::Context) {
+        let turn = self.turn;
+        self.map.retain(|_, m| m.turn == turn);
+        let mut need = std::mem::take(&mut self.need);
+        need.sort_by_key(|n| n.0);
+        let need: Vec<Want> = need.into_iter().map(|n| n.1).collect();
+        if self.map.is_empty() {
+            if self.engine.take().is_some() {
+                // Cuando la ventana haya soltado las imagenes.
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    core_search::give_back();
+                });
+            }
+            self.told.clear();
+        } else if need != self.told {
+            if !need.is_empty() || self.engine.is_some() {
+                let dirs = &self.dirs;
+                self.engine
+                    .get_or_insert_with(|| {
+                        let c = ctx.clone();
+                        Thumbs::new(dirs.clone(), move || c.request_repaint())
+                    })
+                    .want(need.clone());
+            }
+            self.told = need;
+        }
+    }
+}
+
+/// Un recuadro para elegir varios: en que lista, desde donde y lo que ya estaba elegido.
+pub struct Band {
+    col: u64,
+    from: Pos2,
+    base: BTreeSet<usize>,
+}
+
+/// Lo que hay que desplazarse para que se vea lo que va de `a` a `b`.
+fn reveal(off: f32, a: f32, b: f32, room: f32) -> f32 {
+    off.max(b - room).min(a)
+}
+
+/// Una lista larga de la que solo se dibuja lo que se ve. Devuelve donde se ha quedado.
+fn scroll(ui: &mut egui::Ui, id: (u64, Mode), r: Rect, across: bool, content: f32, off: f32, add: impl FnOnce(&mut egui::Ui, Pos2)) -> f32 {
+    let mut end = off;
+    ui.scope_builder(UiBuilder::new().max_rect(r).id_salt(id), |ui| {
+        ui.set_clip_rect(r.intersect(ui.clip_rect()));
+        // Con la rueda de siempre tambien se va hacia los lados, si no hay otra direccion.
+        ui.style_mut().always_scroll_the_only_direction = true;
+        let sa = if across { ScrollArea::horizontal().horizontal_scroll_offset(off) } else { ScrollArea::vertical().vertical_scroll_offset(off) };
+        let out = sa.id_salt("lista").auto_shrink(false).scroll_source(ScrollSource::MOUSE_WHEEL | ScrollSource::SCROLL_BAR).show_viewport(ui, |ui, _| {
+            let o = ui.max_rect().min;
+            ui.set_min_size(if across { vec2(content, r.height()) } else { vec2(r.width(), content) });
+            add(ui, o);
+        });
+        let o = out.state.clamped_offset();
+        end = if across { o.x } else { o.y };
+    });
+    end
+}
+
+/// Los elementos de cada columna de la lista, segun lo largos que son sus nombres.
+fn widths(col: &mut Column, per: usize, char_w: f32, extra: f32, most: f32) {
+    let key = (col.stamp, per, (char_w * 64.0) as u32 ^ (extra as u32) << 16);
+    if col.widths.0 != key || col.widths.1.is_empty() {
+        let w = col.entries.chunks(per).map(|c| {
+            let n = c.iter().map(|e| e.label().chars().count()).max().unwrap_or(0);
+            (n as f32 * char_w + extra).clamp(90.0, most).round()
+        });
+        col.widths = (key, w.collect());
+    }
+}
+
+impl App {
+    /// Agranda o encoge los iconos de la vista en la que se esta.
+    pub fn zoom(&mut self, by: i32) {
+        let m = self.tab().mode;
+        let (v, all): (&mut u32, &[u32]) = match m {
+            Mode::Columns => return,
+            Mode::Detail => (&mut self.prefs.iconos_detallada, &SMALL),
+            Mode::List => (&mut self.prefs.iconos_lista, &SMALL),
+            Mode::Icons => (&mut self.prefs.iconos_iconos, &BIG),
+        };
+        let i = all.iter().position(|n| n >= v).unwrap_or(0) as i32;
+        let new = all[(i + by).clamp(0, all.len() as i32 - 1) as usize];
+        if *v != new {
+            *v = new;
+            self.icons.trim();
+            self.tab().col().reveal = true;
+        }
+    }
+    /// En que punto esta ese tamaño, de cero a uno, y cuantos hay.
+    pub fn zoom_at(&mut self) -> Option<(usize, usize)> {
+        let p = &self.prefs;
+        let (v, all): (u32, &[u32]) = match self.layout.groups()[self.focus].tabs[self.layout.groups()[self.focus].active].mode {
+            Mode::Columns => return None,
+            Mode::Detail => (p.iconos_detallada, &SMALL),
+            Mode::List => (p.iconos_lista, &SMALL),
+            Mode::Icons => (p.iconos_iconos, &BIG),
+        };
+        Some((all.iter().position(|n| *n >= v).unwrap_or(0), all.len()))
+    }
+
+    pub fn flat(&mut self, ui: &mut egui::Ui, side: usize, mut area: Rect) {
+        let (accent, focused) = (self.cfg.accent, self.focus == side);
+        let busy = self.over.is_some() || self.tab_drag.is_some();
+        let measuring = focused && self.measure.is_some();
+        let (typing, view, icons) = (self.typing, self.loader.view, self.icons.clone());
+        let fs = self.prefs.list();
+        let font = FontId::new(fs, egui::FontFamily::Name(crate::paper::LIST.into()));
+        let small = FontId::monospace(fs * 0.88);
+        let k = fs / 13.0;
+        let ppp = ui.ctx().pixels_per_point();
+
+        // La vista previa, a un lado y siempre del mismo ancho: si apareciera y se fuera, la lista no pararia quieta.
+        if self.prefs.vista_previa_lado {
+            // En un panel estrecho, debajo.
+            let r = if area.width() > 520.0 {
+                let r = area.with_min_x((area.right() - (area.width() * 0.36).clamp(240.0, 520.0)).round());
+                area.max.x = r.left();
+                ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, LINE));
+                r.with_min_x(r.left() + 1.0)
+            } else {
+                let r = area.with_min_y((area.bottom() - area.height() * 0.42).round());
+                area.max.y = r.top();
+                ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, LINE));
+                r.with_min_y(r.top() + 1.0)
+            };
+            let c = self.layout.group(side).tab().col();
+            let one = c.sel.first().filter(|_| c.sel.len() == 1).copied().filter(|i| c.entries.get(*i).is_some_and(|e| !e.dir)).and_then(|i| c.path(i));
+            if focused && one.is_some() && self.look.path() == one.as_deref() {
+                ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("vista"), |ui| {
+                    ui.set_clip_rect(r);
+                    self.look.draw(ui, r, "columna", accent);
+                });
+            } else {
+                let c = self.layout.group(side).tab().col();
+                let sel: Vec<&Entry> = c.sel.iter().filter_map(|i| c.entries.get(*i)).collect();
+                if !sel.is_empty() {
+                    info_card(ui, r, r, &sel, accent);
+                }
+            }
+        }
+
+        let t = self.layout.group(side).tab();
+        let mode = t.mode;
+        let col = &mut t.cols[0];
+        let col_id = col.id;
+        self.targets.push((area, col.dir.clone()));
+        let mut list = area;
+        top_bars(ui, &mut list, area, side, 0, col, typing == Some(col_id) && focused, typing == Some(col_id), &mut self.input, &mut self.cmds, accent);
+        let pic = match mode {
+            Mode::Icons => self.prefs.iconos_iconos,
+            Mode::List => self.prefs.iconos_lista,
+            _ => self.prefs.iconos_detallada,
+        } as f32;
+        let row_h = (fs * 1.55).max(pic + 4.0).round().max(22.0);
+
+        // La cabecera, que tambien ordena.
+        let mut wide = [0.0f32; 3];
+        if mode == Mode::Detail {
+            let h = Rect::from_min_size(list.min, vec2(list.width(), (fs * 1.7).round().max(23.0)));
+            list.min.y = h.bottom();
+            let all = [self.prefs.ancho_tamano, self.prefs.ancho_fecha, self.prefs.ancho_tipo].map(|w| (w.clamp(50.0, 400.0) * k).round());
+            // Si no caben, sobra antes el tipo que la fecha, y la fecha que el tamaño.
+            for (i, w) in all.iter().enumerate() {
+                if wide.iter().sum::<f32>() + w + 200.0 * k > h.width() {
+                    break;
+                }
+                wide[i] = *w;
+            }
+            let p = ui.painter().with_clip_rect(h);
+            p.rect_filled(h, 0.0, BG2);
+            p.hline(h.x_range(), h.bottom() - 0.5, Stroke::new(1.0, LINE));
+            let mut x = h.right() - wide.iter().sum::<f32>();
+            let mut parts = vec![(Rect::from_min_max(h.min, pos2(x, h.bottom())), SortBy::Name, "Nombre", None)];
+            for (i, (by, name)) in [(SortBy::Size, "Tamaño"), (SortBy::Date, "Modificado"), (SortBy::Type, "Tipo")].into_iter().enumerate().filter(|(i, _)| wide[*i] > 0.0) {
+                parts.push((Rect::from_min_max(pos2(x, h.top()), pos2(x + wide[i], h.bottom())), by, name, Some(i)));
+                x += wide[i];
+            }
+            for (r, by, name, i) in parts {
+                let resp = ui.interact(r, ui.scope_id().with(("cabecera", side, name)), Sense::click());
+                if resp.hovered() {
+                    p.rect_filled(r.with_max_y(r.bottom() - 1.0), 0.0, HOVER);
+                }
+                let on = view.by == by;
+                let (w, _) = line(&p, pos2(r.left() + 10.0, r.center().y), name, sans(12.0), if on { TEXT } else { DIM }, r.width() - 26.0);
+                if on {
+                    let (c, d) = (pos2(r.left() + 19.0 + w, r.center().y), if view.desc { 1.0 } else { -1.0 });
+                    p.add(Shape::line(vec![c + vec2(-3.5, -1.8 * d), c + vec2(0.0, 1.8 * d), c + vec2(3.5, -1.8 * d)], Stroke::new(1.3, accent)));
+                }
+                if resp.clicked() {
+                    self.cmds.push(Cmd::Sort(by));
+                }
+                let Some(i) = i else { continue };
+                p.vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, LINE));
+                let edge = Rect::from_min_max(pos2(r.left() - 3.0, r.top()), pos2(r.left() + 3.0, r.bottom()));
+                let d = ui.interact(edge, ui.scope_id().with(("ancho", side, name)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+                if d.dragged() {
+                    let w = [&mut self.prefs.ancho_tamano, &mut self.prefs.ancho_fecha, &mut self.prefs.ancho_tipo];
+                    let w: &mut f32 = w.into_iter().nth(i).unwrap();
+                    *w = (*w - d.drag_delta().x / k).clamp(50.0, 400.0);
+                }
+            }
+        }
+
+        let bg = bare(ui, list, side, 0, col, view, if mode == Mode::Detail { Sense::click() } else { Sense::click_and_drag() }, &mut self.cmds, accent);
+        let n = col.entries.len();
+
+        // Las medidas de cada vista: cuantos por linea, y donde va cada uno.
+        let line_h = (fs * 1.25).ceil();
+        let char_w = if mode == Mode::List { ui.fonts_mut(|f| f.glyph_width(&font, 'n')) } else { 0.0 };
+        let (span, cell) = match mode {
+            Mode::List => ((((list.height() - 10.0) / row_h) as usize).max(1), vec2(0.0, row_h)),
+            Mode::Icons => {
+                let w = (pic + 36.0 * k).max(112.0 * k);
+                let cols = (((list.width() - 10.0) / w) as usize).max(1);
+                (cols, vec2(((list.width() - 10.0) / cols as f32).floor(), pic + 12.0 + 3.0 * line_h + 6.0))
+            }
+            _ => (1, vec2(list.width(), row_h)),
+        };
+        if mode == Mode::List {
+            widths(col, span, char_w, pic + 26.0, (360.0 * k).min(list.width()));
+        }
+        // Donde empieza cada columna de la lista.
+        let starts: Vec<f32> = if mode == Mode::List {
+            std::iter::once(0.0).chain(col.widths.1.iter().scan(0.0, |x, w| { *x += w; Some(*x) })).collect()
+        } else {
+            Vec::new()
+        };
+        let place = |i: usize| -> Rect {
+            let (a, b) = (i / span, i % span);
+            match mode {
+                Mode::List => Rect::from_min_size(pos2(starts[a], b as f32 * row_h), vec2(starts[a + 1] - starts[a], row_h)),
+                Mode::Icons => Rect::from_min_size(pos2(b as f32 * cell.x + 5.0, a as f32 * cell.y + 4.0), cell),
+                _ => Rect::from_min_size(pos2(0.0, i as f32 * row_h), cell),
+            }
+        };
+        let across = mode == Mode::List;
+        let lines = n.div_ceil(span);
+        let (room, content) = match mode {
+            Mode::List => (list.width(), starts.last().copied().unwrap_or(0.0)),
+            Mode::Icons => (list.height(), lines as f32 * cell.y + 8.0),
+            _ => (list.height(), n as f32 * row_h),
+        };
+        // Los que hay entre dos puntos del recorrido.
+        let within = |a: f32, b: f32| -> Range<usize> {
+            let (from, to) = match mode {
+                Mode::List => (starts.partition_point(|x| *x <= a).saturating_sub(1), starts.partition_point(|x| *x < b)),
+                _ => (((a - 4.0) / cell.y).floor().max(0.0) as usize, ((b / cell.y).ceil().max(0.0) as usize).saturating_add(1)),
+            };
+            (from * span).min(n)..to.saturating_mul(span).min(n)
+        };
+        t.span = span;
+        let max_off = (content - room).max(0.0);
+        if focused {
+            self.page = match mode {
+                Mode::List => (within(col.off, col.off + room).len() as isize - span as isize).max(span as isize),
+                _ => (((room / cell.y) as isize - 1).max(1)) * span as isize,
+            };
+            if measuring {
+                col.off += 700.0;
+                if col.off >= max_off {
+                    col.off = 0.0;
+                }
+            }
+        }
+        if std::mem::take(&mut col.reveal) {
+            if let Some(i) = col.cursor.filter(|i| *i < n) {
+                let r = place(i);
+                col.off = if across { reveal(col.off, r.left(), r.right(), room) } else { reveal(col.off, r.top() - 4.0, r.bottom() + 2.0, room) };
+            }
+        }
+        col.off = col.off.clamp(0.0, max_off);
+
+        // El recuadro para elegir varios.
+        let origin = if across { list.min - vec2(col.off, 0.0) } else { list.min - vec2(0.0, col.off) };
+        let mut band = None;
+        if bg.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(p) = ui.input(|i| i.pointer.press_origin()) {
+                let base = if ui.input(|i| i.modifiers.command) { col.sel.clone() } else { BTreeSet::new() };
+                self.band = Some(Band { col: col_id, from: p - origin.to_vec2(), base });
+            }
+        }
+        if let Some(b) = self.band.as_ref().filter(|b| b.col == col_id) {
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.band = None;
+            } else if let Some(p) = ui.input(|i| i.pointer.interact_pos()) {
+                let r = Rect::from_two_pos(b.from, p - origin.to_vec2());
+                let hit = if across { within(r.left(), r.right()) } else { within(r.top(), r.bottom()) };
+                let sel: BTreeSet<usize> = hit.filter(|i| place(*i).shrink(3.0).intersects(r)).chain(b.base.iter().copied()).collect();
+                if sel != col.sel {
+                    self.cmds.push(Cmd::Band(side, sel));
+                }
+                band = Some(r);
+                // Al llegar al borde, la lista sigue.
+                let (at, a, z) = if across { (p.x, list.left(), list.right()) } else { (p.y, list.top(), list.bottom()) };
+                let by = (at - z).max(0.0) - (a - at).max(0.0);
+                if by != 0.0 {
+                    col.off = (col.off + by.clamp(-40.0, 40.0) * 0.5).clamp(0.0, max_off);
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+
+        // Las miniaturas: lo que se ve, y una pantalla a cada lado.
+        let mini = mode == Mode::Icons && self.prefs.miniaturas && (self.prefs.miniaturas_red || !core_remote::on_net(&col.dir) || core_remote::arch::is_arch(&col.dir)) && !measuring;
+        let mini = mini && !core_remote::arch::is_arch(&col.dir);
+        let want = |e: &Entry, dir: &std::path::Path| Want { path: join(dir, &e.name), size: e.size, modified: e.modified, px: (pic * ppp).round() as u32 };
+        let seen = within(col.off, col.off + room);
+        if mini {
+            for i in within(col.off - room, col.off + 2.0 * room).filter(|i| !seen.contains(i)) {
+                let e = &col.entries[i];
+                if !e.dir && has(e.name.as_ref()) {
+                    self.minis.get(want(e, &col.dir), false);
+                }
+            }
+        }
+
+        let clip = list.intersect(area);
+        let mut rename = None;
+        let mut pics = Vec::new();
+        col.off = scroll(ui, (col_id, mode), list, across, content, col.off, |ui, o| {
+            for i in seen {
+                let rr = place(i).translate(o.to_vec2());
+                let vis = rr.intersect(clip);
+                if vis.is_negative() {
+                    continue;
+                }
+                let e = &col.entries[i];
+                let resp = ui.interact(vis, ui.scope_id().with(i), Sense::click_and_drag());
+                let sel = col.sel.contains(&i);
+                let p = ui.painter().with_clip_rect(clip);
+                let back = if mode == Mode::Icons { rr.shrink(2.0) } else { rr };
+                if sel {
+                    p.rect_filled(back, 0.0, if focused { accent.gamma_multiply(0.45) } else { TRAIL });
+                } else if resp.hovered() && !busy {
+                    p.rect_filled(back, 0.0, HOVER);
+                }
+                if focused && col.cursor == Some(i) && col.sel.len() != 1 {
+                    p.rect_stroke(back, 0.0, Stroke::new(1.0, accent), StrokeKind::Inside);
+                }
+                let label = e.label();
+                let path = join(&col.dir, &e.name);
+                let gone = !self.cut.is_empty() && self.cut.contains(&path);
+                let color = if gone { DIM.gamma_multiply(0.7) } else { TEXT };
+                let editing = self.input.as_ref().is_some_and(|x| x.col == col_id && x.from.as_ref() == Some(&e.name));
+                let mut cut = false;
+                if mode == Mode::Icons {
+                    let c = pos2(rr.center().x, rr.top() + 6.0 + pic / 2.0);
+                    let tex = if mini && !e.dir && has(e.name.as_ref()) { self.minis.get(want(e, &col.dir), true) } else { None };
+                    match tex {
+                        Some(t) => {
+                            let s = t.resolution_vec2() / ppp;
+                            // Mientras cambia de tamaño se estira la de antes.
+                            let s = s * (pic / s.max_elem()).min(if s.max_elem() * 1.3 < pic { 1.0 } else { 1.3 });
+                            let snap = |v: f32| (v * ppp).round() / ppp;
+                            let r = Rect::from_min_size(pos2(snap(c.x - s.x / 2.0), snap(c.y - s.y / 2.0)), s);
+                            p.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), if gone { Color32::from_white_alpha(90) } else { Color32::WHITE });
+                        }
+                        None => pics.push((crate::icons::of(&label, e.dir), c, gone)),
+                    }
+                    let tr = Rect::from_min_max(pos2(rr.left() + 5.0, c.y + pic / 2.0 + 4.0), pos2(rr.right() - 5.0, rr.bottom()));
+                    if editing {
+                        rename = Some(Rect::from_center_size(pos2(tr.center().x, tr.top() + 12.0), vec2(tr.width().max(170.0), 24.0)));
+                    } else {
+                        let mut job = LayoutJob::simple(label.to_string(), font.clone(), color, tr.width());
+                        job.wrap.max_rows = 3;
+                        job.halign = Align::Center;
+                        let g = p.layout_job(job);
+                        cut = g.elided;
+                        p.galley(pos2(tr.center().x, tr.top()), g, color);
+                    }
+                } else {
+                    let mut x = rr.left() + 6.0;
+                    if mode == Mode::Detail {
+                        x += depth(&e.name) as f32 * 18.0 * k;
+                        let b = Rect::from_min_size(pos2(x, rr.top()), vec2(16.0 * k, rr.height()));
+                        if e.dir {
+                            let hit = ui.interact(b.intersect(clip), ui.scope_id().with(("desplegar", i)), Sense::click());
+                            let (c, s) = (b.center(), Stroke::new(1.4, if hit.hovered() { TEXT } else { DIM }));
+                            let v = if col.is_open(i) { [vec2(-4.0, -2.0), vec2(0.0, 2.5), vec2(4.0, -2.0)] } else { [vec2(-2.0, -4.0), vec2(2.5, 0.0), vec2(-2.0, 4.0)] };
+                            p.add(Shape::line(v.iter().map(|v| c + *v * k).collect(), s));
+                            if hit.clicked() {
+                                self.cmds.push(Cmd::Unfold(side, i));
+                            }
+                        }
+                        x = b.right() + 3.0;
+                    }
+                    pics.push((crate::icons::of(&label, e.dir), pos2(x + pic / 2.0, rr.center().y), gone));
+                    x += pic + 7.0;
+                    let end = rr.right() - wide.iter().sum::<f32>();
+                    let y = rr.center().y;
+                    if editing {
+                        rename = Some(Rect::from_min_max(pos2(x - 5.0, rr.top() + 1.0), pos2(end.max(x + 170.0), rr.top() + 1.0)).with_max_y(rr.bottom() - 1.0));
+                    } else {
+                        cut = line(&p, pos2(x, y), &label, font.clone(), color, end - x - 8.0).1;
+                    }
+                    if mode == Mode::Detail {
+                        let mut a = end;
+                        if wide[0] > 0.0 {
+                            if !e.dir {
+                                p.text(pos2(a + wide[0] - 12.0, y), Align2::RIGHT_CENTER, size(e.size), small.clone(), DIM);
+                            }
+                            a += wide[0];
+                        }
+                        if wide[1] > 0.0 {
+                            line(&p, pos2(a + 10.0, y), &date(e.modified), small.clone(), DIM, wide[1] - 14.0);
+                            a += wide[1];
+                        }
+                        if wide[2] > 0.0 {
+                            line(&p, pos2(a + 10.0, y), &e.kind(), sans(fs * 0.92), DIM, wide[2] - 14.0);
+                        }
+                    }
+                }
+                if e.dir {
+                    self.targets.push((vis, path));
+                }
+                acts(ui, &resp, side, 0, i, col, sel, true, true, &mut self.cmds);
+                if cut && !busy {
+                    resp.on_hover_text(label);
+                }
+            }
+            // Los iconos, al final y los iguales seguidos: cada cambio de imagen le cuesta a la tarjeta grafica.
+            pics.sort_by(|a, b| a.0.cmp(&b.0));
+            let p = ui.painter().with_clip_rect(clip);
+            for (i, at, gone) in pics {
+                icons.draw(&p, at, pic, i, gone);
+            }
+            if let Some(r) = rename {
+                ui.painter().rect_filled(r, 0.0, BG);
+                input_box(ui, r, &mut self.input, &mut self.cmds, "");
+            }
+            if let Some(b) = band {
+                ui.painter().with_clip_rect(clip).rect(b.translate(o.to_vec2()), 0.0, accent.gamma_multiply(0.15), Stroke::new(1.0, accent), StrokeKind::Inside);
+            }
+        });
+
+        // Ctrl y la rueda.
+        let over = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| list.contains(p));
+        if over && !self.quick && self.finder.is_none() && self.bulk.is_none() && self.settings.is_none() {
+            let z = ui.input(|i| i.zoom_delta()).ln();
+            self.wheel = if z == 0.0 { self.wheel } else { self.wheel + z };
+            if self.wheel.abs() >= STEP {
+                let by = self.wheel.signum() as i32;
+                self.wheel = 0.0;
+                self.focus = side;
+                self.zoom(by);
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+}
+
+/// Lo que hay que girar la rueda para pasar al tamaño siguiente.
+const STEP: f32 = 0.15;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn llevar_a_la_vista() {
+        assert_eq!([reveal(0.0, 10.0, 20.0, 100.0), reveal(0.0, 150.0, 170.0, 100.0), reveal(300.0, 150.0, 170.0, 100.0)], [0.0, 70.0, 150.0]);
+    }
+}

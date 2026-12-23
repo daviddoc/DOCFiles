@@ -7,9 +7,11 @@ use eframe::egui::{self, pos2, vec2, Align2, Key, Rect, ScrollArea, Sense, Strok
 use crate::app::{App, Cmd, Msg};
 use crate::paper::{Face, OWN};
 use crate::side::SECTIONS;
+use crate::tab::Mode;
 use crate::view::{line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 const ROW: f32 = 27.0;
+const MODES: [(Mode, &str); 4] = [(Mode::Detail, "detallada"), (Mode::List, "lista"), (Mode::Icons, "iconos"), (Mode::Columns, "columnas")];
 pub const ICONS: [u32; 4] = [16, 22, 32, 48];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -26,6 +28,10 @@ enum Set {
     FoundDirs,
     Hidden,
     LastCol,
+    Mode,
+    SideLook,
+    Minis,
+    FarMinis,
     Side,
     SideIcons,
     Section(usize),
@@ -68,10 +74,14 @@ impl App {
             (Set::ListFont, "Aspecto", "Letra de los paneles".into(), Val::Open(font(&p.letra_paneles, OWN[1]))),
             (Set::ListSize, "Aspecto", "Tamaño de la letra de los paneles".into(), Val::Pick(p.tamano_paneles.to_string())),
             yes(Set::Tools, "Aspecto", "Barra de botones", p.barra_botones),
+            (Set::Mode, "Listas", "Vista de las carpetas en las que no has elegido otra".into(), Val::Pick(MODES[MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0)].1.into())),
             yes(Set::DirsFirst, "Listas", "Carpetas primero en las listas", v.dirs_first),
             yes(Set::FoundDirs, "Listas", "Carpetas primero en el buscador (Ctrl+F y Ctrl+P)", self.found_dirs_first),
             yes(Set::Hidden, "Listas", "Mostrar archivos ocultos", v.hidden),
             yes(Set::LastCol, "Listas", "Vista previa en la última columna", self.last_col),
+            yes(Set::SideLook, "Listas", "Vista previa al lado de la lista en las demás vistas", p.vista_previa_lado),
+            yes(Set::Minis, "Listas", "Miniaturas en la vista de iconos", p.miniaturas),
+            yes(Set::FarMinis, "Listas", "También miniaturas de las fotos de los servidores (las trae enteras)", p.miniaturas_red),
             yes(Set::Side, "Barra lateral", "Mostrar la barra lateral", p.barra_lateral),
             (Set::SideIcons, "Barra lateral", "Tamaño de los iconos".into(), Val::Pick(p.iconos_lateral.to_string())),
         ]);
@@ -111,6 +121,14 @@ impl App {
                 self.reload_all();
             }
             Set::LastCol => self.last_col ^= true,
+            Set::SideLook => p.vista_previa_lado ^= true,
+            Set::Minis => p.miniaturas ^= true,
+            Set::FarMinis => p.miniaturas_red ^= true,
+            Set::Mode => {
+                let i = MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0) as i32;
+                p.vista = MODES[(i + if by == 0 { 1 } else { by }).rem_euclid(4) as usize].0;
+                self.loader.views.normal = p.vista;
+            }
             Set::Verify => drop(self.queue.verify.fetch_xor(true, Relaxed)),
             // Lo que abre algo no se abre con las flechas.
             _ if by != 0 => {}

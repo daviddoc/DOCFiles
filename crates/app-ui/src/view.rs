@@ -13,7 +13,7 @@ use eframe::egui::{
 
 use crate::app::{plural, App, Cmd};
 use crate::config::Action;
-use crate::tab::{name_of, PaneLayout, TabGroup};
+use crate::tab::{name_of, Column, Mode, PaneLayout, TabGroup};
 
 pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
 pub const BG2: Color32 = Color32::from_rgb(0x18, 0x18, 0x1B);
@@ -130,7 +130,8 @@ impl App {
         for s in 0..cols.len() {
             let pane = self.panes[s];
             self.path_bar(ui, s, Rect::from_min_size(pane.min, vec2(pane.width(), BAR_H)));
-            self.columns(ui, s, pane.with_min_y(pane.top() + BAR_H));
+            let body = pane.with_min_y(pane.top() + BAR_H);
+            if self.layout.group(s).tab().mode == Mode::Columns { self.columns(ui, s, body) } else { self.flat(ui, s, body) }
             self.tab_bar(ui, s, bars[s]);
         }
         if let Some(x) = split {
@@ -161,6 +162,7 @@ impl App {
                 ui.painter().rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.5, self.cfg.accent), StrokeKind::Inside);
             }
         }
+        self.minis.end(ui.ctx());
         self.quick_box(ui, main);
         self.drop_menu_box(ui);
         self.finder_box(ui, main);
@@ -350,74 +352,12 @@ impl App {
                         }
                         let col = &mut t.cols[c];
                         let mut list = r.with_max_x(r.right() - 1.0);
-                        // Crear: el cuadro va encima de la lista.
-                        if self.input.as_ref().is_some_and(|i| i.col == col.id && i.from.is_none()) {
-                            let r = Rect::from_min_size(list.min, vec2(list.width(), 26.0));
-                            list.min.y = r.bottom();
-                            input_box(ui, r.shrink2(vec2(6.0, 1.0)), &mut self.input, &mut self.cmds, "archivo, o carpeta/");
-                        }
-                        if !col.filter.is_empty() || typing == Some(col.id) {
-                            let r = Rect::from_min_size(list.min, vec2(list.width(), 26.0));
-                            list.min.y = r.bottom();
-                            if filter_bar(ui, r, area, col, typing == Some(col.id) && focused && c == active, accent) {
-                                self.cmds.push(Cmd::Unfilter(side, c));
-                            }
-                        }
+                        let on = typing == Some(col.id);
+                        top_bars(ui, &mut list, area, side, c, col, on && focused && c == active, on, &mut self.input, &mut self.cmds, accent);
                         let clip = list.intersect(area);
                         self.targets.push((clip, col.dir.clone()));
-                        let bg = ui.interact(clip, ui.scope_id().with(("fondo", col.id)), Sense::click());
-                        if bg.clicked() {
-                            self.cmds.push(Cmd::Column(side, c));
-                        }
+                        bare(ui, clip, side, c, col, view, Sense::click(), &mut self.cmds, accent);
                         let dir = col.dir.clone();
-                        bg.context_menu(|ui| {
-                            for (by, name) in [(SortBy::Name, "Ordenar por nombre"), (SortBy::Size, "Ordenar por tamaño"), (SortBy::Date, "Ordenar por fecha")] {
-                                if ui.selectable_label(view.by == by, name).clicked() {
-                                    self.cmds.push(Cmd::Sort(by));
-                                    ui.close();
-                                }
-                            }
-                            ui.separator();
-                            if ui.selectable_label(view.hidden, "Mostrar archivos ocultos").clicked() {
-                                self.cmds.push(Cmd::Do(Action::Hidden));
-                                ui.close();
-                            }
-                            if ui.button("Pegar").clicked() {
-                                self.cmds.push(Cmd::Column(side, c));
-                                self.cmds.push(Cmd::Do(Action::Paste));
-                            }
-                            if ui.button("Crear…").clicked() {
-                                self.cmds.push(Cmd::Column(side, c));
-                                self.cmds.push(Cmd::Do(Action::New));
-                            }
-                            if ui.button("Actualizar").clicked() {
-                                self.cmds.push(Cmd::Do(Action::Reload));
-                            }
-                            if ui.button("Añadir esta carpeta a Lugares").clicked() {
-                                self.cmds.push(Cmd::Favorite(dir.clone()));
-                            }
-                        });
-                        if col.ask.is_some() && col.error.is_some() {
-                            let b = Rect::from_min_size(pos2(list.left() + 12.0, list.top() + 30.0), vec2(120.0, 24.0));
-                            let resp = ui.interact(b.intersect(clip), ui.scope_id().with(("entrar", col.id)), Sense::click());
-                            let p = ui.painter().with_clip_rect(clip);
-                            p.rect(b, 0.0, if resp.hovered() { HOVER } else { BG2 }, Stroke::new(1.0, accent), StrokeKind::Inside);
-                            p.text(b.center(), Align2::CENTER_CENTER, if matches!(col.ask, Some(crate::tab::Ask::Key(_))) { "Contraseña…" } else { "Identificarse…" }, sans(12.5), TEXT);
-                            if resp.clicked() {
-                                self.cmds.push(Cmd::Login(col.dir.clone()));
-                            }
-                        }
-                        if col.entries.is_empty() {
-                            let msg = match (&col.error, col.loaded) {
-                                (Some(e), _) => format!("No se puede leer: {e}"),
-                                (None, true) if !col.filter.is_empty() => "Nada coincide con el filtro".into(),
-                                (None, true) => "Carpeta vacía".into(),
-                                (None, false) if core_remote::on_net(&col.dir) => "Conectando…".into(),
-                                (None, false) if core_remote::arch::is_arch(&col.dir) => "Leyendo…".into(),
-                                (None, false) => String::new(),
-                            };
-                            line(&ui.painter().with_clip_rect(clip), pos2(list.left() + 12.0, list.top() + 16.0), &msg, sans(12.5), DIM, list.width() - 20.0);
-                        }
                         let rows = col.entries.len();
                         let max_off = (rows as f32 * row_h - list.height()).max(0.0);
                         if c == active {
@@ -485,59 +425,7 @@ impl App {
                                     if e.dir {
                                         self.targets.push((vis, path()));
                                     }
-                                    let m = ui.input(|i| i.modifiers);
-                                    let plain = !m.command && !m.shift;
-                                    let click = |toggle, range| Cmd::Click { side, col: c, row: i, toggle, range };
-                                    // Se elige al pulsar, sin esperar a soltar. Lo ya elegido no, para poder arrastrarlo entero.
-                                    if resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) && plain && !sel {
-                                        self.cmds.push(click(false, false));
-                                    // Sin elegir aun: pulsar y soltar cayeron en el mismo fotograma (un toque en el panel tactil).
-                                    } else if resp.clicked() && (!plain || !sel || col.sel.len() > 1 || c != active) {
-                                        self.cmds.push(click(m.command, m.shift));
-                                    }
-                                    if resp.double_clicked() && !e.dir {
-                                        self.cmds.push(Cmd::Open(path()));
-                                    }
-                                    if resp.middle_clicked() && e.dir {
-                                        self.cmds.push(Cmd::NewTab(side, path()));
-                                    }
-                                    if resp.drag_started_by(PointerButton::Primary) {
-                                        self.cmds.push(Cmd::Drag(if sel { col.selected() } else { vec![path()] }));
-                                    }
-                                    if resp.secondary_clicked() && !sel {
-                                        self.cmds.push(click(false, false));
-                                    }
-                                    resp.context_menu(|ui| {
-                                        if e.dir {
-                                            if ui.button("Abrir en otra pestaña").clicked() {
-                                                self.cmds.push(Cmd::NewTab(side, path()));
-                                            }
-                                            if ui.button("Abrir en el otro panel").clicked() {
-                                                self.cmds.push(Cmd::GoOther(side, path()));
-                                            }
-                                            if ui.button("Añadir a Lugares").clicked() {
-                                                self.cmds.push(Cmd::Favorite(path()));
-                                            }
-                                        }
-                                        let inside = (!e.dir).then(|| core_remote::arch::enter(&path())).flatten();
-                                        if let Some(z) = &inside {
-                                            if ui.button("Entrar").clicked() {
-                                                self.cmds.push(Cmd::Open(path()));
-                                            }
-                                            if ui.button("Abrir en otra pestaña").clicked() {
-                                                self.cmds.push(Cmd::NewTab(side, z.clone()));
-                                            }
-                                        }
-                                        for (t, a) in [("Cortar", Action::Cut), ("Copiar", Action::Copy), ("Pegar", Action::Paste), ("Renombrar", Action::Rename), ("Renombrar en bloque…", Action::RenameMany), ("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf), ("Llevar a la papelera", Action::Trash)] {
-                                            if ui.button(t).clicked() {
-                                                self.cmds.push(Cmd::Do(a));
-                                            }
-                                        }
-                                        ui.separator();
-                                        if ui.button(if e.dir || inside.is_some() { "Abrir con el programa del sistema" } else { "Abrir" }).clicked() {
-                                            self.cmds.push(Cmd::OpenOut(path()));
-                                        }
-                                    });
+                                    acts(ui, &resp, side, c, i, col, sel, c == active, false, &mut self.cmds);
                                     if cut && !busy {
                                         resp.on_hover_text(label);
                                     }
@@ -656,6 +544,19 @@ impl App {
                 self.jobs_open ^= true;
             }
         } else {
+            // El tamaño de los iconos, como en Dolphin.
+            if let Some((at, n)) = self.zoom_at() {
+                let b = Rect::from_center_size(pos2(right - 48.0, y), vec2(84.0, 16.0));
+                let x = |i: usize| b.left() + 5.0 + (b.width() - 10.0) * i as f32 / (n - 1) as f32;
+                p.hline(b.x_range(), y, Stroke::new(1.0, TRAIL));
+                let d = ui.interact(b, ui.scope_id().with("zoom"), Sense::click_and_drag()).on_hover_text("Tamaño de los iconos (Ctrl y la rueda)");
+                p.circle_filled(pos2(x(at), y), 5.0, if d.hovered() || d.dragged() { TEXT } else { DIM });
+                if let (true, Some(m)) = (d.is_pointer_button_down_on() || d.clicked(), d.interact_pointer_pos()) {
+                    let to = (((m.x - x(0)) / (x(n - 1) - x(0))).clamp(0.0, 1.0) * (n - 1) as f32).round() as i32;
+                    self.zoom(to - at as i32);
+                }
+                right = b.left() - 14.0;
+            }
             let c = self.tab().col();
             let mut s = plural(c.total(), "elemento", "elementos");
             if !c.filter.is_empty() {
@@ -751,8 +652,150 @@ impl App {
     }
 }
 
+/// Lo que va encima de una lista: el cuadro para crear y el filtro. `on`: se esta escribiendo en el, `open`: hay que enseñarlo.
+#[allow(clippy::too_many_arguments)]
+pub fn top_bars(ui: &mut egui::Ui, list: &mut Rect, area: Rect, side: usize, c: usize, col: &Column, on: bool, open: bool, input: &mut Option<crate::app::Input>, cmds: &mut Vec<Cmd>, accent: Color32) {
+    if input.as_ref().is_some_and(|i| i.col == col.id && i.from.is_none()) {
+        let r = Rect::from_min_size(list.min, vec2(list.width(), 26.0));
+        list.min.y = r.bottom();
+        input_box(ui, r.shrink2(vec2(6.0, 1.0)), input, cmds, "archivo, o carpeta/");
+    }
+    if !col.filter.is_empty() || open {
+        let r = Rect::from_min_size(list.min, vec2(list.width(), 26.0));
+        list.min.y = r.bottom();
+        if filter_bar(ui, r, area, col, on, accent) {
+            cmds.push(Cmd::Unfilter(side, c));
+        }
+    }
+}
+
+/// El fondo de una lista, con su menu, y lo que se dice cuando no hay nada que enseñar.
+#[allow(clippy::too_many_arguments)]
+pub fn bare(ui: &mut egui::Ui, clip: Rect, side: usize, c: usize, col: &Column, view: core_vfs::View, sense: Sense, cmds: &mut Vec<Cmd>, accent: Color32) -> egui::Response {
+    let bg = ui.interact(clip, ui.scope_id().with(("fondo", col.id)), sense);
+    if bg.clicked() {
+        cmds.push(Cmd::Column(side, c));
+    }
+    bg.context_menu(|ui| {
+        for (by, name) in [(SortBy::Name, "Ordenar por nombre"), (SortBy::Size, "Ordenar por tamaño"), (SortBy::Date, "Ordenar por fecha"), (SortBy::Type, "Ordenar por tipo")] {
+            if ui.selectable_label(view.by == by, name).clicked() {
+                cmds.push(Cmd::Sort(by));
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.selectable_label(view.hidden, "Mostrar archivos ocultos").clicked() {
+            cmds.push(Cmd::Do(Action::Hidden));
+            ui.close();
+        }
+        if ui.button("Pegar").clicked() {
+            cmds.push(Cmd::Column(side, c));
+            cmds.push(Cmd::Do(Action::Paste));
+        }
+        if ui.button("Crear…").clicked() {
+            cmds.push(Cmd::Column(side, c));
+            cmds.push(Cmd::Do(Action::New));
+        }
+        if ui.button("Actualizar").clicked() {
+            cmds.push(Cmd::Do(Action::Reload));
+        }
+        if ui.button("Añadir esta carpeta a Lugares").clicked() {
+            cmds.push(Cmd::Favorite(col.dir.clone()));
+        }
+    });
+    let p = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
+    if col.ask.is_some() && col.error.is_some() {
+        let b = Rect::from_min_size(pos2(clip.left() + 12.0, clip.top() + 30.0), vec2(120.0, 24.0));
+        let resp = ui.interact(b.intersect(clip), ui.scope_id().with(("entrar", col.id)), Sense::click());
+        p.rect(b, 0.0, if resp.hovered() { HOVER } else { BG2 }, Stroke::new(1.0, accent), StrokeKind::Inside);
+        p.text(b.center(), Align2::CENTER_CENTER, if matches!(col.ask, Some(crate::tab::Ask::Key(_))) { "Contraseña…" } else { "Identificarse…" }, sans(12.5), TEXT);
+        if resp.clicked() {
+            cmds.push(Cmd::Login(col.dir.clone()));
+        }
+    }
+    if col.entries.is_empty() {
+        let msg = match (&col.error, col.loaded) {
+            (Some(e), _) => format!("No se puede leer: {e}"),
+            (None, true) if !col.filter.is_empty() => "Nada coincide con el filtro".into(),
+            (None, true) => "Carpeta vacía".into(),
+            (None, false) if core_remote::on_net(&col.dir) => "Conectando…".into(),
+            (None, false) if core_remote::arch::is_arch(&col.dir) => "Leyendo…".into(),
+            (None, false) => String::new(),
+        };
+        line(&p, pos2(clip.left() + 12.0, clip.top() + 16.0), &msg, sans(12.5), DIM, clip.width() - 20.0);
+    }
+    bg
+}
+
+/// Lo que se puede hacer con el raton sobre un elemento de una lista. `same`: la lista es la activa.
+#[allow(clippy::too_many_arguments)]
+pub fn acts(ui: &egui::Ui, resp: &egui::Response, side: usize, c: usize, i: usize, col: &Column, sel: bool, same: bool, flat: bool, cmds: &mut Vec<Cmd>) {
+    let e = &col.entries[i];
+    let path = || crate::tab::join(&col.dir, &e.name);
+    let m = ui.input(|i| i.modifiers);
+    let plain = !m.command && !m.shift;
+    let click = |toggle, range| Cmd::Click { side, col: c, row: i, toggle, range };
+    // Se elige al pulsar, sin esperar a soltar. Lo ya elegido no, para poder arrastrarlo entero.
+    if resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) && plain && !sel {
+        cmds.push(click(false, false));
+    // Sin elegir aun: pulsar y soltar cayeron en el mismo fotograma (un toque en el panel tactil).
+    } else if resp.clicked() && (!plain || !sel || col.sel.len() > 1 || !same) {
+        cmds.push(click(m.command, m.shift));
+    }
+    if resp.double_clicked() {
+        if !e.dir {
+            cmds.push(Cmd::Open(path()));
+        } else if flat {
+            cmds.push(Cmd::Go(side, path()));
+        }
+    }
+    if resp.middle_clicked() && e.dir {
+        cmds.push(Cmd::NewTab(side, path()));
+    }
+    if resp.drag_started_by(PointerButton::Primary) {
+        cmds.push(Cmd::Drag(if sel { col.selected() } else { vec![path()] }));
+    }
+    if resp.secondary_clicked() && !sel {
+        cmds.push(click(false, false));
+    }
+    resp.context_menu(|ui| {
+        if e.dir {
+            if flat && ui.button("Abrir").clicked() {
+                cmds.push(Cmd::Go(side, path()));
+            }
+            if ui.button("Abrir en otra pestaña").clicked() {
+                cmds.push(Cmd::NewTab(side, path()));
+            }
+            if ui.button("Abrir en el otro panel").clicked() {
+                cmds.push(Cmd::GoOther(side, path()));
+            }
+            if ui.button("Añadir a Lugares").clicked() {
+                cmds.push(Cmd::Favorite(path()));
+            }
+        }
+        let inside = (!e.dir).then(|| core_remote::arch::enter(&path())).flatten();
+        if let Some(z) = &inside {
+            if ui.button("Entrar").clicked() {
+                cmds.push(Cmd::Open(path()));
+            }
+            if ui.button("Abrir en otra pestaña").clicked() {
+                cmds.push(Cmd::NewTab(side, z.clone()));
+            }
+        }
+        for (t, a) in [("Cortar", Action::Cut), ("Copiar", Action::Copy), ("Pegar", Action::Paste), ("Renombrar", Action::Rename), ("Renombrar en bloque…", Action::RenameMany), ("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf), ("Llevar a la papelera", Action::Trash)] {
+            if ui.button(t).clicked() {
+                cmds.push(Cmd::Do(a));
+            }
+        }
+        ui.separator();
+        if ui.button(if e.dir || inside.is_some() { "Abrir con el programa del sistema" } else { "Abrir" }).clicked() {
+            cmds.push(Cmd::OpenOut(path()));
+        }
+    });
+}
+
 /// El filtro de una columna, encima de su lista. Devuelve si se ha pulsado la cruz.
-fn filter_bar(ui: &mut egui::Ui, r: Rect, area: Rect, col: &crate::tab::Column, typing: bool, accent: Color32) -> bool {
+fn filter_bar(ui: &mut egui::Ui, r: Rect, area: Rect, col: &Column, typing: bool, accent: Color32) -> bool {
     let p = ui.painter().with_clip_rect(r.intersect(area));
     p.rect_filled(r, 0.0, BG2);
     p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, if typing { accent } else { LINE }));
@@ -771,7 +814,7 @@ fn filter_bar(ui: &mut egui::Ui, r: Rect, area: Rect, col: &crate::tab::Column, 
 }
 
 /// El cuadro para renombrar o crear.
-fn input_box(ui: &mut egui::Ui, r: Rect, input: &mut Option<crate::app::Input>, cmds: &mut Vec<Cmd>, hint: &str) {
+pub fn input_box(ui: &mut egui::Ui, r: Rect, input: &mut Option<crate::app::Input>, cmds: &mut Vec<Cmd>, hint: &str) {
     let Some(i) = input else { return };
     let resp = ui.put(r, egui::TextEdit::singleline(&mut i.text).font(sans(13.0)).hint_text(hint).margin(egui::Margin::symmetric(4, 3)).id(egui::Id::unique("nombre")));
     if std::mem::take(&mut i.fresh) {
@@ -794,7 +837,7 @@ fn input_box(ui: &mut egui::Ui, r: Rect, input: &mut Option<crate::app::Input>, 
     }
 }
 
-fn info_card(ui: &mut egui::Ui, r: Rect, area: Rect, sel: &[&Entry], accent: Color32) {
+pub fn info_card(ui: &mut egui::Ui, r: Rect, area: Rect, sel: &[&Entry], accent: Color32) {
     let p = ui.painter().with_clip_rect(r.intersect(area));
     let x = r.left() + 16.0;
     let mut y = r.top() + 16.0;

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::{App, Cmd};
 use crate::config::Action;
 use crate::icons::{Icon, Tool};
-use crate::tab::name_of;
+use crate::tab::{name_of, Mode};
 use crate::view::{line, sans, size, BG2, DIM, HOVER, LINE, TEXT};
 
 pub const BAR: f32 = 36.0;
@@ -65,9 +65,11 @@ impl App {
         p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
         let t = self.layout.group(self.focus).tab();
         let (back, next, up) = (t.can_back(), t.can_next(), core_vfs::up(t.dir()).is_some());
+        let mode = t.mode;
         let split = self.layout.is_split();
+        let views = [(Tool::Icons, Action::ViewIcons, Mode::Icons), (Tool::List, Action::ViewList, Mode::List), (Tool::Detail, Action::ViewDetail, Mode::Detail), (Tool::Columns, Action::ViewColumns, Mode::Columns)];
         let left = [(Tool::Back, Action::Back, back, false), (Tool::Forward, Action::Forward, next, false), (Tool::Up, Action::Up, up, false), (Tool::Home, Action::Home, true, false)];
-        let right = [(Tool::Settings, Action::Settings, true, self.settings.is_some()), (Tool::Search, Action::Search, true, self.finder.is_some()), (Tool::Look, Action::LastCol, true, self.last_col), (Tool::Split, Action::Split, true, split)];
+        let right = [(Tool::Settings, Action::Settings, true, self.settings.is_some()), (Tool::Search, Action::Search, true, self.finder.is_some()), (Tool::Look, Action::LastCol, true, if mode == Mode::Columns { self.last_col } else { self.prefs.vista_previa_lado }), (Tool::Split, Action::Split, true, split)];
         let (icons, accent) = (self.icons.clone(), self.cfg.accent);
         let mut button = |x: f32, (t, a, on, lit): (Tool, Action, bool, bool)| {
             let b = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(34.0, r.height() - 7.0));
@@ -86,6 +88,7 @@ impl App {
             resp.on_hover_text(if key.is_empty() { what.to_string() } else { format!("{what} ({key})") });
         };
         left.into_iter().enumerate().for_each(|(i, b)| button(r.left() + 6.0 + i as f32 * 36.0, b));
+        views.into_iter().enumerate().for_each(|(i, (t, a, m))| button(r.left() + 166.0 + i as f32 * 36.0, (t, a, true, m == mode)));
         right.into_iter().enumerate().for_each(|(i, b)| button(r.right() - 40.0 - i as f32 * 36.0, b));
     }
 

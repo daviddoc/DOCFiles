@@ -167,6 +167,27 @@ fn png(b: Vec<u8>) -> Option<(Vec<u8>, [usize; 2])> {
 
 /// Dibuja un SVG con ese ancho, o a un tamaño razonable.
 pub fn svg(b: &[u8], width: Option<u32>) -> Result<What, String> {
+    draw(b, width, 1600.0)
+}
+
+/// Un SVG metido en un cuadrado de ese lado.
+pub fn svg_in(b: &[u8], side: u32) -> Result<What, String> {
+    draw(b, None, side as f32)
+}
+
+/// La primera pagina de un PDF, en PNG.
+pub fn first(path: &Path, side: u32, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    if let Ok(b) = crate::win::Pdf::open(path).and_then(|p| p.page(0, side)) {
+        return Some(b);
+    }
+    let exe = tools::find("pdftoppm", dirs)?;
+    let side = side.to_string();
+    let a = ["-f", "1", "-l", "1", "-singlefile", "-scale-to", &side, "-png"].map(OsStr::new);
+    tools::run(&exe, &[&a[..], &[path.as_os_str()]].concat(), old).ok().map(|r| r.0)
+}
+
+fn draw(b: &[u8], width: Option<u32>, side: f32) -> Result<What, String> {
     static FONTS: OnceLock<usvg::FontdbResolver> = OnceLock::new();
     let o = usvg::Options::default();
     let mut r = usvg::Resolvers::default();
@@ -177,7 +198,7 @@ pub fn svg(b: &[u8], width: Option<u32>) -> Result<What, String> {
     let t = usvg::Tree::from_data(b, &o, &r).map_err(|_| "El SVG está dañado".to_string())?;
     let s = t.size();
     let long = s.width().max(s.height());
-    let k = width.map_or(1600.0 / long, |w| w as f32 / s.width()).min(6000.0 / long);
+    let k = width.map_or(side / long, |w| w as f32 / s.width()).min(6000.0 / long);
     let (w, h) = ((s.width() * k).ceil().max(1.0) as u32, (s.height() * k).ceil().max(1.0) as u32);
     let mut p = tiny_skia::Pixmap::new(w, h).ok_or("El SVG no tiene medidas")?;
     resvg::render(&t, tiny_skia::Transform::from_scale(k, k), &mut p.as_mut());

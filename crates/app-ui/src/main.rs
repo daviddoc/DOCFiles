@@ -15,6 +15,7 @@ mod side;
 mod start;
 mod tab;
 mod view;
+mod views;
 
 use eframe::egui;
 

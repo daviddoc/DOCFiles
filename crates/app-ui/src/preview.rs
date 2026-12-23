@@ -190,9 +190,13 @@ fn texture(ctx: &egui::Context, size: [usize; 2], rgba: &[u8]) -> TextureHandle 
 }
 
 impl Look {
-    pub fn new(ctx: &egui::Context, config: Option<&PathBuf>) -> Self {
+    /// Donde puede estar la carpeta `tools`: junto al programa o con la configuracion.
+    pub fn dirs(config: Option<&PathBuf>) -> Vec<PathBuf> {
         let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-        let dirs: Vec<PathBuf> = exe.into_iter().chain(config.cloned()).collect();
+        exe.into_iter().chain(config.cloned()).collect()
+    }
+    pub fn new(ctx: &egui::Context, config: Option<&PathBuf>) -> Self {
+        let dirs = Self::dirs(config);
         let c = ctx.clone();
         let prev = Previewer::new(dirs.clone(), move || c.request_repaint());
         Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, media: None, film: None, eager: false, cued: false, room: (1280, 720), volume: 0.8 }

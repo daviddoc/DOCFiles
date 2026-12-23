@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::paper::Face;
 use crate::side::Mark;
+use crate::tab::Mode;
 
 const TEMPLATE: &str = r##"# Configuración de DOCFiles. Los cambios se aplican al volver a abrir el programa.
 
@@ -66,9 +67,13 @@ pub enum Action {
     Look,
     Play,
     Source,
+    ViewIcons,
+    ViewList,
+    ViewDetail,
+    ViewColumns,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 39] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 43] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -85,7 +90,7 @@ pub const ACTIONS: [(Action, &str, &str, &str); 39] = [
     (Action::SelectAll, "seleccionar_todo", "Ctrl+A", "Seleccionar todo"),
     (Action::Home, "carpeta_personal", "Alt+Home", "Inicio"),
     (Action::Side, "barra_lateral", "F9", "Mostrar u ocultar la barra lateral"),
-    (Action::LastCol, "ultima_columna", "F11", "Vista previa en la última columna"),
+    (Action::LastCol, "ultima_columna", "F11", "Vista previa al lado de la lista"),
     (Action::Diagnostics, "diagnostico", "F12", "Medidas de rendimiento"),
     (Action::Cut, "cortar", "Ctrl+X", "Cortar"),
     (Action::Copy, "copiar", "Ctrl+C", "Copiar"),
@@ -108,6 +113,10 @@ pub const ACTIONS: [(Action, &str, &str, &str); 39] = [
     (Action::Look, "vista_previa", "Espacio", "Vista previa"),
     (Action::Play, "reproducir", "Ctrl+Espacio", "Reproducir o parar el audio de la vista previa"),
     (Action::Source, "ver_codigo", "Ctrl+U", "Ver el código de un SVG o el texto de un CSV"),
+    (Action::ViewIcons, "vista_iconos", "Ctrl+1", "Vista de iconos"),
+    (Action::ViewList, "vista_lista", "Ctrl+2", "Vista de lista"),
+    (Action::ViewDetail, "vista_detallada", "Ctrl+3", "Vista detallada"),
+    (Action::ViewColumns, "vista_columnas", "Ctrl+4", "Vista de columnas"),
 ];
 
 pub type Shortcut = (Modifiers, Key);
@@ -309,11 +318,23 @@ pub struct Prefs {
     pub ocultas: Vec<String>,
     pub letra_interfaz: Option<Face>,
     pub letra_paneles: Option<Face>,
+    /// La de las carpetas en las que no se ha elegido otra.
+    pub vista: Mode,
+    pub iconos_detallada: u32,
+    pub iconos_lista: u32,
+    pub iconos_iconos: u32,
+    pub miniaturas: bool,
+    pub miniaturas_red: bool,
+    /// Fuera de la vista de columnas, que tiene lo suyo.
+    pub vista_previa_lado: bool,
+    pub ancho_tamano: f32,
+    pub ancho_fecha: f32,
+    pub ancho_tipo: f32,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0 }
     }
 }
 
@@ -350,8 +371,16 @@ pub struct Session {
     pub bandeja: Vec<PathBuf>,
     pub bandeja_abierta: bool,
     pub ajustes: Prefs,
+    /// La vista elegida en cada carpeta.
+    pub vistas: Vec<FolderView>,
     /// Uno o dos.
     pub paneles: Vec<PaneSession>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct FolderView {
+    pub carpeta: PathBuf,
+    pub vista: Mode,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
@@ -367,11 +396,13 @@ pub struct TabSession {
     pub raiz: PathBuf,
     pub carpeta: PathBuf,
     pub fijada: bool,
+    /// La que tenia, que puede no ser la de la carpeta.
+    pub vista: Option<Mode>,
 }
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, ajustes: Prefs::default(), paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, ajustes: Prefs::default(), vistas: Vec::new(), paneles: Vec::new() }
     }
 }
 
@@ -420,7 +451,8 @@ mod tests {
         s.lugares = Some(vec![Mark { nombre: "│█│ Año".into(), ..Mark::new("/tmp/Año".into()) }]);
         s.ajustes.letra_paneles = Some(Face { nombre: "X".into(), archivo: "/x.ttf".into(), indice: 1 });
         s.ajustes.inicio = Some("/tmp".into());
-        s.paneles.push(PaneSession { activa: 0, pestanas: vec![TabSession { raiz: "/".into(), carpeta: "/tmp".into(), fijada: true }] });
+        s.vistas = vec![FolderView { carpeta: "/tmp/Año".into(), vista: Mode::List }];
+        s.paneles.push(PaneSession { activa: 0, pestanas: vec![TabSession { raiz: "/".into(), carpeta: "/tmp".into(), fijada: true, vista: Some(Mode::Icons) }] });
         c.save_session(&s).unwrap();
         assert_eq!(c.session(), s);
         std::fs::remove_dir_all(d).unwrap();

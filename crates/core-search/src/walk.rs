@@ -262,7 +262,7 @@ impl Shared {
 }
 
 /// Devuelve al sistema la memoria ya liberada: la libreria de C de Linux se la queda por si acaso.
-fn give_back() {
+pub fn give_back() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         extern "C" {

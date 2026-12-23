@@ -234,7 +234,7 @@ impl App {
                 return c.selected();
             }
             // Una sola carpeta elegida: lo que se ve a su lado es lo de dentro, pero se renombra lo de aqui.
-            (0..c.entries.len()).filter(|i| !c.entries[*i].dir).filter_map(|i| c.path(i)).collect()
+            (0..c.entries.len()).filter(|i| !c.entries[*i].dir && crate::tab::depth(&c.entries[*i].name) == 0).filter_map(|i| c.path(i)).collect()
         });
         if src.is_empty() {
             return self.note("No hay archivos que renombrar");

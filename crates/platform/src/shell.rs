@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, 
 use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Controls::{IImageList, ILD_TRANSPARENT};
-use windows::Win32::UI::Shell::{SHGetFileInfoW, SHGetImageList, SHGetStockIconInfo, SHFILEINFOW, SHGFI_SYSICONINDEX, SHGFI_USEFILEATTRIBUTES, SHGSI_SYSICONINDEX, SHIL_EXTRALARGE, SHIL_LARGE, SHIL_SMALL, SHSTOCKICONINFO, SIID_RECYCLER};
+use windows::Win32::UI::Shell::{SHGetFileInfoW, SHGetImageList, SHGetStockIconInfo, SHFILEINFOW, SHGFI_SYSICONINDEX, SHGFI_USEFILEATTRIBUTES, SHGSI_SYSICONINDEX, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE, SHIL_SMALL, SHSTOCKICONINFO, SIID_RECYCLER};
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 
 pub enum Of<'a> {
@@ -44,14 +44,26 @@ pub fn icon(of: Of, px: u32) -> Option<([usize; 2], Vec<u8>)> {
         let list: IImageList = SHGetImageList(match px {
             0..=16 => SHIL_SMALL,
             17..=32 => SHIL_LARGE,
-            _ => SHIL_EXTRALARGE,
+            33..=48 => SHIL_EXTRALARGE,
+            _ => SHIL_JUMBO,
         } as i32)
         .ok()?;
         let h = list.GetIcon(index, ILD_TRANSPARENT.0).ok()?;
-        let r = pixels(h);
+        let r = pixels(h).map(tight);
         let _ = DestroyIcon(h);
         r
     }
+}
+
+/// A 256 puntos, los iconos que no llegan a tanto vienen pequeños en una esquina: se quita lo que sobra.
+fn tight((size, b): ([usize; 2], Vec<u8>)) -> ([usize; 2], Vec<u8>) {
+    let [w, h] = size;
+    let used = b.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0).map(|(i, _)| (i % w).max(i / w) + 1).max().unwrap_or(0);
+    if w < 256 || h < 256 || used == 0 || used > 64 {
+        return (size, b);
+    }
+    let n = if used <= 48 { 48 } else { 64 };
+    ([n, n], (0..n).flat_map(|y| b[y * w * 4..(y * w + n) * 4].iter().copied()).collect())
 }
 
 unsafe fn pixels(h: HICON) -> Option<([usize; 2], Vec<u8>)> {
@@ -92,7 +104,7 @@ mod tests {
     use super::*;
     #[test]
     fn iconos() {
-        for (of, px) in [(Of::Folder, 16), (Of::Folder, 48), (Of::Ext("txt"), 32), (Of::Path(Path::new("C:\\")), 32), (Of::Trash, 16)] {
+        for (of, px) in [(Of::Folder, 16), (Of::Folder, 48), (Of::Ext("txt"), 32), (Of::Path(Path::new("C:\\")), 32), (Of::Trash, 16), (Of::Folder, 128), (Of::Ext("txt"), 96)] {
             let (s, b) = icon(of, px).expect("sin icono");
             assert!(s[0] >= 16 && b.len() == s[0] * s[1] * 4 && b.chunks_exact(4).any(|p| p[3] > 0));
         }

@@ -11,7 +11,7 @@ use eframe::egui::{self, pos2, vec2, Color32, Painter, Rect, Shape, Stroke, Stro
 
 use crate::view::{DIM, TEXT};
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Icon {
     /// Un archivo, por su extension en minusculas.
     File(String),
@@ -26,7 +26,7 @@ pub enum Icon {
     Tool(Tool),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Tool {
     Back,
     Forward,
@@ -36,6 +36,10 @@ pub enum Tool {
     Look,
     Search,
     Settings,
+    Columns,
+    Detail,
+    List,
+    Icons,
 }
 
 type Key = (Icon, u32, u32);
@@ -84,6 +88,11 @@ impl Icons {
             let s = p.map_or(Slot::None, |(size, rgba)| Slot::Ready(ctx.load_texture("icono", egui::ColorImage::from_rgba_unmultiplied(size, &rgba), egui::TextureOptions::LINEAR)));
             m.insert(k, s);
         }
+    }
+
+    /// Suelta los grandes: al cambiar de tamaño se piden otros.
+    pub fn trim(&self) {
+        self.map.borrow_mut().retain(|k, _| k.1 <= 48);
     }
 
     /// Dibuja `i` centrado en `at`, de `size` puntos. `fade`: apagado, porque ahora no sirve.
@@ -166,6 +175,28 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                 p.circle_stroke(c + vec2(-1.5, -1.5) * k, 5.0 * k, s);
                 line(&[(2.2, 2.2), (7.0, 7.0)]);
             }
+            Tool::Columns => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(16.0, 13.0) * k), 0.0, s, StrokeKind::Inside);
+                line(&[(-2.6, -6.5), (-2.6, 6.5)]);
+                line(&[(2.6, -6.5), (2.6, 6.5)]);
+            }
+            Tool::Detail => {
+                for (y, x) in [(-5.0, -5.0), (-1.5, -2.0), (2.0, -2.0), (5.5, -5.0)] {
+                    p.circle_filled(c + vec2(x - 2.5, y) * k, 1.2 * k, color);
+                    line(&[(x, y), (8.0, y)]);
+                }
+            }
+            Tool::List => {
+                for (x, y) in [(-7.0, -4.5), (-7.0, 0.0), (-7.0, 4.5), (1.5, -4.5), (1.5, 0.0), (1.5, 4.5)] {
+                    p.circle_filled(c + vec2(x, y) * k, 1.2 * k, color);
+                    line(&[(x + 2.0, y), (x + 5.5, y)]);
+                }
+            }
+            Tool::Icons => {
+                for (x, y) in [(-4.2, -4.2), (4.2, -4.2), (-4.2, 4.2), (4.2, 4.2)] {
+                    p.rect_stroke(Rect::from_center_size(c + vec2(x, y) * k, vec2(6.0, 6.0) * k), 0.0, s, StrokeKind::Inside);
+                }
+            }
             Tool::Settings => {
                 for (y, x) in [(-5.0, 3.0), (0.0, -3.0), (5.0, 2.0)] {
                     line(&[(-8.0, y), (8.0, y)]);
@@ -226,6 +257,10 @@ impl Source {
                 Tool::Split => &["view-split-left-right"],
                 Tool::Look => &["view-preview", "documentinfo"],
                 Tool::Search => &["edit-find", "search"],
+                Tool::Columns => &["view-file-columns", "view-column"],
+                Tool::Detail => &["view-list-tree", "view-list-details"],
+                Tool::List => &["view-list-details", "view-list-text"],
+                Tool::Icons => &["view-list-icons", "view-grid"],
                 Tool::Settings => &["configure", "preferences-system", "settings-configure"],
             }),
         };

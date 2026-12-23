@@ -18,12 +18,12 @@ use platform::{Drive, Place};
 use crate::icons::Icons;
 use crate::paper::Face;
 use crate::side::Mark;
-use crate::config::{Prefs, Action, Config, PaneSession, Session, TabSession};
+use crate::config::{FolderView, Prefs, Action, Config, PaneSession, Session, TabSession};
 use crate::find::{Finder, Mode};
 use crate::preview::{Act, Look};
 use crate::panels::{Clash, DropMenu, Meta, Speed};
 use crate::net::{Connect, Opened};
-use crate::tab::{join, Ask, Loader, PaneLayout, Tab, TabGroup};
+use crate::tab::{join, Ask, Loader, PaneLayout, Mode as Show, Tab, TabGroup, Views};
 
 /// Lo que llega de los hilos de trabajo.
 pub enum Msg {
@@ -94,6 +94,10 @@ pub enum Cmd {
     Unfilter(usize, usize),
     /// Identificarse en un servidor.
     Login(PathBuf),
+    /// Desplegar o plegar una carpeta en la vista detallada.
+    Unfold(usize, usize),
+    /// Lo que abarca un recuadro.
+    Band(usize, std::collections::BTreeSet<usize>),
     /// Quitarlo de la lista, con su contraseña.
     ForgetServer(PathBuf),
 }
@@ -143,6 +147,10 @@ pub struct App {
     pub mark_drag: Option<usize>,
     pub mark_edit: Option<(usize, String, bool)>,
     pub prefs: Prefs,
+    pub minis: crate::views::Minis,
+    pub band: Option<crate::views::Band>,
+    /// Lo girado de la rueda con Ctrl que aun no ha cambiado el tamaño.
+    pub wheel: f32,
     pub icons: std::rc::Rc<Icons>,
     pub fonts: Option<crate::settings::Fonts>,
     /// Las letras del sistema, cuando se han pedido.
@@ -247,15 +255,17 @@ impl App {
         let by = match s.orden.as_str() {
             "tamano" => SortBy::Size,
             "fecha" => SortBy::Date,
+            "tipo" => SortBy::Type,
             _ => SortBy::Name,
         };
-        let loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero }, wake.clone());
+        let mut loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero }, wake.clone());
+        loader.views = Views { normal: prefs.vista, seen: s.vistas.iter().map(|v| (v.carpeta.clone(), v.vista)).collect() };
         let mut panes: Vec<TabGroup> = s
             .paneles
             .iter()
             .take(2)
             .filter(|p| !p.pestanas.is_empty())
-            .map(|p| TabGroup { tabs: p.pestanas.iter().map(|t| Tab::chain(&t.raiz, &t.carpeta, t.fijada, &loader)).collect(), active: p.activa.min(p.pestanas.len() - 1) })
+            .map(|p| TabGroup { tabs: p.pestanas.iter().map(|t| Tab::chain(&t.raiz, &t.carpeta, t.fijada, t.vista, &loader)).collect(), active: p.activa.min(p.pestanas.len() - 1) })
             .collect();
         let mut focus = s.foco;
         core_remote::init(cfg.dir.as_deref());
@@ -349,9 +359,10 @@ impl App {
         if let Some(r) = &cc.wgpu_render_state {
             gpu = format!("{} (DirectX)", r.adapter.get_info().name);
         }
+        let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, cfg_accent), prefs, fonts: None, families: Vec::new(), settings_moved: false,
+            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, cfg_accent), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, families: Vec::new(), settings_moved: false,
             drives: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
@@ -397,16 +408,21 @@ impl App {
 
     fn messages(&mut self) {
         while let Ok(l) = self.loader.rx.try_recv() {
-            let failed = l.result.is_err();
+            let mut fail = None;
+            let failed = l.result.is_err() && l.sub.is_none();
             let ask = l.result.as_ref().err().and_then(Ask::of);
             let mut r = Some(l.result);
             for t in self.layout.tabs_mut() {
-                if t.fill(l.col, &mut r, &self.loader) {
+                if t.fill(l.col, l.sub.as_deref(), &mut r, &self.loader) {
+                    fail = fail.or(t.fail.take());
                     if let (true, Some(c)) = (failed, t.cols.iter().find(|c| c.id == l.col)) {
                         self.watcher.forget(&c.dir);
                     }
                     break;
                 }
+            }
+            if let Some(e) = fail {
+                self.note(format!("No se puede desplegar: {e}"));
             }
             // Se pregunta sin que haya que pedirlo, si es lo que se esta mirando.
             if let (Some(a), Some(c)) = (ask, self.tab().cols.last().filter(|c| c.id == l.col)) {
@@ -466,7 +482,7 @@ impl App {
                 self.flushed = Instant::now();
                 dirty.iter().for_each(|d| self.look.changed(d));
                 for t in self.layout.tabs_mut() {
-                    t.cols.iter_mut().filter(|c| dirty.contains(&c.dir)).for_each(|c| c.reload(&self.loader));
+                    t.cols.iter_mut().for_each(|c| c.refresh(&dirty, &self.loader));
                 }
             } else {
                 self.ctx.request_repaint_after(wait);
@@ -611,7 +627,9 @@ impl App {
         let c = t.active;
         let col = &mut t.cols[c];
         let (first, last) = (col.sel.first().copied().unwrap_or(0), col.sel.last().copied().unwrap_or(0));
-        let next = (last + 1 < col.entries.len()).then_some(last + 1).or(first.checked_sub(1));
+        // Lo que hay dentro de una carpeta desplegada se va con ella.
+        let deep = |i: usize| crate::tab::depth(&col.entries[i].name);
+        let next = (last + 1..col.entries.len()).find(|i| deep(*i) <= deep(last)).or(first.checked_sub(1));
         match next {
             Some(i) => t.click(c, i, false, false, l),
             None => {
@@ -635,7 +653,7 @@ impl App {
             return self.queue.add(Task::Create { dir: i.place, text: i.text });
         };
         // Un error que ya se ve venir no cierra el cuadro.
-        let taken = self.layout.tabs_mut().flat_map(|t| t.cols.iter()).find(|c| c.id == i.col).is_some_and(|c| c.has(&i.text));
+        let taken = self.layout.tabs_mut().flat_map(|t| t.cols.iter()).find(|c| c.id == i.col).is_some_and(|c| c.has(from, &i.text));
         let bad = core_ops::valid_name(&i.text).err().map(String::from).or(taken.then(|| format!("Ya hay algo que se llama «{}»", i.text)));
         if let Some(e) = bad {
             self.note(e);
@@ -643,7 +661,7 @@ impl App {
             self.input = Some(i);
             return;
         }
-        self.queue.add(Task::Rename { from: i.place.join(from), name: i.text });
+        self.queue.add(Task::Rename { from: join(&i.place, from), name: i.text });
     }
 
     fn finished(&mut self, d: Done, clashes: Vec<Clash>) {
@@ -709,7 +727,7 @@ impl App {
         if let Some((dir, name)) = d.select.as_ref().and_then(|p| Some((core_vfs::up(p)?, core_vfs::base(p)?))) {
             let l = &self.loader;
             let t = self.layout.group(self.focus).tab();
-            if let Some(c) = t.cols.iter_mut().find(|c| c.dir == dir) {
+            if let Some((c, name)) = t.cols.iter_mut().find_map(|c| c.rel(&dir, &name).map(|n| (c, n))) {
                 c.pick(name, l);
             }
         }
@@ -788,6 +806,18 @@ impl App {
                 continue;
             }
             if let Some(a) = view_act(m, k, self.quick) {
+                // Sin vista previa que ampliar, se amplian los iconos.
+                if let (Act::In | Act::Out | Act::Fit, false) = (a, self.looking()) {
+                    let (at, _) = self.zoom_at().unwrap_or_default();
+                    let icons = self.tab().mode == Show::Icons;
+                    self.zoom(match a {
+                        Act::In => 1,
+                        Act::Out => -1,
+                        _ => if icons { 3 - at as i32 } else { 1 - at as i32 },
+                    });
+                    used = true;
+                    continue;
+                }
                 let place = if self.quick { "visor" } else { "columna" };
                 self.look.act(place, a);
                 used = true;
@@ -855,18 +885,23 @@ impl App {
             let l = &self.loader;
             let t = self.layout.group(self.focus).tab();
             match k {
-                Key::ArrowDown => t.step(1, shift, l),
-                Key::ArrowUp => t.step(-1, shift, l),
+                Key::ArrowDown => t.arrow(0, 1, shift, l),
+                Key::ArrowUp => t.arrow(0, -1, shift, l),
                 Key::PageDown => t.step(page, shift, l),
                 Key::PageUp => t.step(-page, shift, l),
                 Key::Home => t.step(isize::MIN / 2, shift, l),
                 Key::End => t.step(isize::MAX / 2, shift, l),
-                Key::ArrowRight => t.right(l),
-                Key::ArrowLeft | Key::Backspace => t.left(l),
+                Key::ArrowRight => t.arrow(1, 0, shift, l),
+                Key::ArrowLeft => t.arrow(-1, 0, shift, l),
+                Key::Backspace => t.left(l),
                 Key::Enter => {
                     let c = t.col();
-                    if c.cursor.and_then(|i| c.entries.get(i)).is_some_and(|e| e.dir) {
-                        t.right(l);
+                    if let Some(i) = c.cursor.filter(|i| c.entries.get(*i).is_some_and(|e| e.dir)) {
+                        if t.mode == Show::Columns {
+                            t.right(l);
+                        } else if let Some(p) = t.col().path(i) {
+                            t.go(&p, &p, l);
+                        }
                     } else if !t.into(l) {
                         let c = t.col();
                         // Un Intro con cientos de archivos elegidos no debe abrir cientos de ventanas.
@@ -983,11 +1018,17 @@ impl App {
         if w.is_none() && self.quick {
             w = self.under_cursor().map(|p| (p, true));
         }
-        if w.is_none() && self.last_col {
+        let beside = if self.tab().mode == Show::Columns { self.last_col } else { self.prefs.vista_previa_lado };
+        if w.is_none() && beside {
             let c = self.tab().col();
             w = c.sel.first().filter(|_| c.sel.len() == 1).and_then(|i| c.entries.get(*i)).filter(|e| !e.dir).map(|e| (join(&c.dir, &e.name), false));
         }
         self.look.want(w, self.loader.view);
+    }
+
+    /// Se esta viendo un archivo en el visor o al lado de la lista.
+    fn looking(&mut self) -> bool {
+        self.quick || self.tab().mode == Show::Columns || self.look.path().is_some()
     }
 
     pub fn open(&mut self, p: &Path) {
@@ -1107,12 +1148,33 @@ impl App {
                 self.layout.group(f).tab().travel(a == Action::Forward, l);
             }
             Action::Up => {
-                if let Some(d) = core_vfs::up(self.tab().dir()) {
+                let Some(d) = core_vfs::up(self.tab().dir()) else { return };
+                let l = &self.loader;
+                let t = self.layout.group(f).tab();
+                // Desde las columnas se sigue en columnas.
+                if t.mode == Show::Columns && !t.cols.iter().any(|c| c.dir == d) {
+                    t.go_as(&d, &d, Show::Columns, l);
+                } else {
                     self.run(Cmd::Go(f, d));
                 }
             }
             Action::Side => self.prefs.barra_lateral ^= true,
+            Action::LastCol if self.tab().mode != Show::Columns => self.prefs.vista_previa_lado ^= true,
             Action::LastCol => self.last_col ^= true,
+            Action::ViewIcons | Action::ViewList | Action::ViewDetail | Action::ViewColumns => {
+                let m = match a {
+                    Action::ViewIcons => Show::Icons,
+                    Action::ViewList => Show::List,
+                    Action::ViewDetail => Show::Detail,
+                    _ => Show::Columns,
+                };
+                let t = self.layout.group(f).tab();
+                t.set_mode(m, &self.loader);
+                let d = t.dir().to_path_buf();
+                self.loader.views.remember(&d, m);
+                self.icons.trim();
+                self.typing = None;
+            }
             Action::Copy | Action::Cut => {
                 let paths = self.tab().col().selected();
                 if paths.is_empty() {
@@ -1217,6 +1279,18 @@ impl App {
                 t.cols[col].cursor = None;
                 t.active = col;
                 t.follow(col, l);
+            }
+            Cmd::Unfold(side, i) => {
+                self.focus = side;
+                self.layout.group(side).tab().col().unfold(i, l);
+            }
+            Cmd::Band(side, sel) => {
+                self.focus = side;
+                self.typing = None;
+                let c = self.layout.group(side).tab().col();
+                c.cursor = sel.last().copied().filter(|i| *i < c.entries.len());
+                c.anchor = sel.first().copied().unwrap_or(0);
+                c.sel = sel;
             }
             // Un comprimido es una carpeta, venga la orden de donde venga.
             Cmd::Open(p) => {
@@ -1459,7 +1533,7 @@ impl App {
             .layout
             .groups()
             .iter()
-            .map(|g| PaneSession { activa: g.active, pestanas: g.tabs.iter().map(|t| TabSession { raiz: t.cols[0].dir.clone(), carpeta: t.dir().to_path_buf(), fijada: t.pinned }).collect() })
+            .map(|g| PaneSession { activa: g.active, pestanas: g.tabs.iter().map(|t| TabSession { raiz: t.cols[0].dir.clone(), carpeta: t.dir().to_path_buf(), fijada: t.pinned, vista: Some(t.mode) }).collect() })
             .collect();
         let v = self.loader.view;
         Session {
@@ -1468,6 +1542,7 @@ impl App {
                 SortBy::Name => "nombre",
                 SortBy::Size => "tamano",
                 SortBy::Date => "fecha",
+                SortBy::Type => "tipo",
             }
             .into(),
             descendente: v.desc,
@@ -1485,6 +1560,7 @@ impl App {
             servidores: self.servers.clone(),
             bandeja: self.shelf.clone(),
             bandeja_abierta: self.shelf_open,
+            vistas: self.loader.views.seen.iter().map(|(d, m)| FolderView { carpeta: d.clone(), vista: *m }).collect(),
             paneles,
         }
     }
@@ -1711,6 +1787,7 @@ impl eframe::App for App {
             crate::start::STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         self.icons.collect(&self.ctx);
+        self.minis.collect(&self.ctx);
         self.messages();
         self.drops();
         self.keyboard();
@@ -1740,7 +1817,7 @@ impl eframe::App for App {
 
         self.count_visit();
         // Se vigilan las carpetas a la vista.
-        let watch = self.layout.groups().iter().flat_map(|g| g.tabs[g.active].cols.iter()).filter(|c| c.loaded && c.error.is_none()).map(|c| c.dir.clone()).collect();
+        let watch = self.layout.groups().iter().flat_map(|g| g.tabs[g.active].cols.iter()).filter(|c| c.loaded && c.error.is_none()).flat_map(|c| c.dirs()).collect();
         self.watcher.set(watch);
         self.watch_opened();
         self.save(false);

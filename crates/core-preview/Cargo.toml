@@ -12,6 +12,8 @@ core-audio = { path = "../core-audio" }
 core-video = { path = "../core-video" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 resvg = "0.51"
+# Lee los JPEG ya reducidos, para las miniaturas.
+jpeg-decoder = { version = "0.3", default-features = false }
 calamine = { version = "0.40", features = ["chrono"] }
 rarchive = "0.1"
 tar = { version = "0.4", default-features = false }
@@ -20,3 +22,7 @@ tar = { version = "0.4", default-features = false }
 windows = { version = "0.62", features = [
     "Data_Pdf", "Foundation", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common",
 ] }
+
+[target.'cfg(not(windows))'.dependencies]
+# Los nombres de las miniaturas del escritorio.
+md-5 = "0.11"

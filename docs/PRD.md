@@ -51,6 +51,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 
 ### 3.1. Layout, Pestañas y Navegación
 
+* **Cuatro vistas:** detallada (la de entrada, con carpetas desplegables), lista, iconos con miniaturas y columnas. Cada carpeta recuerda la suya, y cada panel puede tener una distinta.
 * **Miller Columns virtuales:** Navegación jerárquica horizontal con scroll fluido y columna derecha de vista previa integrada.
 * **Dual Pane opcional (Drag-to-Split estilo Vivaldi):**
 * Arranque en 1 panel por defecto con barra de pestañas superior.
@@ -188,7 +189,9 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 
 | Categoría | Atajo | Acción |
 | --- | --- | --- |
-| **Navegación** | `Flechas` | Moverse por *Miller columns* (entrar/subir/seleccionar) |
+| **Navegación** | `Flechas` | Moverse: entrar y subir en columnas, desplegar y plegar en la detallada, y en las cuatro direcciones en lista e iconos |
+|  | `Ctrl+1` a `Ctrl+4` | Vista de iconos, lista, detallada y columnas |
+|  | `Ctrl` + rueda | Tamaño de los iconos |
 |  | `Espacio` | **Quick Look** (visor flotante para archivo / ficha de tamaño para carpeta) |
 |  | `Ctrl+L` | Editar ruta en *breadcrumbs* |
 |  | `Ctrl+P` | Salto rápido por *frecency* (estilo `zoxide`) |
@@ -354,6 +357,19 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.7.1 (vistas), en el entorno de desarrollo
+
+Aquí dibuja el procesador, y solo eso ocupa unos 20 MB que en un equipo con tarjeta gráfica no hacen falta.
+
+| Prueba | Resultado |
+| --- | --- |
+| Memoria privada con 135 archivos: columnas, detallada, lista e iconos | 69, 70, 75 y 78 MB (la 0.7.0, en columnas: 68 MB) |
+| Iconos de 256 puntos, después de recorrer 120 fotos de hasta 24 Mpx | 87 MB |
+| Dos paneles, uno con 50.000 archivos, y la vista previa de una foto de 24 Mpx | 91 MB |
+| Desplazar 50.000 archivos en columnas, detallada, iconos y lista | 60, 59, 56 y 48 FPS |
+| Procesador parado en la vista de iconos | 0 |
+| Tamaño del ejecutable de Linux | 17,3 MB |
+
 ### Versión 0.7.0 (aspecto), en el entorno de desarrollo
 
 | Prueba | Resultado |
@@ -436,6 +452,10 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Las miniaturas no se guardan en el disco; se aprovechan las que ya tenga el escritorio | No llenar la caché de Dolphin ni crear otra |
+| En los servidores no hay miniaturas mientras no se pida, y nunca de los vídeos | Habría que traer los archivos enteros |
+| Desde las columnas se sigue en columnas al entrar y al subir, aunque la carpeta no tenga vista propia | Si no, cambiaría de vista a cada paso |
+| Límite de memoria de la vista de iconos: 100 MB. Las demás siguen en 80 MB | Acordado con el usuario |
 | Los favoritos pasan a ser «Lugares», con nombre e icono propios | Así caben los de Dolphin, y todo se ordena junto |
 | Los iconos son los del sistema; donde no hay uno, se dibuja con trazo propio | Petición del usuario. No ocupan en el ejecutable |
 | El aspecto se acerca a Dolphin, y las columnas pasan a ser una vista entre cuatro; de entrada, la detallada | Petición del usuario |

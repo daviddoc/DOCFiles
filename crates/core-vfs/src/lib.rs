@@ -21,8 +21,43 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// El nombre sin mas. En una carpeta desplegada dentro de otra, `name` es la ruta desde la de fuera.
     pub fn label(&self) -> std::borrow::Cow<'_, str> {
-        self.name.to_string_lossy()
+        use std::borrow::Cow;
+        match self.name.to_string_lossy() {
+            Cow::Borrowed(s) => Cow::Borrowed(&s[leaf(s)..]),
+            Cow::Owned(s) => Cow::Owned(s[leaf(&s)..].to_string()),
+        }
+    }
+    /// Lo que pone en la columna «Tipo».
+    pub fn kind(&self) -> String {
+        if self.dir {
+            return "Carpeta".into();
+        }
+        let n = self.label();
+        let ext = n.rsplit_once('.').filter(|(a, e)| !a.is_empty() && !e.is_empty() && e.len() <= 12).map(|e| e.1.to_uppercase());
+        let k = ["Imagen", "Vídeo", "Audio", "Documento", "Código", "Comprimido", "Programa", "Archivo"][kind(&n)];
+        ext.map_or(k.to_string(), |e| format!("{k} {e}"))
+    }
+}
+
+/// Donde empieza el ultimo tramo.
+fn leaf(s: &str) -> usize {
+    s.rfind(if cfg!(windows) { &['/', '\\'][..] } else { &['/'][..] }).map_or(0, |i| i + 1)
+}
+
+/// De que clase es por su extension: imagen, video, audio, documento, codigo, comprimido, programa u otra cosa.
+pub fn kind(name: &str) -> usize {
+    let e = name.rsplit_once('.').map_or(String::new(), |e| e.1.to_lowercase());
+    match e.as_str() {
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "tif" | "tiff" | "heic" | "avif" | "ico" | "raw" | "cr2" | "nef" | "arw" | "dng" | "psd" | "xcf" | "kra" | "ai" => 0,
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "mpg" | "mpeg" | "wmv" | "ogv" | "3gp" | "flv" => 1,
+        "mp3" | "m4a" | "aac" | "flac" | "wav" | "ogg" | "oga" | "opus" | "wma" | "aif" | "aiff" | "mid" => 2,
+        "pdf" | "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx" | "odp" | "txt" | "md" | "log" | "epub" | "tex" => 3,
+        "rs" | "c" | "h" | "cpp" | "cs" | "java" | "kt" | "js" | "ts" | "jsx" | "tsx" | "py" | "sh" | "ps1" | "html" | "htm" | "css" | "scss" | "json" | "xml" | "toml" | "yaml" | "yml" | "sql" | "php" | "go" | "rb" | "lua" => 4,
+        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "iso" | "jar" | "deb" | "rpm" => 5,
+        "exe" | "msi" | "dll" | "so" | "appimage" | "apk" | "dmg" | "bat" | "cmd" => 6,
+        _ => 7,
     }
 }
 
@@ -31,6 +66,7 @@ pub enum SortBy {
     Name,
     Size,
     Date,
+    Type,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -124,13 +160,15 @@ fn is_hidden(name: &std::ffi::OsStr, _: &std::fs::Metadata) -> bool {
 
 /// Carpetas primero, si se quiere; a igualdad, por nombre.
 pub fn sort(v: &mut Vec<Entry>, view: View) {
-    let mut keyed: Vec<(String, Entry)> = v.drain(..).map(|e| (fold(&e.label()), e)).collect();
-    keyed.sort_by(|(ka, a), (kb, b)| {
+    let of = |e: &Entry| if view.by == SortBy::Type { fold(&e.kind()) } else { String::new() };
+    let mut keyed: Vec<((String, String), Entry)> = v.drain(..).map(|e| ((fold(&e.label()), of(&e)), e)).collect();
+    keyed.sort_by(|((ka, ta), a), ((kb, tb), b)| {
         let name = || natural(ka, kb).then_with(|| a.name.cmp(&b.name));
         let mut o = match view.by {
             SortBy::Name => Ordering::Equal,
             SortBy::Size => a.size.cmp(&b.size),
             SortBy::Date => a.modified.cmp(&b.modified),
+            SortBy::Type => ta.cmp(tb),
         };
         if view.by == SortBy::Name {
             o = name();

@@ -5,6 +5,7 @@ mod archive;
 mod color;
 mod raster;
 mod sheet;
+pub mod thumb;
 mod tools;
 mod weigh;
 #[cfg(windows)]
@@ -492,10 +493,7 @@ fn video(path: &Path, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> (What, String
     if let Some(exe) = tools::find("ffmpeg", dirs) {
         // Al principio suele haber un fundido en negro. Si dura menos de tres segundos, el primer fotograma.
         for at in ["3", "0"] {
-            let scale = format!("scale='min({SIDE},iw)':-2");
-            let a = ["-hide_banner", "-protocol_whitelist", core_video::allowed(path), "-ss", at, "-i"].map(OsStr::new);
-            let z = ["-frames:v", "1", "-an", "-vf", &scale, "-c:v", "png", "-f", "image2pipe", "-"].map(OsStr::new);
-            let Ok((b, said)) = tools::run(&exe, &[&a[..], &[&*core_video::name(path)], &z[..]].concat(), old) else { break };
+            let Ok((b, said)) = video_at(&exe, path, at, SIDE, old) else { break };
             if let Some(d) = said.split("Duration: ").nth(1).and_then(|s| s.split(['.', ',']).next()).filter(|d| d.starts_with(|c: char| c.is_ascii_digit())) {
                 long = d.strip_prefix("00:").unwrap_or(d).into();
             }
@@ -506,6 +504,14 @@ fn video(path: &Path, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> (What, String
         return (system(path).unwrap_or_else(|| What::Nothing("No se puede ver el vídeo".into())), long);
     }
     (system(path).unwrap_or_else(|| What::Nothing("Para ver los vídeos hace falta FFmpeg".into())), long)
+}
+
+/// Un fotograma en PNG, y lo que dice FFmpeg del video.
+fn video_at(exe: &Path, path: &Path, at: &str, side: u32, old: &dyn Fn() -> bool) -> io::Result<(Vec<u8>, String)> {
+    let scale = format!("scale='min({side},iw)':-2");
+    let a = ["-hide_banner", "-protocol_whitelist", core_video::allowed(path), "-ss", at, "-i"].map(OsStr::new);
+    let z = ["-frames:v", "1", "-an", "-vf", &scale, "-c:v", "png", "-f", "image2pipe", "-"].map(OsStr::new);
+    tools::run(exe, &[&a[..], &[&*core_video::name(path)], &z[..]].concat(), old)
 }
 
 /// Hasta donde se reduce una imagen; nunca se agranda.

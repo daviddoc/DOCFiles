@@ -6,6 +6,8 @@ $out = New-Item -ItemType Directory -Force "salida\$modo"
 $dir = New-Item -ItemType Directory -Force "C:\prueba-$modo"
 Copy-Item target\release\docfiles.exe $dir
 New-Item -ItemType File -Force "$dir\portable.flag" | Out-Null
+# Casi todo se prueba en columnas; las demas vistas, al final.
+Set-Content "$dir\sesion.toml" "[ajustes]`nvista = `"columnas`"" -Encoding ascii
 
 if ($modo -eq 'gl') {
   # El servidor no tiene tarjeta grafica: Mesa pone el OpenGL. Solo para la prueba, no va con el programa.
@@ -180,6 +182,18 @@ if (Test-Path "$env:windir\System32\mfplat.dll") {
   foreach ($i in 1..6) { Teclas '{LEFT}'; Teclas '{RIGHT}'; Teclas '^ ' }
   Teclas '{LEFT}'; Start-Sleep 2; $p.Refresh(); "Memoria privada tras siete: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
 } else { 'Este Windows no trae Media Foundation' }
+# Las demas vistas: desplegar una carpeta y renombrar dentro, la lista y los iconos con miniaturas.
+New-Item -ItemType Directory "$a\vistas\sub" -Force | Out-Null; Set-Content "$a\vistas\sub\x.txt" 'x'; Set-Content "$a\vistas\hoja.txt" 'h'
+$foto = New-Object System.Drawing.Bitmap 1200, 800; [System.Drawing.Graphics]::FromImage($foto).Clear([System.Drawing.Color]::Red); $foto.Save("$a\vistas\roja.png")
+Copy-Item pruebas\muestras\hoja.pdf "$a\vistas"
+Teclas '^l'; Teclas "$a\vistas{ENTER}"; Start-Sleep 1; Teclas '^3'; Teclas '{HOME}'; Teclas '{RIGHT}'; Teclas '{RIGHT}'; Teclas '{F2}'; Teclas 'y{ENTER}'; Foto '9-detallada'
+Comprobar 'Renombrar dentro de una carpeta desplegada' ((Test-Path "$a\vistas\sub\y.txt") -and -not (Test-Path "$a\vistas\sub\x.txt"))
+Teclas '^2'; Foto '9-lista'; Teclas '^1'; Start-Sleep 3; Foto '9-iconos'
+$rojos = 0; $i = [System.Drawing.Image]::FromFile("$(Resolve-Path $out)\9-iconos.png")
+for ($m = 210; $m -lt 700; $m += 6) { for ($n = 100; $n -lt 560; $n += 6) { $c = $i.GetPixel((X $m), (Y $n)); if ($c.R -gt 240 -and $c.G -lt 15 -and $c.B -lt 15) { $rojos++ } } }
+$i.Dispose()
+Comprobar "Miniaturas ($rojos)" ($rojos -gt 40)
+$p.Refresh(); "Memoria privada en iconos: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null
