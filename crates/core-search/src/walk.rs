@@ -2,7 +2,7 @@
 //! memoria y cambiar el texto solo los vuelve a comparar.
 
 use std::collections::VecDeque;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
@@ -160,17 +160,7 @@ impl Shared {
 
     fn read(&self, dir: &Path) -> (Vec<u8>, usize, Vec<PathBuf>) {
         let (mut names, mut n, mut subs) = (Vec::new(), 0, Vec::new());
-        // Lo que no se puede leer se salta sin mas.
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            if self.stop.load(Relaxed) {
-                break;
-            }
-            if !self.hidden && core_vfs::hidden(&e) {
-                continue;
-            }
-            // Los enlaces no se siguen: podrian dar vueltas sin fin.
-            let is = e.file_type().is_ok_and(|t| t.is_dir());
-            let name = e.file_name();
+        let mut add = |name: OsString, is: bool| {
             names.push(if is { b'd' } else { b'f' });
             names.extend_from_slice(name.as_encoded_bytes());
             names.push(0);
@@ -181,6 +171,19 @@ impl Shared {
                 if !(cfg!(target_os = "linux") && ["/proc", "/sys", "/dev"].iter().any(|x| p == Path::new(x))) {
                     subs.push(p);
                 }
+            }
+        };
+        // Lo que no se puede leer se salta sin mas, y los enlaces no se siguen: podrian dar vueltas sin fin.
+        if core_remote::is_remote(dir) {
+            core_remote::list(dir).unwrap_or_default().into_iter().filter(|i| self.hidden || !i.hidden).for_each(|i| add(i.name.into(), i.dir && !i.link));
+            return (names, n, subs);
+        }
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if self.stop.load(Relaxed) {
+                break;
+            }
+            if self.hidden || !core_vfs::hidden(&e) {
+                add(e.file_name(), e.file_type().is_ok_and(|t| t.is_dir()));
             }
         }
         (names, n, subs)

@@ -24,7 +24,7 @@ pub struct Meta {
 
 impl Meta {
     pub fn of(p: &std::path::Path) -> Self {
-        std::fs::symlink_metadata(p).map_or_else(|_| Self::default(), |m| Self { dir: m.is_dir(), size: m.len(), modified: m.modified().ok() })
+        core_vfs::stat(p).map_or_else(|_| Self::default(), |e| Self { dir: e.dir, size: e.size, modified: e.modified })
     }
 }
 
@@ -99,7 +99,7 @@ impl App {
         let what = if let [p] = &v[..] { format!("«{}»", name_of(p)) } else { plural(v.len(), "elemento", "elementos") };
         Self::panel(ui, r, "confirmar", |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("¿Borrar {what} para siempre? No irá a la papelera.")).color(RED));
+                ui.label(RichText::new(format!("¿Borrar {what} para siempre? {}", if v.iter().any(|p| core_ops::no_trash(p)) { "En otro equipo no hay papelera." } else { "No irá a la papelera." })).color(RED));
                 if ui.button("Borrar (Intro)").clicked() {
                     self.cmds.push(Cmd::Confirm(true));
                 }
@@ -167,13 +167,14 @@ impl App {
     fn clash_panel(&mut self, ui: &mut egui::Ui, r: Rect, pic: bool) {
         let n = self.clashes.len();
         let c = &self.clashes[0];
-        let (kind, name, dir) = (c.c.kind, name_of(&c.c.dst), c.c.dst.parent().map_or(String::new(), |d| d.display().to_string()));
+        let (kind, name, dir) = (c.c.kind, name_of(&c.c.dst), core_vfs::up(&c.c.dst).map_or(String::new(), |d| d.display().to_string()));
+        let mine = self.opened.iter().any(|o| o.local == c.c.src);
         let (src, dst) = (c.src, c.dst);
         Self::panel(ui, r, "repetidos", |ui| {
             let w = ui.available_width();
             let o = ui.min_rect().min;
             let p = ui.painter().clone();
-            let (_, cut) = line(&p, pos2(o.x, o.y + 9.0), &format!("«{name}» ya existe en {dir}"), sans(13.5), TEXT, w - 90.0);
+            let (_, cut) = line(&p, pos2(o.x, o.y + 9.0), &if mine { format!("Has cambiado «{name}». ¿Lo subo a {dir}?") } else { format!("«{name}» ya existe en {dir}") }, sans(13.5), TEXT, w - 90.0);
             if cut {
                 ui.interact(Rect::from_min_size(o, vec2(w - 90.0, 18.0)), ui.scope_id().with("nombre"), Sense::hover()).on_hover_text(c.c.dst.display().to_string());
             }
@@ -181,7 +182,7 @@ impl App {
                 p.text(pos2(o.x + w, o.y + 9.0), Align2::RIGHT_CENTER, format!("1 de {n}"), sans(12.5), DIM);
             }
             let half = (w / 2.0).min(420.0);
-            for (i, (title, me, other)) in [("Ya estaba", dst, src), (if kind == Kind::Copy { "El que se copia" } else { "El que se mueve" }, src, dst)].into_iter().enumerate() {
+            for (i, (title, me, other)) in [("Ya estaba", dst, src), (if mine { "El que has cambiado" } else if kind == Kind::Copy { "El que se copia" } else { "El que se mueve" }, src, dst)].into_iter().enumerate() {
                 let mut x = o.x + i as f32 * half;
                 if pic {
                     let b = Rect::from_min_size(pos2(x, o.y + 24.0), vec2(130.0, PIC_H + 30.0));
@@ -210,7 +211,7 @@ impl App {
                     ui.checkbox(&mut self.clash_all, format!("Aplicar a los {n}"));
                 }
             });
-            ui.label(RichText::new("Lo que se sobrescribe va a la papelera.").size(12.0).color(DIM));
+            ui.label(RichText::new(if core_ops::no_trash(&c.c.dst) { "En otro equipo no hay papelera: lo que se sobrescribe no se puede recuperar." } else { "Lo que se sobrescribe va a la papelera." }).size(12.0).color(DIM));
         });
     }
 

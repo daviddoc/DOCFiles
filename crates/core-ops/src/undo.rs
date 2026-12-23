@@ -55,6 +55,9 @@ pub fn to_trash(p: &Path) -> io::Result<Step> {
     if protected(p) {
         return Err(refuse());
     }
+    if crate::no_trash(p) {
+        return Err(io::Error::other("en otro equipo no hay papelera"));
+    }
     let at = now();
     trash::delete(p).map_err(to_io)?;
     if fs::symlink_metadata(p).is_ok() {
@@ -135,7 +138,10 @@ impl Cx<'_> {
     }
 
     pub fn delete_all(&mut self, items: &[PathBuf]) -> usize {
-        self.each(items, |_, p| {
+        self.each(items, |cx, p| {
+            if core_remote::is_remote(p) {
+                return cx.delete_net(p);
+            }
             if protected(p) {
                 return Err(refuse());
             }
@@ -186,6 +192,9 @@ impl Cx<'_> {
     }
 
     fn back(&mut self, from: &Path, to: &Path) -> io::Result<()> {
+        if core_remote::is_remote(to) {
+            return self.back_net(from, to);
+        }
         let m = fs::symlink_metadata(to)?;
         if fs::symlink_metadata(from).is_ok() && !sys::same_file(from, to) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "en su sitio de antes hay otra cosa"));

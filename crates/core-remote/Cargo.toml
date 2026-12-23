@@ -1,0 +1,16 @@
+[package]
+name = "core-remote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+smb2 = "0.45"
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_NetworkManagement_NetManagement", "Win32_NetworkManagement_WNet", "Win32_Security_Credentials", "Win32_Storage_FileSystem"] }

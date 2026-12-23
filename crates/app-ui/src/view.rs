@@ -158,6 +158,7 @@ impl App {
         self.drop_menu_box(ui);
         self.finder_box(ui, main);
         self.settings_box(ui, main);
+        self.connect_box(ui, main);
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }
@@ -254,7 +255,7 @@ impl App {
         let bg = ui.interact(r, ui.scope_id().with(("ruta", side)), Sense::click());
         let p = ui.painter().with_clip_rect(r);
         let dir = self.layout.group(side).tab().dir().to_path_buf();
-        let parts: Vec<&Path> = dir.ancestors().collect();
+        let parts: Vec<std::path::PathBuf> = std::iter::successors(Some(dir), |d| core_vfs::up(d)).collect();
         // De derecha a izquierda: si no cabe todo, se ven las ultimas carpetas.
         let widths: Vec<f32> = parts.iter().map(|a| p.layout_no_wrap(name_of(a), sans(12.5), DIM).size().x + 16.0).collect();
         let mut shown = 0;
@@ -271,7 +272,7 @@ impl App {
         for i in (0..shown).rev() {
             let sr = Rect::from_min_size(pos2(x, r.top()), vec2(widths[i], r.height() - 1.0));
             let resp = ui.interact(sr, ui.scope_id().with(("trozo", side, i)), Sense::click());
-            line(&p, pos2(x + 4.0, r.center().y), &name_of(parts[i]), sans(12.5), if i == 0 || resp.hovered() { TEXT } else { DIM }, r.right() - x);
+            line(&p, pos2(x + 4.0, r.center().y), &name_of(&parts[i]), sans(12.5), if i == 0 || resp.hovered() { TEXT } else { DIM }, r.right() - x);
             x += widths[i];
             if i > 0 {
                 let c = pos2(x - 5.0, r.center().y);
@@ -380,11 +381,22 @@ impl App {
                                 self.cmds.push(Cmd::Favorite(dir.clone()));
                             }
                         });
+                        if col.ask.is_some() && col.error.is_some() {
+                            let b = Rect::from_min_size(pos2(list.left() + 12.0, list.top() + 30.0), vec2(120.0, 24.0));
+                            let resp = ui.interact(b.intersect(clip), ui.scope_id().with(("entrar", col.id)), Sense::click());
+                            let p = ui.painter().with_clip_rect(clip);
+                            p.rect(b, 0.0, if resp.hovered() { HOVER } else { BG2 }, Stroke::new(1.0, accent), StrokeKind::Inside);
+                            p.text(b.center(), Align2::CENTER_CENTER, "Identificarse…", sans(12.5), TEXT);
+                            if resp.clicked() {
+                                self.cmds.push(Cmd::Login(col.dir.clone()));
+                            }
+                        }
                         if col.entries.is_empty() {
                             let msg = match (&col.error, col.loaded) {
                                 (Some(e), _) => format!("No se puede leer: {e}"),
                                 (None, true) if !col.filter.is_empty() => "Nada coincide con el filtro".into(),
                                 (None, true) => "Carpeta vacía".into(),
+                                (None, false) if core_remote::on_net(&col.dir) => "Conectando…".into(),
                                 (None, false) => String::new(),
                             };
                             line(&ui.painter().with_clip_rect(clip), pos2(list.left() + 12.0, list.top() + 16.0), &msg, sans(12.5), DIM, list.width() - 20.0);
@@ -633,6 +645,14 @@ impl App {
                         if ui.button("Abrir en otra pestaña").clicked() {
                             self.cmds.push(Cmd::NewTab(focus, path.clone()));
                         }
+                        if self.servers.contains(path) {
+                            if ui.button("Cambiar de usuario…").clicked() {
+                                self.cmds.push(Cmd::Login(path.clone()));
+                            }
+                            if ui.button("Quitar y olvidar la contraseña").clicked() {
+                                self.cmds.push(Cmd::ForgetServer(path.clone()));
+                            }
+                        }
                         if fav && ui.button("Quitar de Favoritos").clicked() {
                             self.cmds.push(Cmd::Unfavorite(path.clone()));
                         }
@@ -652,6 +672,13 @@ impl App {
                 self.places.iter().for_each(|p| row(ui, &p.name, &p.path, false, None));
                 title(ui, "Discos");
                 self.drives.iter().for_each(|d| row(ui, &d.name, &d.path, false, Some((d.free, d.total))));
+                title(ui, "Red");
+                self.servers.iter().for_each(|s| row(ui, &crate::net::title(s), s, false, None));
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+                line(ui.painter(), pos2(r.left() + 12.0, r.center().y), "Conectar…", sans(13.0), if resp.hovered() { TEXT } else { DIM }, r.width() - 20.0);
+                if resp.clicked() {
+                    self.cmds.push(Cmd::Do(Action::Connect));
+                }
             });
         });
     }

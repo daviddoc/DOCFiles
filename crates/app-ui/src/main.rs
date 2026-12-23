@@ -4,6 +4,7 @@
 mod app;
 mod config;
 mod find;
+mod net;
 mod panels;
 mod paper;
 mod preview;

@@ -25,6 +25,8 @@ pub struct Listing {
 /// Lee carpetas en unos pocos hilos. Cerrar una columna cancela su lectura.
 pub struct Loader {
     tx: Sender<Request>,
+    /// Las de otros equipos, aparte: uno apagado no puede dejar esperando a las del disco.
+    far: Sender<Request>,
     pub rx: Receiver<Listing>,
     pub view: View,
 }
@@ -32,10 +34,11 @@ pub struct Loader {
 impl Loader {
     pub fn new(view: View, wake: impl Fn() + Send + Sync + Clone + 'static) -> Self {
         let (tx, jobs) = std::sync::mpsc::channel::<Request>();
+        let (far, far_jobs) = std::sync::mpsc::channel::<Request>();
         let (done, rx) = std::sync::mpsc::channel();
-        let jobs = Arc::new(Mutex::new(jobs));
-        for _ in 0..4 {
-            let (jobs, done, wake) = (jobs.clone(), done.clone(), wake.clone());
+        let (jobs, far_jobs) = (Arc::new(Mutex::new(jobs)), Arc::new(Mutex::new(far_jobs)));
+        for n in 0..7 {
+            let (jobs, done, wake) = (if n < 4 { jobs.clone() } else { far_jobs.clone() }, done.clone(), wake.clone());
             std::thread::spawn(move || loop {
                 let Ok(r) = jobs.lock().unwrap().recv() else { return };
                 if r.cancel.load(Relaxed) {
@@ -47,11 +50,23 @@ impl Loader {
                 }
             });
         }
-        Self { tx, rx, view }
+        Self { tx, far, rx, view }
     }
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Debug)]
+pub enum Ask {
+    Login(core_remote::Login),
+    Trust(core_remote::Cert),
+}
+
+impl Ask {
+    pub fn of(e: &std::io::Error) -> Option<Self> {
+        core_remote::needs_login(e).map(Self::Login).or_else(|| core_remote::needs_trust(e).map(Self::Trust))
+    }
+}
 
 pub struct Column {
     pub id: u64,
@@ -63,6 +78,8 @@ pub struct Column {
     all: Vec<Entry>,
     pub loaded: bool,
     pub error: Option<String>,
+    /// Lo que le falta para poder leerse, si se arregla preguntando.
+    pub ask: Option<Ask>,
     pub cursor: Option<usize>,
     pub sel: BTreeSet<usize>,
     pub anchor: usize,
@@ -89,7 +106,7 @@ impl Drop for Column {
 impl Column {
     pub fn new(dir: PathBuf, want: Option<OsString>, l: &Loader) -> Self {
         let mut c = Self {
-            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), filter: String::new(), all: Vec::new(), loaded: false, error: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
+            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), filter: String::new(), all: Vec::new(), loaded: false, error: None, ask: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
             reveal: false, off: 0.0, cancel: Arc::new(AtomicBool::new(false)), reading: false, again: false,
         };
         c.reload(l);
@@ -101,7 +118,8 @@ impl Column {
             return;
         }
         self.reading = true;
-        let _ = l.tx.send(Request { col: self.id, dir: self.dir.clone(), view: l.view, cancel: self.cancel.clone() });
+        let to = if core_remote::on_net(&self.dir) { &l.far } else { &l.tx };
+        let _ = to.send(Request { col: self.id, dir: self.dir.clone(), view: l.view, cancel: self.cancel.clone() });
     }
     /// Pone lo leido conservando por nombre la seleccion y el cursor.
     pub fn fill(&mut self, r: std::io::Result<Vec<Entry>>, l: &Loader) {
@@ -113,11 +131,12 @@ impl Column {
         self.loaded = true;
         let mut entries = match r {
             Ok(e) => {
-                self.error = None;
+                (self.error, self.ask) = (None, None);
                 e
             }
             Err(e) => {
                 self.error = Some(core_ops::explain(&e));
+                self.ask = Ask::of(&e);
                 Vec::new()
             }
         };
@@ -174,7 +193,7 @@ impl Column {
         self.reload(l);
     }
     pub fn path(&self, i: usize) -> Option<PathBuf> {
-        self.entries.get(i).map(|e| self.dir.join(&e.name))
+        self.entries.get(i).map(|e| join(&self.dir, &e.name))
     }
     pub fn selected(&self) -> Vec<PathBuf> {
         self.sel.iter().filter_map(|i| self.path(*i)).collect()
@@ -212,7 +231,7 @@ impl Tab {
         let rest: Vec<OsString> = dir.strip_prefix(&at).map(|r| r.iter().map(OsString::from).collect()).unwrap_or_default();
         self.cols.clear();
         for n in rest {
-            let next = at.join(&n);
+            let next = join(&at, &n);
             self.cols.push(Column::new(at, Some(n), l));
             at = next;
         }
@@ -222,8 +241,8 @@ impl Tab {
     }
     /// Abre la carpeta de `file` con el archivo elegido.
     pub fn go_file(&mut self, file: &Path, l: &Loader) {
-        let (Some(d), Some(n)) = (file.parent(), file.file_name()) else { return };
-        self.cols = vec![Column::new(d.to_path_buf(), Some(n.to_owned()), l)];
+        let (Some(d), Some(n)) = (core_vfs::up(file), core_vfs::base(file)) else { return };
+        self.cols = vec![Column::new(d, Some(n), l)];
         self.active = 0;
         self.reveal = true;
     }
@@ -240,7 +259,7 @@ impl Tab {
     /// La seleccion de la columna `c` ha cambiado: a su derecha va la carpeta elegida, si es una sola.
     pub fn follow(&mut self, c: usize, l: &Loader) {
         let col = &self.cols[c];
-        let child = (col.sel.len() == 1).then(|| col.sel.first().copied()).flatten().and_then(|i| col.entries.get(i).filter(|e| e.dir).map(|e| col.dir.join(&e.name)));
+        let child = (col.sel.len() == 1).then(|| col.sel.first().copied()).flatten().and_then(|i| col.entries.get(i).filter(|e| e.dir).map(|e| join(&col.dir, &e.name)));
         if let (Some(d), Some(n)) = (&child, self.cols.get(c + 1)) {
             if n.dir == *d {
                 return;
@@ -322,7 +341,7 @@ impl Tab {
             c.sel.clear();
             c.cursor = None;
             self.active -= 1;
-        } else if let (Some(p), Some(n)) = (self.dir().parent().map(Path::to_path_buf), self.dir().file_name().map(OsString::from)) {
+        } else if let (Some(p), Some(n)) = (core_vfs::up(self.dir()), core_vfs::base(self.dir())) {
             self.cols.truncate(1);
             let c = self.col();
             c.sel.clear();
@@ -345,10 +364,11 @@ impl Tab {
         }
         // Si la carpeta que seguia a la derecha ya no esta, se cierran sus columnas.
         if let Some(n) = self.cols.get(c + 1) {
-            let name = n.dir.file_name().map(OsString::from);
+            let name = core_vfs::base(&n.dir);
             let ok = self.cols[c].entries.iter().any(|e| e.dir && Some(&e.name) == name.as_ref());
             // Una carpeta oculta abierta a proposito no sale en la lista, pero existe.
-            if !ok && !n.dir.is_dir() {
+            // De un servidor no se puede saber aqui sin esperar; si falta, su columna ya lo dice.
+            if !ok && !core_remote::on_net(&n.dir) && !n.dir.is_dir() {
                 self.cols.truncate(c + 1);
                 self.active = self.active.min(c);
             }
@@ -357,8 +377,22 @@ impl Tab {
     }
 }
 
+/// En un servidor la barra es siempre la misma, tambien en Windows.
+pub fn join(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
+    match (cfg!(windows) && core_remote::is_remote(dir), dir.to_str(), name.to_str()) {
+        (true, Some(d), Some(n)) => PathBuf::from(format!("{}/{n}", d.trim_end_matches(['/', '\\']))),
+        _ => dir.join(name),
+    }
+}
+
 pub fn name_of(p: &Path) -> String {
-    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
+    if let Some(n) = core_vfs::base(p) {
+        return n.to_string_lossy().into_owned();
+    }
+    match core_remote::Addr::parse(p) {
+        Some(a) => a.host,
+        None => p.display().to_string().trim_start_matches(r"\\").to_string(),
+    }
 }
 
 pub struct TabGroup {

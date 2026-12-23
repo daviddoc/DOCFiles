@@ -203,7 +203,7 @@ impl Look {
             Some(Ok(p)) if p.error().is_none() => p.toggle(),
             _ => {
                 let c = self.ctx.clone();
-                self.sound = Some(Player::new(&v.path, self.volume, move || c.request_repaint()));
+                self.sound = Some(Player::new(&v.file, self.volume, move || c.request_repaint()));
             }
         }
         true
@@ -230,13 +230,13 @@ impl Look {
             What::Image { rgba, size, real, vector } => {
                 k.base = Some(texture(&self.ctx, *size, rgba));
                 if *vector {
-                    k.big = Some(Rasters::new(Source::Svg(v.path.clone()), wake));
+                    k.big = Some(Rasters::new(Source::Svg(v.file.clone()), wake));
                 } else if size[0] < real.0 as usize {
-                    k.big = Some(Rasters::new(Source::Image(v.path.clone()), wake));
+                    k.big = Some(Rasters::new(Source::Image(v.file.clone()), wake));
                 }
             }
             What::Audio { cover: Some((rgba, size)), .. } => k.base = Some(texture(&self.ctx, *size, rgba)),
-            What::Pages { .. } => k.big = Some(Rasters::new(Source::Pdf { path: v.path.clone(), dirs: self.dirs.clone() }, wake)),
+            What::Pages { .. } => k.big = Some(Rasters::new(Source::Pdf { path: v.file.clone(), dirs: self.dirs.clone() }, wake)),
             What::Doc(d) => {
                 crate::paper::bold(&self.ctx);
                 k.pics = core_preview::images(d).into_iter().enumerate().map(|(i, p)| (std::ptr::from_ref(p) as usize, i)).collect();

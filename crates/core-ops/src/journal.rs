@@ -67,6 +67,11 @@ pub fn orphans(dir: &Path) -> Vec<String> {
             out.push(t.to_string());
         }
         for p in l.map(Path::new).filter(|p| is_temp(p)) {
+            if core_remote::is_remote(p) {
+                let p = p.to_path_buf();
+                std::thread::spawn(move || core_remote::remove(&p, false));
+                continue;
+            }
             crate::sys::writable(p);
             let _ = fs::remove_file(p);
         }

@@ -1,11 +1,14 @@
 //! Copiar y mover, con los choques de nombre apartados para el final.
 
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
+
+use core_remote::Item;
 
 use crate::journal::Journal;
 use crate::sys::{self, rename_new};
@@ -19,15 +22,19 @@ pub struct Cx<'a> {
     pub errors: Vec<String>,
     pub conflicts: Vec<Conflict>,
     pub steps: Vec<Step>,
+    pub lasting: bool,
+    pub touched: BTreeSet<PathBuf>,
+    /// Lo que hay en las carpetas de los servidores, segun se van mirando.
+    pub seen: HashMap<PathBuf, Vec<Item>>,
 }
 
-fn cut(e: &io::Error) -> bool {
+pub fn cut(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Interrupted
 }
 
 impl<'a> Cx<'a> {
     pub fn new(p: &'a Progress, j: &'a Journal) -> Self {
-        Self { p, j, errors: Vec::new(), conflicts: Vec::new(), steps: Vec::new() }
+        Self { p, j, errors: Vec::new(), conflicts: Vec::new(), steps: Vec::new(), lasting: false, touched: BTreeSet::new(), seen: HashMap::new() }
     }
 
     pub fn fail(&mut self, p: &Path, e: &io::Error) {
@@ -40,7 +47,11 @@ impl<'a> Cx<'a> {
     pub fn transfer_all(&mut self, kind: Kind, items: &[PathBuf], dest: &Path) -> usize {
         // Mover dentro del mismo disco es instantaneo: solo se mide lo que hay que copiar.
         let here = disk::id(dest);
-        let bytes = items.iter().filter(|i| kind == Kind::Copy || i.parent().map(disk::id) != Some(here)).map(|i| tree_size(i, self.p)).sum();
+        let far = |i: &Path| core_remote::is_remote(i) || core_remote::is_remote(dest);
+        let mut bytes: u64 = items.iter().filter(|i| !far(i) && (kind == Kind::Copy || i.parent().map(disk::id) != Some(here))).map(|i| tree_size(i, self.p)).sum();
+        for i in items.iter().filter(|i| far(i)) {
+            bytes += self.size_net(kind, i, dest);
+        }
         self.p.total.fetch_add(bytes, Relaxed);
         let mut ok = 0;
         for i in items {
@@ -48,7 +59,7 @@ impl<'a> Cx<'a> {
                 break;
             }
             let before = (self.errors.len(), self.conflicts.len());
-            let r = check(i, dest).and_then(|name| self.transfer(kind, i, dest, &name));
+            let r = if far(i) { self.transfer_net(kind, i, dest) } else { check(i, dest).and_then(|name| self.transfer(kind, i, dest, &name)) };
             match r {
                 Ok(()) => ok += usize::from((self.errors.len(), self.conflicts.len()) == before),
                 Err(e) if cut(&e) => break,
@@ -216,13 +227,14 @@ impl<'a> Cx<'a> {
 
     pub fn resolve(&mut self, list: &[(Conflict, Choice)]) -> usize {
         let size = |c: &Conflict| if c.kind == Kind::Copy || c.src.parent().map(disk::id) != c.dst.parent().map(disk::id) { tree_size(&c.src, self.p) } else { 0 };
-        self.p.total.fetch_add(list.iter().filter(|(_, h)| *h != Choice::Skip).map(|(c, _)| size(c)).sum(), Relaxed);
+        let far = |c: &Conflict| core_remote::is_remote(&c.src) || core_remote::is_remote(&c.dst);
+        self.p.total.fetch_add(list.iter().filter(|(c, h)| *h != Choice::Skip && !far(c)).map(|(c, _)| size(c)).sum(), Relaxed);
         let mut ok = 0;
         for (c, h) in list {
             if self.p.check().is_err() {
                 break;
             }
-            match self.resolve_one(c, *h) {
+            match if far(c) { self.resolve_net(c, *h) } else { self.resolve_one(c, *h) } {
                 Ok(done) => ok += usize::from(done),
                 Err(e) if cut(&e) => break,
                 Err(e) => self.fail(&c.src, &e),
@@ -256,7 +268,7 @@ impl<'a> Cx<'a> {
             return self.fresh(kind, &c.src, &m, &c.dst).map(|()| true);
         }
         // Primero la copia completa al lado; el viejo solo se toca cuando el nuevo ya esta entero.
-        let f = Item { src: c.src.clone(), dst: c.dst.clone(), meta: m };
+        let f = Piece { src: c.src.clone(), dst: c.dst.clone(), meta: m };
         let tmp = if kind == Kind::Move && disk::id(&c.src) == disk::id(dir) { None } else { Some(copy_temp(&f, self.p, self.j)?) };
         let from = tmp.as_deref().unwrap_or(&c.src);
         let put = match to_trash(&c.dst) {
@@ -290,7 +302,7 @@ impl<'a> Cx<'a> {
     }
 }
 
-struct Item {
+struct Piece {
     src: PathBuf,
     dst: PathBuf,
     meta: Metadata,
@@ -300,8 +312,8 @@ struct Item {
 struct Plan {
     root: PathBuf,
     /// Cada carpeta va antes que las que contiene.
-    dirs: Vec<Item>,
-    files: Vec<Item>,
+    dirs: Vec<Piece>,
+    files: Vec<Piece>,
 }
 
 impl Plan {
@@ -312,7 +324,7 @@ impl Plan {
     }
     fn add(&mut self, src: &Path, dst: &Path, meta: Metadata) -> io::Result<()> {
         let dir = meta.is_dir();
-        let item = Item { src: src.into(), dst: dst.into(), meta };
+        let item = Piece { src: src.into(), dst: dst.into(), meta };
         if !dir {
             self.files.push(item);
             return Ok(());
@@ -328,7 +340,7 @@ impl Plan {
     }
 }
 
-fn copy_one(f: &Item, p: &Progress, j: &Journal) -> io::Result<()> {
+fn copy_one(f: &Piece, p: &Progress, j: &Journal) -> io::Result<()> {
     p.check()?;
     if f.meta.file_type().is_symlink() {
         return sys::symlink(&fs::read_link(&f.src)?, &f.dst, &f.src);
@@ -338,7 +350,7 @@ fn copy_one(f: &Item, p: &Progress, j: &Journal) -> io::Result<()> {
 }
 
 /// Copia a un temporal junto al destino y devuelve su ruta.
-fn copy_temp(f: &Item, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
+fn copy_temp(f: &Piece, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
     if !f.meta.is_file() {
         return Err(io::Error::other("no es un archivo normal"));
     }
@@ -350,11 +362,11 @@ fn copy_temp(f: &Item, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
 
 static N: AtomicU64 = AtomicU64::new(0);
 
-fn temp_in(dir: &Path) -> PathBuf {
+pub fn temp_in(dir: &Path) -> PathBuf {
     dir.join(format!(".docfiles-{}-{}.part", std::process::id(), N.fetch_add(1, Relaxed)))
 }
 
-fn remove_own(tmp: &Path) {
+pub fn remove_own(tmp: &Path) {
     sys::writable(tmp);
     let _ = fs::remove_file(tmp);
 }

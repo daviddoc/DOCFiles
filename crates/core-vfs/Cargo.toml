@@ -5,4 +5,5 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+core-remote = { path = "../core-remote" }
 notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }

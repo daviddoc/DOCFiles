@@ -38,6 +38,8 @@ const TEXT: u64 = 50 << 20;
 /// Hasta donde se colorea: con mas, tardaria en verse.
 const TINTED: usize = 4 << 20;
 const DOC: u64 = 200 << 20;
+/// Lo que se trae de un servidor solo para mirarlo.
+const FAR: u64 = 100 << 20;
 const NAMES: usize = 5_000;
 
 /// Los nombres de una carpeta o de un archivo comprimido.
@@ -81,6 +83,8 @@ pub enum What {
 
 pub struct Preview {
     pub path: PathBuf,
+    /// Donde se puede leer: lo mismo, o una copia local si esta en un servidor.
+    pub file: PathBuf,
     pub dir: bool,
     pub size: u64,
     pub modified: Option<SystemTime>,
@@ -185,7 +189,7 @@ impl Shared {
             };
             let old = || self.turn.load(Relaxed) != turn;
             let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&path, view, how, &self.dirs, &old)));
-            let p = got.unwrap_or_else(|_| Preview { path: path.clone(), dir: false, size: 0, modified: None, extra: String::new(), code: false, what: What::Nothing("El archivo está dañado".into()) });
+            let p = got.unwrap_or_else(|_| Preview { path: path.clone(), file: path.clone(), dir: false, size: 0, modified: None, extra: String::new(), code: false, what: What::Nothing("El archivo está dañado".into()) });
             let tell = |p: Preview| {
                 let mut s = self.slot.lock().unwrap();
                 if !old() {
@@ -200,13 +204,13 @@ impl Shared {
                 What::Text { cut: true, .. } => Some(Names::default()),
                 _ => None,
             };
-            let (dir, size, modified, code) = (p.dir, p.size, p.modified, p.code);
+            let (dir, size, modified, code, file) = (p.dir, p.size, p.modified, p.code, p.file.clone());
             tell(p);
-            let then = |what: What| tell(Preview { path: path.clone(), dir, size, modified, extra: String::new(), code, what });
+            let then = |what: What| tell(Preview { path: path.clone(), file: file.clone(), dir, size, modified, extra: String::new(), code, what });
             match more {
                 Some(names) if dir => weigh::weigh(&path, &old, &mut |sum| then(What::Folder { names: names.clone(), sum: Some(sum), archive: false })),
                 Some(_) => {
-                    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| whole(&path, &old)));
+                    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| whole(&file, &old)));
                     if let Ok(Ok(w)) = got {
                         then(w);
                     }
@@ -238,7 +242,11 @@ impl Seek for Guard<'_> {
 }
 
 fn make(path: &Path, view: View, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> Preview {
-    let mut p = Preview { path: path.into(), dir: false, size: 0, modified: None, extra: String::new(), code: false, what: What::Nothing(String::new()) };
+    let mut p = Preview { path: path.into(), file: path.into(), dir: false, size: 0, modified: None, extra: String::new(), code: false, what: What::Nothing(String::new()) };
+    if core_remote::is_remote(path) {
+        p.what = far(&mut p, view, how, dirs, old).unwrap_or_else(|e| What::Nothing(why(&e)));
+        return p;
+    }
     let m = match std::fs::metadata(path) {
         Ok(m) => m,
         Err(e) => {
@@ -248,14 +256,7 @@ fn make(path: &Path, view: View, how: How, dirs: &[PathBuf], old: &dyn Fn() -> b
     };
     (p.dir, p.size, p.modified) = (m.is_dir(), m.len(), m.modified().ok());
     p.what = if m.is_dir() {
-        match core_vfs::list_dir(path, view, &AtomicBool::new(false)) {
-            Ok(v) => {
-                let mut names = Names::default();
-                v.iter().for_each(|e| names.add(&e.label(), e.dir, 0));
-                What::Folder { names, sum: None, archive: false }
-            }
-            Err(e) => What::Nothing(why(&e)),
-        }
+        folder(path, view).unwrap_or_else(|e| What::Nothing(why(&e)))
     } else if !m.is_file() {
         What::Nothing("No es un archivo normal".into())
     } else if in_the_cloud(&m) {
@@ -267,8 +268,31 @@ fn make(path: &Path, view: View, how: How, dirs: &[PathBuf], old: &dyn Fn() -> b
     p
 }
 
+fn folder(path: &Path, view: View) -> io::Result<What> {
+    let mut names = Names::default();
+    core_vfs::list_dir(path, view, &AtomicBool::new(false))?.iter().for_each(|e| names.add(&e.label(), e.dir, 0));
+    Ok(What::Folder { names, sum: None, archive: false })
+}
+
+/// De un servidor: se trae el archivo entero y se mira la copia.
+fn far(p: &mut Preview, view: View, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> io::Result<What> {
+    let i = core_remote::stat(&p.path)?;
+    (p.dir, p.size, p.modified) = (i.dir, i.size, i.modified);
+    if i.dir {
+        return folder(&p.path, view);
+    }
+    if i.size > FAR {
+        return Ok(What::Nothing(format!("Pesa más de {} MB: ábrelo para traerlo del servidor", FAR >> 20)));
+    }
+    if i.size > 0 {
+        p.file = core_remote::fetch(&p.path, &i, old)?;
+    }
+    file(p, how, dirs, old)
+}
+
 fn why(e: &io::Error) -> String {
     match e.kind() {
+        _ if e.get_ref().is_some() => format!("No se puede leer: {e}"),
         io::ErrorKind::NotFound => "Ya no existe".into(),
         io::ErrorKind::PermissionDenied => "No tienes permiso para leerlo".into(),
         _ => format!("No se puede leer: {e}"),
@@ -287,7 +311,7 @@ fn in_the_cloud(_: &std::fs::Metadata) -> bool {
 }
 
 fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> io::Result<What> {
-    let path = p.path.clone();
+    let path = p.file.clone();
     let path = path.as_path();
     if p.size == 0 {
         return Ok(What::Nothing("Archivo vacío".into()));

@@ -20,7 +20,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      - name: Servidores de prueba
+        shell: bash
+        run: |
+          pip install pyftpdlib pyopenssl
+          export MSYS_NO_PATHCONV=1
+          (python pruebas/ftp.py ftp-prueba/a > ftp1.txt 2>&1 &)
+          (python pruebas/ftp.py ftp-prueba/b tls > ftp2.txt 2>&1 &)
+          for p in 2123 2124; do for i in $(seq 40); do (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null && break; sleep 0.5; done; done
+          cat ftp1.txt ftp2.txt
+      - name: Carpeta compartida de prueba
+        shell: pwsh
+        run: |
+          New-LocalUser probador -Password (ConvertTo-SecureString 'Clave-1234' -AsPlainText -Force) | Out-Null
+          New-Item -ItemType Directory C:\compartida | Out-Null; Set-Content C:\compartida\hola.txt hola
+          New-SmbShare -Name docfiles -Path C:\compartida -FullAccess Everyone | Out-Null
+          icacls C:\compartida /grant 'probador:(OI)(CI)F' | Out-Null
       - run: cargo test --workspace --locked
+        env:
+          DOCFILES_FTP: 'ftp://ana:clave@127.0.0.1:2123'
+          DOCFILES_FTPS: 'ftps://ana:clave@127.0.0.1:2124'
+          DOCFILES_UNC: '\\localhost\docfiles|probador|Clave-1234'
       - run: cargo build --release --locked
       - name: Medir la búsqueda en un disco entero
         # Tarda varios minutos: solo si se pide a mano.
@@ -56,7 +76,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      - name: Servidores de prueba
+        shell: bash
+        run: |
+          pip install pyftpdlib pyopenssl
+          export MSYS_NO_PATHCONV=1
+          (python pruebas/ftp.py ftp-prueba/a > ftp1.txt 2>&1 &)
+          (python pruebas/ftp.py ftp-prueba/b tls > ftp2.txt 2>&1 &)
+          for p in 2123 2124; do for i in $(seq 40); do (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null && break; sleep 0.5; done; done
+          cat ftp1.txt ftp2.txt
       - run: cargo test --workspace --locked
+        env:
+          DOCFILES_FTP: 'ftp://ana:clave@127.0.0.1:2123'
+          DOCFILES_FTPS: 'ftps://ana:clave@127.0.0.1:2124'
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v4
         with:

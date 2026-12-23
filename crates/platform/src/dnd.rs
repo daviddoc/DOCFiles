@@ -22,6 +22,9 @@ pub enum Ev {
 }
 
 pub fn to_uri(p: &Path) -> String {
+    if core_remote::is_remote(p) {
+        return core_remote::uri(p);
+    }
     let mut s = String::from("file://");
     #[cfg(windows)]
     let raw = format!("/{}", p.display().to_string().replace('\\', "/"));
@@ -39,22 +42,33 @@ pub fn to_uri(p: &Path) -> String {
     s
 }
 
+/// Deshace los `%20`.
+fn decode(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        let hex = (raw[i] == b'%').then(|| raw.get(i + 1..i + 3)).flatten().and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(raw[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    out
+}
+
 /// Las rutas locales de una lista de URI, y las direcciones que no son archivos (las de un navegador).
 pub fn parse_uris(data: &[u8]) -> (Vec<PathBuf>, Vec<String>) {
     let (mut files, mut other) = (Vec::new(), Vec::new());
     for l in String::from_utf8_lossy(data).lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        if core_remote::is_remote(Path::new(l)) {
+            // Las del explorador de archivos de KDE, y las nuestras.
+            files.extend(core_remote::clean(&String::from_utf8_lossy(&decode(l.as_bytes()))).map(|c| c.0));
+            continue;
+        }
         let Some(rest) = l.strip_prefix("file://") else {
             other.push(l.to_string());
             continue;
         };
         let raw = rest.find('/').map_or("", |i| &rest[i..]).as_bytes();
-        let mut out = Vec::with_capacity(raw.len());
-        let mut i = 0;
-        while i < raw.len() {
-            let hex = (raw[i] == b'%').then(|| raw.get(i + 1..i + 3)).flatten().and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
-            out.push(hex.unwrap_or(raw[i]));
-            i += if hex.is_some() { 3 } else { 1 };
-        }
+        let out = decode(raw);
         #[cfg(unix)]
         files.push(PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(out)));
         #[cfg(windows)]

@@ -103,7 +103,7 @@ impl App {
     /// La carpeta elegida o, si es un archivo, la suya.
     pub fn found_dir(&self) -> Option<PathBuf> {
         let (p, dir) = self.found()?;
-        if dir { Some(p) } else { p.parent().map(PathBuf::from) }
+        if dir { Some(p) } else { core_vfs::up(&p) }
     }
 
     pub fn search_again(&mut self) {

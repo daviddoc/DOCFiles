@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::SystemTime;
 
+pub use core_remote::{base, up};
 use notify::Watcher as _;
 
 #[derive(Clone, Debug)]
@@ -42,8 +43,13 @@ pub struct View {
 
 /// Lee una carpeta ya filtrada y ordenada. `Interrupted` si se cancela a medias.
 pub fn list_dir(dir: &Path, view: View, cancel: &AtomicBool) -> io::Result<Vec<Entry>> {
+    if let Some(v) = net(dir) {
+        let mut out = v?.into_iter().filter(|i| view.hidden || !i.hidden).map(Entry::from).collect();
+        sort(&mut out, view);
+        return Ok(out);
+    }
     let mut out = Vec::new();
-    for e in std::fs::read_dir(dir)? {
+    for e in std::fs::read_dir(dir).map_err(|e| hint(dir, e))? {
         if cancel.load(Relaxed) {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -61,6 +67,49 @@ pub fn list_dir(dir: &Path, view: View, cancel: &AtomicBool) -> io::Result<Vec<E
     }
     sort(&mut out, view);
     Ok(out)
+}
+
+impl From<core_remote::Item> for Entry {
+    fn from(i: core_remote::Item) -> Self {
+        Self { name: i.name.into(), dir: i.dir, link: i.link, size: i.size, modified: i.modified }
+    }
+}
+
+/// Las carpetas que no lee el sistema sino nosotros.
+fn net(dir: &Path) -> Option<io::Result<Vec<core_remote::Item>>> {
+    if core_remote::is_remote(dir) {
+        return Some(core_remote::list(dir));
+    }
+    #[cfg(windows)]
+    if let Some(h) = core_remote::is_unc(dir).then(|| core_remote::unc::bare(dir)).flatten() {
+        return Some(core_remote::unc::shares(h));
+    }
+    None
+}
+
+/// En una carpeta de otro equipo, distingue lo que se arregla dando una cuenta.
+fn hint(_p: &Path, e: io::Error) -> io::Error {
+    #[cfg(windows)]
+    if core_remote::is_unc(_p) {
+        return core_remote::unc::hint(e, up(_p).is_some_and(|u| core_remote::unc::bare(&u).is_some()));
+    }
+    e
+}
+
+/// Lo que se sabe de una ruta, siguiendo los enlaces.
+pub fn stat(p: &Path) -> io::Result<Entry> {
+    if core_remote::is_remote(p) {
+        return core_remote::stat(p).map(Entry::from);
+    }
+    let name = base(p).unwrap_or_default();
+    #[cfg(windows)]
+    if let Some(h) = core_remote::is_unc(p).then(|| core_remote::unc::bare(p)).flatten() {
+        return core_remote::unc::shares(h).map(|_| Entry { name, dir: true, link: false, size: 0, modified: None });
+    }
+    let own = std::fs::symlink_metadata(p).map_err(|e| hint(p, e))?;
+    let link = own.file_type().is_symlink();
+    let m = if link { std::fs::metadata(p).unwrap_or(own) } else { own };
+    Ok(Entry { name, dir: m.is_dir(), link, size: if m.is_dir() { 0 } else { m.len() }, modified: m.modified().ok() })
 }
 
 #[cfg(windows)]
@@ -192,7 +241,8 @@ impl Watcher {
         for d in self.dirs.difference(&want) {
             let _ = w.unwatch(d);
         }
-        let new: Vec<_> = want.difference(&self.dirs).cloned().collect();
+        // Un servidor no avisa: no se intenta en cada fotograma.
+        let new: Vec<_> = want.difference(&self.dirs).filter(|d| !core_remote::is_remote(d)).cloned().collect();
         self.dirs.retain(|d| want.contains(d));
         for d in new {
             // Si falla (sin permiso, red) no se apunta, y se reintenta la proxima vez.

@@ -49,6 +49,7 @@ fn title(t: &Task) -> String {
         Task::Rename { from, name: to } => format!("Renombrar «{}» a «{to}»", name(from)),
         Task::Create { text, .. } => format!("Crear «{text}»"),
         Task::Save { name, .. } => format!("Guardar «{name}»"),
+        Task::Fetch(p) => format!("Traer «{}»", name(p)),
         Task::Undo { title, .. } => format!("Deshacer: {title}"),
     }
 }
@@ -71,7 +72,18 @@ impl Queue {
                 disks.extend(items.iter().filter_map(|i| i.parent()).map(disk::id));
             }
             Task::Resolve(v) => disks.extend(v.iter().flat_map(|(c, _)| [&c.src, &c.dst]).filter_map(|p| p.parent()).map(disk::id)),
+            Task::Fetch(p) => disks.extend(disk::server(p)),
             _ => {}
+        }
+        // Una transferencia por la red no ocupa el disco: que no retrase lo que se haga en el mientras.
+        let paths: Vec<&PathBuf> = match &task {
+            Task::Transfer { items, dest, .. } => items.iter().chain([dest]).collect(),
+            Task::Resolve(v) => v.iter().flat_map(|(c, _)| [&c.src, &c.dst]).collect(),
+            _ => Vec::new(),
+        };
+        let net: HashSet<u64> = paths.into_iter().filter_map(|p| disk::server(p)).collect();
+        if !net.is_empty() {
+            disks = net;
         }
         {
             let mut i = self.inner.lock().unwrap();
@@ -127,7 +139,7 @@ fn pump(inner: &Arc<Mutex<Inner>>, finished: &Arc<dyn Fn(Done) + Send + Sync>, d
 }
 
 fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
-    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Undo { .. });
+    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Undo { .. });
     let j = if long { Journal::start(dir, info.id, &info.title) } else { Journal::none() };
     let mut cx = Cx::new(&info.progress, &j);
     let mut d = Done { title: info.title.clone(), ..Default::default() };
@@ -144,7 +156,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
         }
         Task::Rename { from, name } => {
             let to = from.with_file_name(&name);
-            let r = valid_name(&name).map_err(io::Error::other).and_then(|()| sys::rename_new(&from, &to));
+            let r = valid_name(&name).map_err(io::Error::other).and_then(|()| if core_remote::is_remote(&from) { cx.rename_net(&from, &to) } else { sys::rename_new(&from, &to) });
             match r {
                 Ok(()) => {
                     d.ok = 1;
@@ -154,12 +166,26 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
                 Err(e) => cx.errors.push(format!("{name}: {}", explain(&e))),
             }
         }
-        Task::Create { dir, text } => match create(&dir, &text, &mut cx.steps) {
+        Task::Create { dir, text } => match if core_remote::is_remote(&dir) { cx.create_net(&dir, &text) } else { create(&dir, &text, &mut cx.steps) } {
             Ok(p) => {
                 d.ok = 1;
                 d.select = Some(p);
             }
             Err(e) => cx.errors.push(format!("{text}: {}", explain(&e))),
+        },
+        Task::Fetch(p) => match cx.fetch_net(&p) {
+            Ok(to) => {
+                d.ok = 1;
+                d.open = Some((to, p));
+            }
+            Err(e) => cx.fail(&p, &e),
+        },
+        Task::Save { dir, name, data } if core_remote::is_remote(&dir) => match cx.save_net(&dir, &name, &data) {
+            Ok(p) => {
+                d.ok = 1;
+                d.select = Some(p);
+            }
+            Err(e) => cx.errors.push(format!("{name}: {}", explain(&e))),
         },
         Task::Save { dir, name, data } => match save_bytes(&dir, &name, &data) {
             Ok(p) => {
@@ -171,18 +197,24 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
         },
     }
     d.cancelled = info.progress.cancel.load(Relaxed);
-    (d.errors, d.conflicts, d.steps) = (cx.errors, cx.conflicts, cx.steps);
+    (d.errors, d.conflicts, d.steps, d.lasting) = (cx.errors, cx.conflicts, cx.steps, cx.lasting);
+    d.touched = cx.touched.into_iter().collect();
     d
+}
+
+/// Los nombres de «a/b/c.txt», y si lo ultimo es una carpeta.
+pub fn parts(text: &str) -> io::Result<(Vec<String>, bool)> {
+    let text = if cfg!(windows) { text.replace('\\', "/") } else { text.to_string() };
+    let v: Vec<String> = text.trim_end_matches('/').split('/').map(|p| p.trim().to_string()).collect();
+    for p in &v {
+        valid_name(p).map_err(io::Error::other)?;
+    }
+    Ok((v, text.ends_with('/')))
 }
 
 /// Devuelve lo primero que ha creado dentro de `dir`.
 fn create(dir: &Path, text: &str, steps: &mut Vec<Step>) -> io::Result<PathBuf> {
-    let text = if cfg!(windows) { text.replace('\\', "/") } else { text.to_string() };
-    let folder = text.ends_with('/');
-    let parts: Vec<&str> = text.trim_end_matches('/').split('/').map(str::trim).collect();
-    for p in &parts {
-        valid_name(p).map_err(io::Error::other)?;
-    }
+    let (parts, folder) = parts(text)?;
     let mut at = dir.to_path_buf();
     for (i, p) in parts.iter().enumerate() {
         at.push(p);
@@ -198,5 +230,5 @@ fn create(dir: &Path, text: &str, steps: &mut Vec<Step>) -> io::Result<PathBuf> 
             }
         }
     }
-    Ok(dir.join(parts[0]))
+    Ok(dir.join(&parts[0]))
 }

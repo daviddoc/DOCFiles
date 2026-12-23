@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 core-vfs = { path = "../core-vfs" }
+core-remote = { path = "../core-remote" }
 core-docs = { path = "../core-docs" }
 core-audio = { path = "../core-audio" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }

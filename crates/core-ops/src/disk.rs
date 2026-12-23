@@ -2,6 +2,15 @@
 
 use std::path::Path;
 
+/// Un numero por servidor.
+pub fn server(p: &Path) -> Option<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let a = core_remote::Addr::parse(p)?;
+    let mut h = DefaultHasher::new();
+    a.key.hash(&mut h);
+    Some(h.finish())
+}
+
 /// Un numero por disco. Dos trabajos con algun disco en comun van uno detras de otro.
 #[cfg(unix)]
 pub fn id(p: &Path) -> u64 {

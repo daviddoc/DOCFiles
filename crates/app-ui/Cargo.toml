@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 core-vfs = { path = "../core-vfs" }
+core-remote = { path = "../core-remote" }
 core-ops = { path = "../core-ops" }
 core-preview = { path = "../core-preview" }
 core-search = { path = "../core-search" }

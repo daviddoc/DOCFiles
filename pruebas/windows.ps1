@@ -137,6 +137,14 @@ Teclas '^p'; Teclas 'datos'; Teclas '{ENTER}'; Teclas '^f'; Teclas 'foto.png'; T
 Teclas '^a'; Teclas 'mas'; Teclas '^v'; Start-Sleep 2; Foto '7-pegado'
 Comprobar 'Copiar y pegar en el buscador' ((Test-Path "$a\hondo\mas\foto.png") -and (Test-Path "$a\hondo\foto.png"))
 Teclas '{ESC}'
+# La red: una carpeta compartida de Windows y un FTP, con lo que se copia de uno a otro.
+Teclas '^l'; Teclas '\\localhost\docfiles{ENTER}'; Start-Sleep 2; Teclas '{HOME}'; Foto '8-compartida'; Teclas '^c'
+Remove-Item ftp-prueba\a\* -Recurse -Force -ErrorAction SilentlyContinue
+Teclas '^l'; Teclas 'ftp://ana:clave@127.0.0.1:2123{ENTER}'; Start-Sleep 3; Teclas '^v'; Start-Sleep 3; Foto '8-ftp'
+Comprobar 'De una carpeta compartida a un FTP' ((Get-Content ftp-prueba\a\hola.txt -ErrorAction SilentlyContinue) -eq 'hola')
+Teclas '{HOME}'; Teclas '^c'; Teclas '^l'; Teclas "$b{ENTER}"; Start-Sleep 1; Teclas '^v'; Start-Sleep 3
+Comprobar 'De un FTP al disco' ((Get-Content "$b\hola.txt" -ErrorAction SilentlyContinue) -eq 'hola')
+Teclas '^l'; Teclas 'ftps://ana:clave@127.0.0.1:2124{ENTER}'; Start-Sleep 3; Foto '8-certificado'; Teclas '{ESC}'
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null

@@ -53,12 +53,13 @@ pub enum Action {
     Search,
     Commands,
     Settings,
+    Connect,
     Look,
     Play,
     Source,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 32] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 33] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -88,6 +89,7 @@ pub const ACTIONS: [(Action, &str, &str, &str); 32] = [
     (Action::Search, "buscar", "Ctrl+F", "Buscar en las subcarpetas"),
     (Action::Commands, "ordenes", "Ctrl+K", "Buscar una orden por su nombre"),
     (Action::Settings, "ajustes", "Ctrl+,", "Ajustes"),
+    (Action::Connect, "conectar", "Ctrl+Shift+L", "Conectar con un servidor"),
     (Action::Look, "vista_previa", "Espacio", "Vista previa"),
     (Action::Play, "reproducir", "Ctrl+Espacio", "Reproducir o parar el audio de la vista previa"),
     (Action::Source, "ver_codigo", "Ctrl+U", "Ver el código de un SVG o el texto de un CSV"),
@@ -278,6 +280,7 @@ pub struct Session {
     pub proporcion: f32,
     pub foco: usize,
     pub favoritos: Vec<PathBuf>,
+    pub servidores: Vec<PathBuf>,
     pub bandeja: Vec<PathBuf>,
     pub bandeja_abierta: bool,
     /// Uno o dos.
@@ -301,7 +304,7 @@ pub struct TabSession {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, vista_previa: true, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, vista_previa: true, ancho_columna: 260.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, paneles: Vec::new() }
     }
 }
 

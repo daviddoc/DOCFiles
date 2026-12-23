@@ -5,4 +5,5 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+core-remote = { path = "../core-remote" }
 core-vfs = { path = "../core-vfs" }

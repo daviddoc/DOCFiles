@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+core-remote = { path = "../core-remote" }
 trash = "5.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]

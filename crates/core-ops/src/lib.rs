@@ -6,6 +6,7 @@
 
 mod disk;
 mod journal;
+mod net;
 mod queue;
 mod sys;
 mod transfer;
@@ -54,6 +55,8 @@ pub enum Task {
     /// `a/b/c.txt` crea las carpetas que falten y el archivo; si acaba en `/`, solo carpetas.
     Create { dir: PathBuf, text: String },
     Save { dir: PathBuf, name: String, data: Vec<u8> },
+    /// Traer un archivo de un servidor para abrirlo con otro programa.
+    Fetch(PathBuf),
     Undo { title: String, steps: Vec<Step> },
 }
 
@@ -92,6 +95,17 @@ pub struct Done {
     /// Lo que conviene dejar elegido en la lista.
     pub select: Option<PathBuf>,
     pub undo: bool,
+    /// Ha cambiado algo en un servidor, donde no hay vuelta atras.
+    pub lasting: bool,
+    /// Carpetas de servidores en las que ha cambiado algo: nadie mas avisara.
+    pub touched: Vec<PathBuf>,
+    /// La copia local de lo que se queria abrir, y de donde es.
+    pub open: Option<(PathBuf, PathBuf)>,
+}
+
+/// Donde lo borrado no va a ninguna papelera.
+pub fn no_trash(p: &std::path::Path) -> bool {
+    core_remote::on_net(p)
 }
 
 /// El mensaje del sistema, en espanol para los casos corrientes.
@@ -99,6 +113,10 @@ pub fn explain(e: &io::Error) -> String {
     #[cfg(windows)]
     if let Some(32 | 33) = e.raw_os_error() {
         return "lo está usando otro programa".into();
+    }
+    // Quien le ha puesto un mensaje sabe mas que nosotros.
+    if e.get_ref().is_some() {
+        return e.to_string();
     }
     match e.kind() {
         io::ErrorKind::NotFound => "ya no existe".into(),
