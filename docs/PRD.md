@@ -225,7 +225,7 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. **Superada**, también en el equipo real. |
 | **Fase 3** | `v0.3` | `core-search` (propio, sin librerías), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y modo Vim opcional. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. **Superada** en el entorno de desarrollo (`Ctrl+P`, `Intro`) y en el equipo real. |
 | **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. **Superada** en el entorno de desarrollo; falta el equipo real. |
-| **Fase 5** | `v0.5` | Red: SMB (`smb2` en Linux, el propio sistema en Windows), FTP y FTPS (cliente propio). **Hecho en la 0.5.0.** Quedan para la 0.5.1 los archivos `.zip`/`.tar`/`.7z`/`.rar` como carpetas y la verificación BLAKE3 en cola. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. SMB y FTP, **superado** en el entorno de desarrollo; falta con los servidores del usuario. |
+| **Fase 5** | `v0.5` | Red: SMB (`smb2` en Linux, el propio sistema en Windows), FTP y FTPS (cliente propio), en la 0.5.0. Comprimidos como carpetas de solo lectura y verificación BLAKE3 opcional, en la 0.5.1. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. **Superado** en el entorno de desarrollo, y SMB en el equipo real. |
 | **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 15 MB en Windows y Linux, probado en uso diario. |
 
 ---
@@ -350,6 +350,17 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.5.1, en el entorno de desarrollo
+
+El usuario vio que copiar por SMB era mucho más lento que con Dolphin. La causa: el cifrado y la firma estaban compilados para ocupar poco. También se obligaba al servidor a guardar en su disco cada archivo antes de seguir, y se comprimía sin necesidad.
+
+| SMB con Samba en el mismo equipo, 2 núcleos | 0.5.0 | 0.5.1 |
+| --- | --- | --- |
+| Subir | 96 MB/s | 298 MB/s |
+| Bajar | 114 MB/s | 529 MB/s |
+
+Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms de retardo simulado: 205 MB/s.
+
 ### Fase 5 (versión 0.5.0), en el entorno de desarrollo
 
 | Prueba | Resultado |
@@ -384,6 +395,9 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 
 | Cambio | Motivo |
 | --- | --- |
+| Los comprimidos son de solo lectura en la 0.5.1 | Escribir en ellos es otro trabajo: solo el ZIP y el TAR sin comprimir admiten añadir sin rehacerlos, y el RAR no se puede crear con programas libres |
+| Cifrado, compresión y huellas se compilan para ir rápido, no para ocupar poco | Con lo contrario, SMB iba a una quinta parte de la velocidad |
+| La verificación es opcional y está desactivada de entrada | Lee cada copia otra vez: tarda cerca del doble |
 | El FTP es propio, no de `suppaftp` | 1,2 MB menos en el ejecutable, que se pasaba del límite |
 | En Windows, SMB lo lleva el sistema | Entra con las cuentas que Windows ya tiene, y no suma nada al ejecutable |
 | SFTP se aplaza | El usuario usa SMB y FTP |

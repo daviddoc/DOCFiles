@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.5.0 (fase 5). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.5.1 (fase 5). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace la 0.5
 
@@ -12,6 +12,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Arrastrar archivos entre paneles, y hacia y desde otros programas (Windows y Linux con Wayland).
 - Las carpetas se actualizan solas cuando algo cambia en el disco.
 - Barra lateral con favoritos, carpetas habituales, discos y servidores.
+- Entrar en ZIP, 7Z, RAR y TAR (también GZ, BZ2, XZ y ZST) como si fueran carpetas.
 - Carpetas de otros equipos: compartidas (SMB) y FTP, con cifrado o sin él.
 
 - Vista previa de lo elegido en la última columna, y visor rápido con `Espacio`. Con una carpeta, dice cuánto ocupa.
@@ -21,7 +22,8 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Crear carpetas y archivos de una vez: `docs/2026/notas.md`. Si termina en `/`, solo carpetas.
 - Papelera del sistema y deshacer (las últimas 50 operaciones, hasta cerrar el programa).
 - Bandeja para reunir archivos de varias carpetas y copiarlos o moverlos juntos.
-- Copias en cola por disco, que se pueden pausar y cancelar.
+- Copias en cola por disco, con su velocidad y lo que falta, que se pueden pausar y cancelar.
+- Comprobar cada copia (`Ctrl+,`, desactivado de entrada): la lee de vuelta del disco o del servidor y compara su huella BLAKE3 con la del original.
 
 Al filtrar y buscar no importan las mayúsculas ni las tildes, valen `*` y `?` (`*.pdf`), y varias palabras se buscan en cualquier orden. La búsqueda mira solo los nombres, no el contenido. Lo oculto se incluye si se está mostrando.
 
@@ -50,6 +52,16 @@ Se pueden añadir el usuario y el puerto: `ftp://ana@nas:2121/fotos`. Una vez de
 - La vista previa trae el archivo entero, hasta 100 MB.
 - Los cambios que haga otra persona se ven al actualizar con `F5`.
 - En Windows, SMB lo lleva el propio sistema, y lo que está en un FTP no se puede arrastrar directamente a otro programa.
+
+## Archivos comprimidos
+
+`Intro`, doble clic o la flecha derecha entran en el archivo. Dentro se puede filtrar, buscar, ver con `Espacio`, y sacar cosas copiando y pegando o arrastrando, también a otros programas (hasta 300 MB cada vez; para más, sácalo a una carpeta).
+
+- Es de solo lectura: todavía no se puede meter, borrar ni cambiar nada dentro.
+- Si tiene contraseña, la pide, y la recuerda hasta cerrar el programa.
+- Los enlaces no se sacan, y lo que intente escribirse fuera de su carpeta no aparece.
+- Para mirar dentro de uno que está en un servidor hay que traerlo entero: hasta 300 MB.
+- Para abrirlo con otro programa: botón derecho, «Abrir con el programa del sistema».
 
 ## Vista previa
 

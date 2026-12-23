@@ -145,6 +145,13 @@ Comprobar 'De una carpeta compartida a un FTP' ((Get-Content ftp-prueba\a\hola.t
 Teclas '{HOME}'; Teclas '^c'; Teclas '^l'; Teclas "$b{ENTER}"; Start-Sleep 1; Teclas '^v'; Start-Sleep 3
 Comprobar 'De un FTP al disco' ((Get-Content "$b\hola.txt" -ErrorAction SilentlyContinue) -eq 'hola')
 Teclas '^l'; Teclas 'ftps://ana:clave@127.0.0.1:2124{ENTER}'; Start-Sleep 3; Foto '8-certificado'; Teclas '{ESC}'
+# Dentro de un comprimido: sacar pegando, y sacar para otro programa.
+$z = Join-Path (Resolve-Path pruebas\muestras) 'varias.zip'
+Teclas '^l'; Teclas "comprimido:$z{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas '{DOWN}'; Teclas '^c'; Start-Sleep 2; Foto '9-comprimido'
+$fuera = [System.Windows.Forms.Clipboard]::GetFileDropList()
+Comprobar 'De un comprimido a otro programa' ($fuera.Count -eq 1 -and (Get-Content $fuera[0]).Count -eq 300)
+Teclas '^l'; Teclas "$b{ENTER}"; Start-Sleep 1; Teclas '^v'; Start-Sleep 2
+Comprobar 'De un comprimido al disco' ((Get-Content "$b\f1.txt" -ErrorAction SilentlyContinue).Count -eq 300)
 Foto '6-final'
 # El registro del programa, para saber que paso si algo falla.
 [U]::SetForegroundWindow($h) | Out-Null
