@@ -10,6 +10,7 @@ core-vfs = { path = "../core-vfs" }
 core-remote = { path = "../core-remote" }
 core-ops = { path = "../core-ops" }
 core-preview = { path = "../core-preview" }
+core-rename = { path = "../core-rename" }
 core-search = { path = "../core-search" }
 platform = { path = "../platform" }
 eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11"] }
@@ -21,6 +22,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 [build-dependencies]
 epaint_default_fonts = "0.38"
 flate2 = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
 
 # DirectX 12, para los equipos sin OpenGL 2: muchas maquinas virtuales y el escritorio remoto.
 [target.'cfg(windows)'.dependencies]

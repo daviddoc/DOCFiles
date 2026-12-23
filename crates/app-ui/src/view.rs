@@ -27,6 +27,8 @@ const BAR_H: f32 = 26.0;
 const ROW_H: f32 = 22.0;
 const SIDE_W: f32 = 200.0;
 const INFO_W: f32 = 280.0;
+/// Los lados del visor, para pasar de archivo con el raton.
+const GUTTER: f32 = 34.0;
 
 pub fn style(ctx: &egui::Context, accent: Color32) {
     ctx.set_fonts(crate::paper::fonts());
@@ -160,6 +162,7 @@ impl App {
         self.finder_box(ui, main);
         self.settings_box(ui, main);
         self.connect_box(ui, main);
+        self.bulk_box(ui, main);
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }
@@ -512,7 +515,7 @@ impl App {
                                                 self.cmds.push(Cmd::NewTab(side, z.clone()));
                                             }
                                         }
-                                        for (t, a) in [("Cortar", Action::Cut), ("Copiar", Action::Copy), ("Pegar", Action::Paste), ("Renombrar", Action::Rename), ("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf), ("Llevar a la papelera", Action::Trash)] {
+                                        for (t, a) in [("Cortar", Action::Cut), ("Copiar", Action::Copy), ("Pegar", Action::Paste), ("Renombrar", Action::Rename), ("Renombrar en bloque…", Action::RenameMany), ("Copiar la ruta", Action::CopyPath), ("Añadir a la bandeja", Action::ToShelf), ("Llevar a la papelera", Action::Trash)] {
                                             if ui.button(t).clicked() {
                                                 self.cmds.push(Cmd::Do(a));
                                             }
@@ -740,6 +743,7 @@ impl App {
         if !self.quick || self.finder.is_some() {
             return;
         }
+        let mut go = 0;
         let accent = self.cfg.accent;
         let r = Rect::from_center_size(main.center(), vec2((main.width() - 60.0).min(1200.0), main.height() - 50.0)).round();
         egui::Area::new(egui::Id::unique("visor")).order(egui::Order::Foreground).fixed_pos(r.min).show(ui.ctx(), |ui| {
@@ -749,14 +753,32 @@ impl App {
             p.rect_filled(r, 0.0, BG);
             let foot = r.with_min_y(r.bottom() - 26.0);
             if self.look.path().is_some() {
-                self.look.draw(ui, r.with_max_y(foot.top()), "visor", accent);
+                self.look.draw(ui, r.with_max_y(foot.top()).shrink2(vec2(GUTTER, 0.0)), "visor", accent);
             } else {
                 p.text(r.center(), Align2::CENTER_CENTER, "No hay nada elegido", sans(13.0), DIM);
             }
+            let (at, of) = self.look_place();
+            for (by, on) in [(-1, at > 1), (1, at < of)] {
+                let b = Rect::from_x_y_ranges(if by < 0 { r.left()..=r.left() + GUTTER } else { r.right() - GUTTER..=r.right() }, r.top()..=foot.top());
+                let resp = ui.interact(b, ui.scope_id().with(("pasar", by)), if on { Sense::click() } else { Sense::hover() });
+                if on && resp.hovered() {
+                    p.rect_filled(b, 0.0, HOVER);
+                }
+                let (c, d) = (b.center(), by as f32 * 5.0);
+                p.add(egui::Shape::line(vec![c + vec2(-d / 2.0, -9.0), c + vec2(d / 2.0 + d / 2.0, 0.0), c + vec2(-d / 2.0, 9.0)], Stroke::new(1.8, if !on { LINE } else if resp.hovered() { TEXT } else { DIM })));
+                if resp.on_hover_text(if by < 0 { "Archivo anterior (←)" } else { "Archivo siguiente (→)" }).clicked() {
+                    go = by;
+                }
+            }
             p.rect_filled(foot, 0.0, BG2);
-            line(&p, pos2(foot.left() + 12.0, foot.center().y), if self.look.playable() { "Espacio: cerrar   Flechas: otro archivo   Ctrl+Espacio: reproducir o parar   Ctrl y flechas: 5 s atrás o adelante   Intro: abrir" } else { "Espacio: cerrar   Flechas: otro archivo   Av/RePág: página   + y -: zoom   Intro: abrir" }, sans(12.0), DIM, foot.width() - 24.0);
+            let count = if at > 0 { format!("{at} de {of}") } else { plural(of, "archivo", "archivos") };
+            let g = p.text(pos2(foot.right() - 12.0, foot.center().y), Align2::RIGHT_CENTER, count, sans(12.5), TEXT);
+            line(&p, pos2(foot.left() + 12.0, foot.center().y), if self.look.playable() { "Espacio: cerrar   Flechas: otro archivo   Ctrl+Espacio: reproducir o parar   Ctrl y flechas: 5 s atrás o adelante   Intro: abrir" } else { "Espacio: cerrar   Flechas: otro archivo   Av/RePág: página   + y -: zoom   Intro: abrir" }, sans(12.0), DIM, g.left() - foot.left() - 24.0);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
         });
+        if go != 0 {
+            self.look_next(go);
+        }
         if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p))) {
             self.quick = false;
         }

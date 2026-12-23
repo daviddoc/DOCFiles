@@ -273,6 +273,9 @@ impl App {
                 if ui.button("Mover aquí").clicked() {
                     cmds.push(Cmd::Unload(Kind::Move));
                 }
+                if ui.button("Renombrar…").clicked() {
+                    cmds.push(Cmd::RenameShelf);
+                }
                 if ui.button("Vaciar").clicked() {
                     cmds.push(Cmd::Unshelve(None));
                 }

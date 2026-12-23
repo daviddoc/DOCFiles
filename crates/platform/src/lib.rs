@@ -82,6 +82,54 @@ fn space(p: &Path) -> (u64, u64) {
     }
 }
 
+/// En Wayland el icono de una ventana sale de su entrada en el menu: si no esta, se crea. Si apunta a un programa que ya no existe, se corrige.
+#[cfg(target_os = "linux")]
+pub fn menu_entry(svg: &str) {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let Some(data) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or(home.map(|h| h.join(".local/share"))) else { return };
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = entry(&data, &exe, svg);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn entry(data: &Path, exe: &Path, svg: &str) -> std::io::Result<()> {
+    use std::fs;
+    let icon = data.join("icons/hicolor/scalable/apps/docfiles.svg");
+    if fs::read_to_string(&icon).ok().as_deref() != Some(svg) {
+        fs::create_dir_all(icon.parent().unwrap())?;
+        fs::write(&icon, svg)?;
+    }
+    let Some(exe) = exe.to_str().filter(|e| !e.contains(['\n', '\r'])) else { return Ok(()) };
+    // Entre comillas, estos signos llevan una barra; y las barras, en un .desktop, van dobles. Un tanto por ciento, dos.
+    let mut path = String::new();
+    for c in exe.chars() {
+        match c {
+            '\\' => path += "\\\\\\\\",
+            '"' | '`' | '$' => path.extend(["\\\\", c.encode_utf8(&mut [0; 4])]),
+            '%' => path += "%%",
+            c => path.push(c),
+        }
+    }
+    let run = format!("Exec=\"{path}\" %f");
+    let f = data.join("applications/docfiles.desktop");
+    let old = match fs::read_to_string(&f) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(f.parent().unwrap())?;
+            return fs::write(&f, format!("[Desktop Entry]\nType=Application\nName=DOCFiles\nGenericName=Gestor de archivos\nComment=Gestor de archivos por columnas\n{run}\nIcon=docfiles\nTerminal=false\nCategories=System;FileTools;FileManager;\nStartupWMClass=docfiles\n"));
+        }
+        Err(e) => return Err(e),
+    };
+    // Lo demas que haya puesto el usuario se respeta. Si el programa de antes sigue en su sitio, tambien.
+    let Some(line) = old.lines().find(|l| l.starts_with("Exec=")) else { return Ok(()) };
+    let was = line[5..].trim_start().strip_prefix('"').and_then(|l| l.split_once('"')).map(|l| l.0);
+    if line != run && was.is_some_and(|w| w.starts_with('/') && !w.contains(['\\', '%']) && !Path::new(w).exists()) {
+        fs::write(&f, old.replacen(line, &run, 1))?;
+    }
+    Ok(())
+}
+
 /// Abre un archivo con su programa predeterminado.
 #[cfg(target_os = "linux")]
 pub fn open(p: &Path) -> Result<(), String> {
@@ -163,6 +211,27 @@ pub use sys::{alert, drives, open, places, private_bytes};
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    #[test]
+    fn entrada_del_menu() {
+        let d = std::env::temp_dir().join(format!("menu-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("applications/docfiles.desktop");
+        let text = || std::fs::read_to_string(&f).unwrap();
+        entry(&d, &d.join("50% $x/docfiles"), "<svg/>").unwrap();
+        assert!(text().contains("/50%% \\\\$x/docfiles\" %f\n") && d.join("icons/hicolor/scalable/apps/docfiles.svg").exists(), "{}", text());
+        std::fs::remove_file(&f).unwrap();
+        let (a, b) = (d.join("a b"), d.join("c"));
+        std::fs::write(&a, "").unwrap();
+        entry(&d, &a, "<svg/>").unwrap();
+        std::fs::write(&f, text() + "NoDisplay=true\n").unwrap();
+        // El de antes existe: no se toca. Cuando falta, solo cambia esa linea.
+        entry(&d, &b, "<svg/>").unwrap();
+        assert!(text().contains("/a b\" %f"));
+        std::fs::remove_file(&a).unwrap();
+        entry(&d, &b, "<svg/>").unwrap();
+        assert!(text().contains("/c\" %f") && text().contains("NoDisplay=true"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
     #[test]
     fn unidades_montadas() {
         let m = "proc /proc proc rw 0 0\n/dev/sdb1 /run/media/ana/Mi\\040USB vfat rw 0 0\n/dev/sdc1 /mnt/datos ext4 rw 0 0\n";

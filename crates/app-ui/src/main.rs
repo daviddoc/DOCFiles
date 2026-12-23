@@ -2,6 +2,7 @@
 //! DOCFiles: columnas, pestanas, uno o dos paneles, y operaciones con cola, papelera y marcha atras.
 
 mod app;
+mod bulk;
 mod config;
 mod find;
 mod net;
@@ -26,7 +27,6 @@ fn main() {
         start::failed(&p.to_string(), draw);
         std::process::abort();
     }));
-    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("docfiles")
@@ -38,6 +38,11 @@ fn main() {
         clipboard_shortcuts: false,
         ..Default::default()
     };
+    if let Some(([w, h], rgba)) = core_preview::png(include_bytes!("../iconos/docfiles.png")) {
+        opts.viewport.icon = Some(std::sync::Arc::new(egui::IconData { rgba, width: w as u32, height: h as u32 }));
+    }
+    #[cfg(target_os = "linux")]
+    platform::menu_entry(include_str!("../iconos/docfiles.svg"));
     #[cfg(windows)]
     start::options(&mut opts, draw);
     if let Err(e) = eframe::run_native("DOCFiles", opts, Box::new(move |cc| Ok(Box::new(app::App::new(cc, t0))))) {

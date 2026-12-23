@@ -42,6 +42,7 @@ pub enum Action {
     Paste,
     Undo,
     Rename,
+    RenameMany,
     New,
     Trash,
     Delete,
@@ -59,7 +60,7 @@ pub enum Action {
     Source,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 33] = [
+pub const ACTIONS: [(Action, &str, &str, &str); 34] = [
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -78,6 +79,7 @@ pub const ACTIONS: [(Action, &str, &str, &str); 33] = [
     (Action::Paste, "pegar", "Ctrl+V", "Pegar"),
     (Action::Undo, "deshacer", "Ctrl+Z", "Deshacer"),
     (Action::Rename, "renombrar", "F2", "Renombrar"),
+    (Action::RenameMany, "renombrar_en_bloque", "Shift+F2", "Renombrar en bloque"),
     (Action::New, "crear", "Ctrl+N", "Crear archivo o carpeta"),
     (Action::Trash, "papelera", "Delete", "Llevar a la papelera"),
     (Action::Delete, "borrar", "Shift+Delete", "Borrar para siempre"),

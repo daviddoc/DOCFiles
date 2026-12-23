@@ -858,6 +858,10 @@ mod tests {
             assert!(d.errors.is_empty() && !d.lasting);
             let d = run(&q, &rx, Task::Undo { title: String::new(), steps: d.steps });
             assert!(d.errors.is_empty() && names(&far.join("cosas")).contains(&"nuevo.txt".into()), "{d:?}");
+            let d = run(&q, &rx, Task::RenameAll(vec![(far.join("cosas/acta ñ.txt"), "nuevo.txt".into()), (far.join("cosas/nuevo.txt"), "acta ñ.txt".into())]));
+            assert!(d.ok == 2 && d.errors.is_empty() && !d.lasting && text(&far.join("cosas/nuevo.txt")) == "dos!", "{d:?}");
+            let d = run(&q, &rx, Task::Undo { title: String::new(), steps: d.steps });
+            assert!(d.errors.is_empty() && text(&far.join("cosas/acta ñ.txt")) == "dos!", "{d:?}");
             // Mover dentro del servidor y bajar moviendo.
             run(&q, &rx, Task::Create { dir: far.clone(), text: "otra/".into() });
             let d = run(&q, &rx, Task::Transfer { kind: Kind::Move, items: vec![far.join("cosas")], dest: far.join("otra") });

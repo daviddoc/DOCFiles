@@ -9,6 +9,7 @@ mod check;
 mod journal;
 mod net;
 mod queue;
+mod rename;
 mod sys;
 mod transfer;
 mod undo;
@@ -53,6 +54,8 @@ pub enum Task {
     /// Definitivo.
     Delete(Vec<PathBuf>),
     Rename { from: PathBuf, name: String },
+    /// Muchos de una vez, cada uno con su nombre nuevo. Se pueden intercambiar los nombres entre ellos.
+    RenameAll(Vec<(PathBuf, String)>),
     /// `a/b/c.txt` crea las carpetas que falten y el archivo; si acaba en `/`, solo carpetas.
     Create { dir: PathBuf, text: String },
     Save { dir: PathBuf, name: String, data: Vec<u8> },

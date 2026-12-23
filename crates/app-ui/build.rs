@@ -10,4 +10,8 @@ fn main() {
         std::fs::write(out.join(name), z.finish().unwrap()).unwrap();
     }
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=iconos");
+    // El icono que ve el Explorador y la barra de tareas.
+    #[cfg(windows)]
+    winresource::WindowsResource::new().set_icon("iconos/docfiles.ico").set("FileDescription", "DOCFiles").set("ProductName", "DOCFiles").compile().unwrap();
 }

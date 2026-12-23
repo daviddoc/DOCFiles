@@ -39,6 +39,10 @@ pub enum Msg {
     Entered(PathBuf, std::io::Result<()>),
     /// Algo abierto desde un servidor ha cambiado aqui.
     Edited(Clash),
+    /// Lo que se va a renombrar en bloque.
+    Bulk(u64, crate::bulk::Loaded),
+    /// Las fechas de unas fotos, y si son las ultimas.
+    Photos(u64, Vec<(PathBuf, Option<chrono::NaiveDateTime>)>, bool),
 }
 
 /// Lo que piden los elementos de la ventana. Se hace despues de dibujar.
@@ -64,6 +68,7 @@ pub enum Cmd {
     /// Aceptar o dejar el nombre que se esta escribiendo.
     Name(bool),
     Unload(Kind),
+    RenameShelf,
     Unshelve(Option<usize>),
     Measure,
     Report,
@@ -161,6 +166,9 @@ pub struct App {
     dwell: (PathBuf, Instant, bool),
     pub edit: Option<Edit>,
     pub input: Option<Input>,
+    pub bulk: Option<crate::bulk::Bulk>,
+    /// Los pasos de la ultima vez.
+    pub bulk_steps: Vec<core_rename::Step>,
     /// Para el fotograma siguiente: lo que se pega en un cuadro de texto, y lo tecleado justo despues de abrirlo o cerrarlo.
     inject: Vec<egui::Event>,
     pub cut: HashSet<PathBuf>,
@@ -298,7 +306,7 @@ impl App {
             gpu = format!("{} (DirectX)", r.adapter.get_info().name);
         }
         let mut a = Self {
-            typing: None, finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
+            typing: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, favorites: s.favoritos.clone(),
             places: Vec::new(), drives: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashSet::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
@@ -373,6 +381,8 @@ impl App {
                 Msg::Done(d, c) => self.finished(d, c),
                 Msg::Ask(p, a, w) => self.asked(p, a, w),
                 Msg::Entered(p, r) => self.entered(p, r),
+                Msg::Bulk(id, l) => self.bulk_loaded(id, l),
+                Msg::Photos(id, v, last) => self.bulk_photos(id, v, last),
                 Msg::Edited(c) => {
                     self.clashes.retain(|x| x.c != c.c);
                     self.clashes.push(c);
@@ -648,7 +658,7 @@ impl App {
         // La letra que contesta a una pregunta no es tambien el principio de un filtro.
         let asked = self.drop_menu.is_some() || self.confirm.is_some() || self.settings.is_some();
         let mut used = false;
-        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some();
+        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some();
         let before = boxed(self);
         for p in keys {
             if !before && boxed(self) {
@@ -759,6 +769,17 @@ impl App {
                 Key::L => Key::ArrowRight,
                 _ => k,
             };
+            // En el visor, las cuatro flechas pasan de archivo en archivo.
+            if self.quick && !m.ctrl && !m.alt {
+                if let Some(by) = match k {
+                    Key::ArrowDown | Key::ArrowRight => Some(1),
+                    Key::ArrowUp | Key::ArrowLeft => Some(-1),
+                    _ => None,
+                } {
+                    self.look_next(by);
+                    continue;
+                }
+            }
             let (page, shift) = (self.page, m.shift);
             let l = &self.loader;
             let t = self.layout.group(self.focus).tab();
@@ -857,6 +878,32 @@ impl App {
     fn under_cursor(&mut self) -> Option<PathBuf> {
         let c = self.tab().col();
         c.cursor.filter(|i| c.sel.contains(i)).and_then(|i| c.path(i))
+    }
+
+    /// El archivo siguiente (o el anterior) de la carpeta, saltando las subcarpetas.
+    pub fn look_next(&mut self, by: isize) {
+        let l = &self.loader;
+        let t = self.layout.group(self.focus).tab();
+        let c = t.active;
+        let col = &mut t.cols[c];
+        let mut i = col.cursor.unwrap_or(0) as isize;
+        loop {
+            i += by;
+            let Some(e) = usize::try_from(i).ok().and_then(|i| col.entries.get(i)) else { return };
+            if !e.dir {
+                break;
+            }
+        }
+        col.reveal = true;
+        t.click(c, i as usize, false, false, l);
+    }
+
+    /// Que puesto ocupa lo que enseña el visor entre los archivos de la carpeta, y cuantos son.
+    pub fn look_place(&mut self) -> (usize, usize) {
+        let c = self.tab().col();
+        let at = c.cursor.filter(|i| c.entries.get(*i).is_some_and(|e| !e.dir));
+        let files = |v: &[core_vfs::Entry]| v.iter().filter(|e| !e.dir).count();
+        (at.map_or(0, |i| files(&c.entries[..=i])), files(&c.entries))
     }
 
     /// Lo que hay que ir leyendo para enseñarlo en este fotograma.
@@ -976,7 +1023,7 @@ impl App {
                 }
                 self.clip_paths(&paths);
             }
-            Action::Paste | Action::Rename | Action::New | Action::Trash | Action::Delete if is_arch(self.tab().dir()) => self.note(core_remote::READ_ONLY),
+            Action::Paste | Action::Rename | Action::RenameMany | Action::New | Action::Trash | Action::Delete if is_arch(self.tab().dir()) => self.note(core_remote::READ_ONLY),
             Action::Paste => {
                 self.paste_to = Some(self.tab().dir().to_path_buf());
                 if !self.dnd.paste() {
@@ -999,6 +1046,7 @@ impl App {
                 c.reveal = true;
                 self.input = Some(i);
             }
+            Action::RenameMany => self.rename_many(None),
             Action::New => {
                 let c = self.tab().col();
                 self.input = Some(Input { col: c.id, place: c.dir.clone(), from: None, dir: false, text: String::new(), fresh: true });
@@ -1201,6 +1249,7 @@ impl App {
                 }
             }
             Cmd::Name(ok) => self.named(ok),
+            Cmd::RenameShelf => self.rename_many(Some(self.shelf.clone())),
             Cmd::Unload(kind) => {
                 let dest = self.tab().dir().to_path_buf();
                 let items = if kind == Kind::Move { std::mem::take(&mut self.shelf) } else { self.shelf.clone() };
@@ -1460,7 +1509,7 @@ impl eframe::App for App {
             raw.events = e;
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
-        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() {
+        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() {
             self.edit_keys(raw);
             return;
         }

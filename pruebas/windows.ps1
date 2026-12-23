@@ -152,6 +152,15 @@ $fuera = [System.Windows.Forms.Clipboard]::GetFileDropList()
 Comprobar 'De un comprimido a otro programa' ($fuera.Count -eq 1 -and (Get-Content $fuera[0]).Count -eq 300)
 Teclas '^l'; Teclas "$b{ENTER}"; Start-Sleep 1; Teclas '^v'; Start-Sleep 2
 Comprobar 'De un comprimido al disco' ((Get-Content "$b\f1.txt" -ErrorAction SilentlyContinue).Count -eq 300)
+# Renombrar en bloque: todos los de la carpeta, y deshacerlo de una vez.
+New-Item -ItemType Directory "$a\bloque" -Force | Out-Null; 1..12 | ForEach-Object { Set-Content "$a\bloque\IMG_$_.txt" $_ }
+Teclas '^l'; Teclas "$a\bloque{ENTER}"; Start-Sleep 1; Teclas '+{F2}'; Teclas 'img_{TAB}foto '; Foto '9-bloque'; Teclas '^{ENTER}'; Start-Sleep 2
+Comprobar 'Renombrar en bloque' ((Get-ChildItem "$a\bloque\foto *.txt").Count -eq 12 -and (Get-Content "$a\bloque\foto 7.txt") -eq '7')
+Teclas '^z'; Start-Sleep 3
+Comprobar 'Deshacer el bloque' ((Get-ChildItem "$a\bloque\IMG_*.txt").Count -eq 12)
+# El icono del programa: azul arriba en el centro, blanco en la carpeta.
+$ico = [System.Drawing.Icon]::ExtractAssociatedIcon("$pwd\target\release\docfiles.exe").ToBitmap(); $c = $ico.GetPixel(16, 6)
+Comprobar "Icono ($c)" ($c.B -gt 200 -and $c.R -lt 100 -and $c.A -gt 200)
 # Un video de rojo, verde y azul, un segundo cada uno: tienen que verse los tres en su orden.
 if (Test-Path "$env:windir\System32\mfplat.dll") {
   New-Item -ItemType Directory "$a\video" -Force | Out-Null; Copy-Item pruebas\muestras\colores.mp4 "$a\video"

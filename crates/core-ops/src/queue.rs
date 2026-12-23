@@ -52,6 +52,7 @@ fn title(t: &Task) -> String {
         Task::Trash(v) => format!("Llevar a la papelera {}", n(v)),
         Task::Delete(v) => format!("Borrar {}", n(v)),
         Task::Rename { from, name: to } => format!("Renombrar «{}» a «{to}»", name(from)),
+        Task::RenameAll(v) => format!("Renombrar {}", plural(v.len(), "elemento", "elementos")),
         Task::Create { text, .. } => format!("Crear «{text}»"),
         Task::Save { name, .. } => format!("Guardar «{name}»"),
         Task::Fetch(p) => format!("Traer «{}»", name(p)),
@@ -184,6 +185,9 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
                 }
                 Err(e) => cx.errors.push(format!("{name}: {}", explain(&e))),
             }
+        }
+        Task::RenameAll(v) => {
+            (d.ok, d.select) = cx.rename_all(v);
         }
         Task::Create { dir, text } => match if core_remote::is_remote(&dir) { cx.create_net(&dir, &text) } else { create(&dir, &text, &mut cx.steps) } {
             Ok(p) => {

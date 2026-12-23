@@ -499,6 +499,14 @@ enum Fit {
     Width(u32),
 }
 
+/// Un PNG del propio programa, ya en puntos.
+pub fn png(b: &[u8]) -> Option<([usize; 2], Vec<u8>)> {
+    match picture(io::Cursor::new(b), ImageFormat::Png, Fit::Side(u32::MAX)) {
+        Ok(What::Image { rgba, size, .. }) => Some((size, rgba)),
+        _ => None,
+    }
+}
+
 fn picture(f: impl io::BufRead + Seek, k: ImageFormat, fit: Fit) -> image::ImageResult<What> {
     let mut r = ImageReader::with_format(f, k);
     let mut l = Limits::default();

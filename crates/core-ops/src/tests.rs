@@ -412,3 +412,34 @@ fn cada_disco_su_cola() {
     }
     assert!(t.q.jobs().is_empty());
 }
+
+#[test]
+fn renombrar_en_bloque() {
+    let t = T::new();
+    let all = |v: &[(&str, &str)]| t.run(Task::RenameAll(v.iter().map(|(a, b)| (t.at(a), b.to_string())).collect()));
+    for n in ["1", "2", "3", "4"] {
+        t.put(&format!("dst/{n}"), n);
+    }
+    // Una cadena, un corro y un nombre nuevo.
+    let d = all(&[("dst/1", "2"), ("dst/2", "3"), ("dst/3", "1"), ("dst/4", "cinco")]);
+    clean(&d);
+    assert_eq!((d.ok, d.select.clone()), (4, Some(t.at("dst/2"))));
+    assert_eq!(["dst/1", "dst/2", "dst/3", "dst/cinco"].map(|p| t.read(p)), ["3", "1", "2", "4"]);
+    assert_eq!(t.ls("dst").len(), 4);
+    t.undo(&d);
+    assert_eq!(["dst/1", "dst/2", "dst/3", "dst/4"].map(|p| t.read(p)), ["1", "2", "3", "4"]);
+    // Uno choca con algo de fuera de la lista: los demas siguen, y no se pisa nada.
+    let d = all(&[("dst/1", "4"), ("dst/2", "a/b"), ("dst/3", "tres")]);
+    assert_eq!((d.ok, d.errors.len(), t.read("dst/4").as_str(), t.read("dst/1").as_str(), t.read("dst/tres").as_str()), (1, 2, "4", "1", "3"));
+    // Una carpeta y lo que lleva dentro.
+    t.put("dst/c/d/x", "x");
+    let d = all(&[("dst/c", "C2"), ("dst/c/d", "D2"), ("dst/c/d/x", "X2")]);
+    clean(&d);
+    assert_eq!(t.read("dst/C2/D2/X2"), "x");
+    t.undo(&d);
+    assert_eq!(t.read("dst/c/d/x"), "x");
+    // Solo mayusculas, tambien intercambiadas.
+    t.put("dst/m", "m");
+    clean(&all(&[("dst/m", "M")]));
+    assert!(t.ls("dst").contains(&"M".to_string()));
+}

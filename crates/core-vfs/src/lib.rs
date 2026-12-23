@@ -183,7 +183,7 @@ fn fold_with(s: &str, ene: &str, tilde: &str) -> String {
 }
 
 /// «foto 9» antes que «foto 10».
-fn natural(a: &str, b: &str) -> Ordering {
+pub fn natural(a: &str, b: &str) -> Ordering {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     let (mut i, mut j) = (0, 0);
     while i < a.len() && j < b.len() {
