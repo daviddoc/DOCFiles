@@ -599,7 +599,7 @@ impl Server for Ftp {
         let go = |s: &mut Self| s.act("RNFR", from).and_then(|()| s.act("RNTO", to));
         match go(self) {
             Err(e) if replace && !broken(&e) && self.exists(&self.full(to)) => {
-                self.act("DELE", to).map_err(|_| e)?;
+                self.act("DELE", to)?;
                 go(self)
             }
             r => r,

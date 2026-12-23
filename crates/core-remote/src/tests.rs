@@ -110,7 +110,7 @@ fn servidores() {
             std::thread::sleep(std::time::Duration::from_millis(250));
             r = rename(&d.join("a.bin"), &f, true);
         }
-        r.unwrap();
+        assert!(r.is_ok(), "{r:?}");
         assert_eq!(stat(&f).unwrap().size, 0);
         mkdir(&d.join("sub")).unwrap();
         assert!(rmdir(&d).is_err());

@@ -41,6 +41,10 @@ jobs:
           DOCFILES_FTP: 'ftp://ana:clave@127.0.0.1:2123'
           DOCFILES_FTPS: 'ftps://ana:clave@127.0.0.1:2124'
           DOCFILES_UNC: '\\localhost\docfiles|probador|Clave-1234'
+      - name: Registro de los servidores
+        if: always()
+        shell: bash
+        run: tail -n 60 ftp1.txt ftp2.txt
       - run: cargo build --release --locked
       - name: Medir la búsqueda en un disco entero
         # Tarda varios minutos: solo si se pide a mano.
