@@ -1510,6 +1510,15 @@ impl eframe::App for App {
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
         if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() {
+            // egui pasa al cuadro siguiente al acabar el fotograma: lo tecleado detras del tabulador espera a que lo haya hecho.
+            if let Some(i) = raw.events.iter().position(|e| matches!(e, egui::Event::Key { key: Key::Tab, pressed: true, .. })) {
+                let (later, now) = raw.events.split_off(i + 1).into_iter().partition(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { .. }));
+                self.inject = later;
+                raw.events.extend::<Vec<_>>(now);
+                if !self.inject.is_empty() {
+                    self.ctx.request_repaint();
+                }
+            }
             self.edit_keys(raw);
             return;
         }
