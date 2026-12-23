@@ -29,6 +29,7 @@ const SIDE_W: f32 = 200.0;
 const INFO_W: f32 = 280.0;
 
 pub fn style(ctx: &egui::Context, accent: Color32) {
+    ctx.set_fonts(crate::paper::fonts());
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = BG2;

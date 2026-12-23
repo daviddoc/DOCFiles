@@ -128,7 +128,7 @@ file-manager/
 ├── Cargo.toml                 # Workspace + perfiles de optimización agresiva
 ├── config.toml                # Configuración portable (atajos, tema, favoritos, tools)
 └── crates/
-    ├── core-vfs/              # Trait VfsProvider: Local, FTP/FTPS (suppaftp), SFTP (russh), SMB (smb2), ZIP/TAR
+    ├── core-vfs/              # Trait VfsProvider: Local, local y core-remote (FTP/FTPS propio, SMB con smb2 o Windows); después ZIP/TAR
     ├── core-ops/              # Actor de cola FIFO, copias nativas, conflictos, BLAKE3, Undo
     ├── core-search/           # Búsqueda paralela propia, filtro, índice frecency
     ├── core-preview/          # Pipeline asíncrono con CancellationToken (texto, imagen, /tools)
@@ -163,9 +163,9 @@ enum PaneLayout {
 
 | Protocolo | Librería | Motivo |
 | --- | --- | --- |
-| FTP / FTPS | `suppaftp` | Solo cubre estos dos, no SFTP |
-| SFTP | `russh` + `russh-sftp` | Rust puro; es la opción que usa rustyfiles |
-| SMB 2/3 | `smb2` | Rust puro y con licencia MIT/Apache, en lugar de `libsmb2`, que está en C |
+| FTP / FTPS | Propio, con `rustls` y `ring` para el cifrado | `suppaftp` funcionaba, pero sumaba 1,2 MB al ejecutable por las librerías que arrastra |
+| SFTP | `russh` + `russh-sftp`, si hace falta | Aplazado: el usuario no lo usa, y el ejecutable está cerca del límite |
+| SMB 2/3 | `smb2` | Rust puro y con licencia MIT/Apache, en lugar de `libsmb2`, que está en C. Solo en Linux: Windows ya lo trae |
 
 En Windows, las rutas `\\servidor\recurso` se abren además con el cliente del propio sistema.
 
@@ -225,7 +225,7 @@ Todos los atajos se pueden cambiar en `config.toml`. Si dos acciones comparten a
 | **Fase 2** | `v0.2` | `core-ops`: cola secuencial FIFO, copias nativas del SO, resolución diferida de conflictos, `Ctrl+Z`, papelera nativa, creación anidada (`Ctrl+N`), *Shelf*, diario de operaciones y elección entre copiar y mover al arrastrar. | Copiar lotes grandes sin bloquear UI ni pausar ante colisiones, y pasar todos los tests de seguridad de los datos de la sección 3.3. **Superada**, también en el equipo real. |
 | **Fase 3** | `v0.3` | `core-search` (propio, sin librerías), *frecency*, Paleta de comandos (`Ctrl+K`), filtro en vivo y modo Vim opcional. | Localizar y abrir cualquier archivo frecuente en < 3 pulsaciones sin usar el ratón. **Superada** en el entorno de desarrollo (`Ctrl+P`, `Intro`) y en el equipo real. |
 | **Fase 4** | `v0.4` | `core-preview`: columna integrada + **Quick Look (`Espacio`)** con cancelación inmediata, soporte texto/imagen nativo y puente a `/tools` externos. | Navegar rápido por carpetas de imágenes/código sin *stuttering* ni fugas de RAM. **Superada** en el entorno de desarrollo; falta el equipo real. |
-| **Fase 5** | `v0.5` | `core-vfs` remoto: FTP/FTPS (`suppaftp`), SFTP (`russh`), SMB (`smb2`), archivos `.zip`/`.tar` como carpetas y verificación BLAKE3 en cola. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. |
+| **Fase 5** | `v0.5` | Red: SMB (`smb2` en Linux, el propio sistema en Windows), FTP y FTPS (cliente propio). **Hecho en la 0.5.0.** Quedan para la 0.5.1 los archivos `.zip`/`.tar`/`.7z`/`.rar` como carpetas y la verificación BLAKE3 en cola. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. SMB y FTP, **superado** en el entorno de desarrollo; falta con los servidores del usuario. |
 | **Fase 6** | `v1.0` | *Bulk Rename*, comparación de paneles, Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú contextual híbrido, avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 15 MB en Windows y Linux, probado en uso diario. |
 
 ---
@@ -350,6 +350,15 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Fase 5 (versión 0.5.0), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Samba 4.19, vsftpd y pyftpdlib, estos dos con cifrado y sin él | Copiar, mover, juntar carpetas, repetidos, renombrar, borrar y cancelar, también de un servidor a otro |
+| Windows Server: carpeta compartida del sistema, FTP y FTPS | Lo mismo, y la contraseña en el Administrador de credenciales |
+| Un servidor que no contesta | No retrasa la lectura del disco ni sus copias |
+| Tamaño del ejecutable | 14,6 MB en Linux y 14,9 MB en Windows, de los 15 previstos, tras guardar comprimidas las letras y escribir el cliente de FTP |
+
 ### Versión 0.4.1, en el entorno de desarrollo
 
 | Prueba | Resultado |
@@ -375,6 +384,11 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 
 | Cambio | Motivo |
 | --- | --- |
+| El FTP es propio, no de `suppaftp` | 1,2 MB menos en el ejecutable, que se pasaba del límite |
+| En Windows, SMB lo lleva el sistema | Entra con las cuentas que Windows ya tiene, y no suma nada al ejecutable |
+| SFTP se aplaza | El usuario usa SMB y FTP |
+| En otro equipo, `Supr` pregunta y no se puede deshacer | Allí no hay papelera |
+| Los certificados se aceptan a mano la primera vez, como en SSH | Los servidores de casa usan certificados que nadie firma |
 | Con un filtro, `Enter` abre directamente | Una pulsación menos: filtrar e `Intro` basta para entrar |
 | Búsqueda propia en lugar de `jwalk`/`ignore` | Son unas 300 líneas, y evita sumar librerías al ejecutable |
 | `Ctrl+G` deja de ser otro atajo para saltar | Cada acción tiene un solo atajo, que se puede cambiar |

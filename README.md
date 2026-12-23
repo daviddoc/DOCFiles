@@ -2,16 +2,17 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.4.1 (fase 4). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.5.0 (fase 5). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
-## Qué hace la 0.4
+## Qué hace la 0.5
 
 - Navegación por columnas, con el ratón o con el teclado.
 - Pestañas normales y fijadas, que se recuerdan al cerrar.
 - Uno o dos paneles: arrastra una pestaña al borde izquierdo o derecho.
 - Arrastrar archivos entre paneles, y hacia y desde otros programas (Windows y Linux con Wayland).
 - Las carpetas se actualizan solas cuando algo cambia en el disco.
-- Barra lateral con favoritos, carpetas habituales y discos.
+- Barra lateral con favoritos, carpetas habituales, discos y servidores.
+- Carpetas de otros equipos: compartidas (SMB) y FTP, con cifrado o sin él.
 
 - Vista previa de lo elegido en la última columna, y visor rápido con `Espacio`. Con una carpeta, dice cuánto ocupa.
 - Filtrar: escribe en cualquier lista y se queda lo que coincide. `Intro` abre lo primero y `Esc` quita el filtro.
@@ -29,6 +30,26 @@ Las carpetas y los archivos frecuentes se guardan en `frecuentes.txt`, junto a l
 Al soltar archivos pregunta si copiar o mover; con `Ctrl` copia y con `Mayús` mueve. En Linux, si vienen de otro programa, puede preguntar aunque pulses la tecla.
 
 Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigue, y al final decides. Lo que sobrescribes va a la papelera; en un disco sin papelera se pierde.
+
+## Red
+
+`Ctrl+Mayús+L`, o «Conectar…» en la barra lateral. También vale escribir la dirección con `Ctrl+L`:
+
+| Dirección | Qué es |
+| --- | --- |
+| `smb://nas` o `\\nas` | Las carpetas compartidas de un equipo (SMB 2 y 3; SMB 1 no, por inseguro) |
+| `ftps://nas` | FTP cifrado. La primera vez enseña la huella del certificado y pregunta; si un día cambia, avisa |
+| `ftp://nas` | FTP sin cifrar: la contraseña y los archivos se pueden leer desde la misma red |
+
+Se pueden añadir el usuario y el puerto: `ftp://ana@nas:2121/fotos`. Una vez dentro se trabaja igual que en el disco: columnas, pestañas, filtro, búsqueda, vista previa, arrastrar, copiar y pegar, también de un servidor a otro.
+
+- La contraseña se guarda en la cartera del sistema (KWallet o el llavero de GNOME; en Windows, el Administrador de credenciales). Si no hay cartera, dura hasta cerrar el programa. Nunca se escribe en un archivo de DOCFiles.
+- **En otro equipo no hay papelera ni marcha atrás:** borrar pregunta siempre, y lo sobrescrito se pierde. Solo se puede deshacer renombrar o mover dentro del mismo servidor.
+- Lo que se copia se escribe con un nombre temporal y se comprueba el tamaño antes de darle el suyo; si se corta la conexión, se reintenta.
+- Abrir un archivo de un servidor trae una copia. Si la cambias y la guardas, DOCFiles pregunta si la sube.
+- La vista previa trae el archivo entero, hasta 100 MB.
+- Los cambios que haga otra persona se ven al actualizar con `F5`.
+- En Windows, SMB lo lleva el propio sistema, y lo que está en un FTP no se puede arrastrar directamente a otro programa.
 
 ## Vista previa
 
@@ -64,7 +85,8 @@ Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, en
 | `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente o anterior. En el visor, también sin `Ctrl` |
 | `Ctrl+Espacio` | Reproducir o parar el audio |
 | `Ctrl+U` | Ver el código de un SVG o el texto de un CSV |
-| `Ctrl+L` | Escribir una ruta |
+| `Ctrl+L` | Escribir una ruta o una dirección |
+| `Ctrl+Mayús+L` | Conectar con un servidor |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar, cortar y pegar |
 | `Ctrl+Z` | Deshacer |
 | `F2` | Renombrar |

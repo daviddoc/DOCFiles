@@ -9,6 +9,23 @@ use crate::view::{BG2, DIM, LINE, TEXT};
 
 const BOLD: &str = "negrita";
 
+/// Las letras de egui, en su mismo orden, que van comprimidas en el ejecutable.
+pub fn fonts() -> egui::FontDefinitions {
+    let mut f = egui::FontDefinitions::empty();
+    let mut add = |name: &str, z: &[u8], scale: f32| {
+        let mut b = Vec::new();
+        std::io::Read::read_to_end(&mut flate2::read::DeflateDecoder::new(z), &mut b).expect("letra dañada");
+        f.font_data.insert(name.into(), std::sync::Arc::new(FontData::from_owned(b).tweak(egui::FontTweak { scale, ..Default::default() })));
+    };
+    add("hack", include_bytes!(concat!(env!("OUT_DIR"), "/hack")), 1.0);
+    add("ubuntu", include_bytes!(concat!(env!("OUT_DIR"), "/ubuntu")), 1.0);
+    add("iconos", include_bytes!(concat!(env!("OUT_DIR"), "/iconos")), 0.9);
+    let v = |n: &[&str]| n.iter().map(|n| n.to_string()).collect();
+    f.families.insert(FontFamily::Monospace, v(&["hack", "ubuntu", "iconos"]));
+    f.families.insert(FontFamily::Proportional, v(&["ubuntu", "iconos"]));
+    f
+}
+
 /// egui no trae una letra negrita: se usa la del sistema, si esta.
 pub fn bold(ctx: &egui::Context) {
     static ONCE: std::sync::Once = std::sync::Once::new();
