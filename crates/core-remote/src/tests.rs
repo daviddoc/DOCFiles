@@ -101,7 +101,16 @@ fn servidores() {
         put(&d.join("a.bin"), &mut |_| Ok(0), None).unwrap();
         assert_eq!(rename(&d.join("a.bin"), &f, false).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(stat(&f).unwrap().size, data.len() as u64);
-        rename(&d.join("a.bin"), &f, true).unwrap();
+        // El servidor puede tener aun abierto lo que se corto a medias, y Windows no deja tocar un archivo abierto.
+        let mut r = rename(&d.join("a.bin"), &f, true);
+        for _ in 0..20 {
+            if r.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            r = rename(&d.join("a.bin"), &f, true);
+        }
+        r.unwrap();
         assert_eq!(stat(&f).unwrap().size, 0);
         mkdir(&d.join("sub")).unwrap();
         assert!(rmdir(&d).is_err());
