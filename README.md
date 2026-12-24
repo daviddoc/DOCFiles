@@ -303,6 +303,7 @@ cargo build --release
 
 ## Documentos
 
+- [Ayuda](docs/ayuda.html): todas las funciones, en un solo archivo HTML. Se escribe en `docs/ayuda/ayuda.md` y se hace con `python3 herramientas/ayuda.py`, que avisa si falta por explicar alguna acción, ajuste o elemento del menú.
 - [Requisitos (PRD)](docs/PRD.md)
 - [Prototipo de la fase 0](prototipos/fase0)
 

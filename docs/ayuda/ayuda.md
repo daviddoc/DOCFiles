@@ -1,0 +1,654 @@
+# Primeros pasos
+
+## Qué es DOCFiles
+Un gestor de archivos para Windows y Linux que se maneja entero con el teclado o con el ratón. Es un solo programa, sin instalador. Es libre, con licencia MIT.
+
+## Ponerlo en marcha
+Descomprime la carpeta donde quieras y abre `docfiles` (en Windows, `docfiles.exe`).
+
+- En Linux, la primera vez se añade él solo al menú de aplicaciones, con su icono. Si luego mueves la carpeta, ábrelo desde el sitio nuevo y el acceso se corrige.
+- Hacen falta Windows 10 u 11 de 64 bits, o Linux de 64 bits.
+- Para cambiar de versión, sustituye el ejecutable. Tu configuración se queda.
+- Se le puede pasar una carpeta o una dirección al abrirlo: `docfiles /home/ana/Documentos` o `docfiles smb://nas`. Se abre en una pestaña más.
+
+## Llevarlo en una memoria USB
+Si junto al ejecutable hay un archivo que se llame `portable.flag` (ya viene en la carpeta), todo lo que DOCFiles guarda se queda ahí: ajustes, pestañas, atajos, scripts. Copia la carpeta entera a otro equipo y lo tendrás igual.
+
+Si borras `portable.flag` y no hay un `config.toml` al lado, lo guarda en `~/.config/docfiles` (Linux) o en `%APPDATA%\DOCFiles` (Windows).
+
+![La ventana, con la vista detallada y la vista previa a la derecha](ventana)
+
+## Las partes de la ventana
+- **Barra de botones**, arriba. Eliges tú qué lleva.
+- **Barra lateral**, a la izquierda: lugares, remotos, recientes y dispositivos.
+- **Pestañas** y, debajo, la **ruta** de la carpeta.
+- **La lista** de archivos, y a su derecha la **vista previa**.
+- **Barra de estado**, abajo: a la izquierda, lo último que ha pasado; a la derecha, cuántos elementos hay, cuánto ocupa lo elegido, el tamaño de los iconos y las copias en marcha.
+
+## Lo imprescindible
+| Tecla | Para qué |
+| --- | --- |
+| Escribir | Filtrar la carpeta |
+| [[Espacio]] | Ver lo elegido sin abrirlo |
+| {{buscar}} | Buscar en las subcarpetas |
+| {{saltar}} | Ir a una carpeta que uses a menudo |
+| {{ordenes}} | Hacer cualquier cosa escribiendo su nombre |
+| {{dos_paneles}} | Uno o dos paneles |
+| {{deshacer}} | Deshacer |
+
+Si no recuerdas un atajo, {{ordenes}} lo enseña junto a cada orden.
+
+# Moverse
+
+## Entrar, salir y volver
+@ subir atras adelante carpeta_personal
+- [[Intro]] o doble clic entran en una carpeta. En la vista de columnas basta un clic.
+- [[Retroceso]] sube una carpeta.
+- Los botones laterales del ratón van atrás y adelante.
+- «Inicio» lleva a tu carpeta de inicio, que se elige en los ajustes. Si no has puesto ninguna, es la personal.
+
+## Flechas y saltos
+Las flechas dependen de la vista (mira «Las cuatro vistas»). [[AvPág]] y [[RePág]] avanzan una pantalla, e [[Inicio]] y [[Fin]] van al principio y al final.
+
+## La ruta
+@ editar_ruta
+- Pulsa en cualquier carpeta de la ruta para ir a ella.
+- Pulsa en el hueco de la derecha, o {{editar_ruta}}, para escribir una ruta. Valen también las direcciones de red: `smb://nas`, `ftp://nas`, `\\nas`.
+- Puedes soltar archivos encima de cualquier carpeta de la ruta.
+
+## Pestañas
+@ nueva_pestana cerrar_pestana pestana_siguiente pestana_anterior duplicar_pestana abrir_en_pestana
+- El botón `+` y {{nueva_pestana}} abren otra en la misma carpeta.
+- Con el botón central del ratón, sobre una carpeta la abres en otra pestaña, y sobre una pestaña la cierras.
+- Arrástralas para ordenarlas o para pasarlas al otro panel.
+- El botón derecho sobre una pestaña da «Fijar pestaña», «Duplicar pestaña» y «Cerrar».
+- Al cerrar el programa se recuerdan todas.
+
+## Pestañas fijadas
+@ fijar_pestana
+Una pestaña fijada se encoge a dos letras, se queda a la izquierda y no se cierra sin querer. Siguen ahí aunque DOCFiles empiece siempre en la carpeta de inicio.
+
+## Dos paneles
+@ dos_paneles otro_panel abrir_en_otro_panel
+- También se dividen arrastrando una pestaña al borde izquierdo o derecho de la ventana.
+- [[Tab]] pasa de un panel a otro. El activo tiene la ruta sobre un fondo de color, y el otro se ve algo apagado (se quita en los ajustes).
+- La raya de en medio se arrastra para repartir el sitio.
+- Cada panel tiene sus pestañas, su vista y su vista previa.
+- Al llevarse la última pestaña de un panel, se vuelve a uno solo.
+
+## Volver a leer la carpeta
+@ actualizar
+Las carpetas de tu equipo se actualizan solas cuando algo cambia. En los servidores, lo que haga otra persona se ve al pulsar {{actualizar}}.
+
+# Vistas y orden
+
+## Las cuatro vistas
+@ vista_iconos vista_lista vista_detallada vista_columnas
+| Vista | Qué enseña | Flechas |
+| --- | --- | --- |
+| Detallada | Nombre, tamaño, fecha y tipo. Las carpetas se despliegan dentro de la propia lista | [[→]] despliega y luego entra; [[←]] pliega y luego sale |
+| Lista | Solo nombres, en varias columnas | En las cuatro direcciones |
+| Iconos | Iconos grandes, con miniaturas | En las cuatro direcciones |
+| Columnas | Cada carpeta en su columna, y la vista previa en la última | [[→]] entra; [[←]] sube |
+
+Cada carpeta recuerda la vista que elijas en ella (las 500 últimas). Las demás se abren con la que pongas en los ajustes. Si estás en columnas, sigues en columnas al entrar y al subir.
+
+![La vista de iconos, con miniaturas](iconos)
+
+## Ordenar
+@ ordenar_nombre ordenar_tamano ordenar_fecha ordenar_tipo
+- En la vista detallada, pulsa la cabecera. Otra vez, al revés.
+- En las demás, botón derecho en un hueco y «Ordenar por», o {{ordenes}}.
+- El orden vale para todas las carpetas.
+- En los nombres, los números se ordenan por su valor: `foto 2` va antes que `foto 10`.
+
+## Carpetas delante
+En los ajustes puedes pedir «Carpetas primero en las listas» y «Carpetas siempre por orden alfabético, delante de los archivos». Con lo segundo, los archivos pueden ir por fecha y las carpetas seguir de la A a la Z.
+
+## Tamaño de los iconos y ancho de las columnas
+- [[Ctrl]] y la rueda, [[Ctrl +]] y [[Ctrl -]], o el mando de abajo a la derecha. [[Ctrl 0]] vuelve al de siempre.
+- Con una vista previa abierta, [[Ctrl +]] y [[Ctrl -]] amplían la vista previa, no los iconos.
+- Los bordes de las columnas se arrastran. En una ventana estrecha, la vista detallada esconde las que no quepan.
+
+## Miniaturas
+Salen en la vista de iconos: imágenes, vídeos, PDF y piezas STL.
+
+- Se guardan solo en la memoria. En Linux se aprovechan las que ya hayan hecho Dolphin u otros programas; en Windows, las del Explorador.
+- En los servidores vienen quitadas, porque hay que traer cada foto entera. Se activan en los ajustes, para fotos de hasta 20 MB y nunca para vídeos.
+
+## Archivos ocultos
+@ ocultos
+Enseña o esconde los archivos ocultos en todas las carpetas. El buscador hace lo mismo que la lista.
+
+# Elegir y filtrar
+
+## Elegir varios
+@ seleccionar_todo
+- [[Ctrl]] y clic añade o quita uno. [[Mayús]] y clic, o [[Mayús]] y flechas, elige un tramo.
+- En las vistas de lista e iconos, arrastra un recuadro desde un hueco. Con [[Ctrl]] se suma a lo que ya había.
+- {{seleccionar_todo}} elige todo lo que se ve. Con un filtro puesto, solo lo filtrado.
+
+## Filtrar la carpeta
+@ filtrar
+Empieza a escribir y se queda solo lo que coincide.
+
+- No importan las mayúsculas ni las tildes, y varias palabras valen en cualquier orden: `acta mar` encuentra «Marzo, acta 2».
+- También valen `*` y `?`, y entonces tiene que coincidir el nombre entero: `*.pdf`, `img_????.jpg`.
+- [[Intro]] abre lo primero, una flecha o [[Tab]] pasan a la lista, y [[Esc]] quita el filtro.
+- Para elegir por tipo: escribe `*.jpg`, pulsa una flecha y {{seleccionar_todo}}.
+
+# Buscar y saltar
+
+## Buscar en las subcarpetas
+@ buscar
+Escribe parte del nombre. Mira en la carpeta en la que estás y en todo lo que cuelga de ella.
+
+- Valen las mismas reglas que en el filtro. Si pones varias palabras, alguna puede estar en el nombre de una carpeta: `2026 presupuesto`.
+- Con una barra al final, solo carpetas: `informes/`.
+- Mira los nombres, no lo que hay dentro de los archivos.
+- Enseña los 500 resultados que más se parecen.
+
+![El buscador, con la vista previa del resultado](buscar)
+
+## Buscar en otro sitio
+@ buscar_en
+1. Escribe parte del nombre de un lugar, un remoto o un disco, y pulsa [[Intro]].
+2. Escribe lo que buscas.
+
+Entre los sitios salen también tus carpetas frecuentes: con ellas, [[Intro]] entra directamente. [[Ctrl+Intro]] va al sitio sin buscar. Con el sitio ya elegido y nada escrito, [[Intro]] va a él y [[Retroceso]] deja elegir otro.
+
+## Ir a lo que más usas
+@ saltar olvidar_frecuentes
+DOCFiles aprende qué carpetas y archivos usas más. Una carpeta cuenta cuando pasas en ella segundo y medio. Basta con unas letras del nombre, aunque no vayan seguidas. También vale la barra final para ver solo carpetas.
+
+La lista está en `frecuentes.txt`, junto a tu configuración, y no sale de tu equipo. Se borra con {{ordenes}} y «Olvidar las carpetas y los archivos frecuentes».
+
+## Trabajar con lo encontrado
+En los dos buscadores, sin cerrarlos:
+
+| Tecla | Qué hace |
+| --- | --- |
+| [[Intro]] / [[Ctrl+Intro]] | Abrirlo / verlo en su carpeta |
+| [[Tab]] | Pasar del texto a la lista, y al revés |
+| [[Espacio]], en la lista | Vista previa |
+| {{copiar}} / {{cortar}} | Copiarlo o cortarlo |
+| {{pegar}} | Pegar archivos en esa carpeta o, si es un archivo, en la suya |
+| {{a_la_bandeja}} | Llevarlo a la bandeja |
+| {{copiar_ruta}} | Copiar su ruta |
+| [[Menú]] | El menú de lo elegido |
+
+## Dar órdenes por su nombre
+@ ordenes
+Escribe lo que quieres hacer y pulsa [[Intro]]. Están todas las acciones del programa, tus scripts, y montar, desmontar o expulsar cada disco.
+
+# Copiar, mover y cambiar
+
+## Copiar, cortar y pegar
+@ copiar cortar pegar
+Funciona entre carpetas, entre servidores y con otros programas, como Dolphin o el Explorador.
+
+- Lo que se corta se ve apagado hasta que lo pegas.
+- Si hay texto elegido en la vista previa, {{copiar}} copia ese texto. [[Esc]] lo suelta.
+
+## Pegar un texto o una imagen
+Copia un texto o una imagen en cualquier programa y pulsa {{pegar}} en una carpeta: se crea un archivo, `paste_` con la fecha y la hora, en `.txt` o como imagen.
+
+## Arrastrar
+Entre paneles, a una carpeta, a la ruta, a una pestaña, a la barra lateral, y hacia o desde otros programas.
+
+- Al soltar pregunta: [[M]] mueve, [[C]] copia y [[Esc]] lo deja. Con [[Ctrl]] copia sin preguntar y con [[Mayús]] mueve.
+- En `config.toml` puedes hacer que copie o mueva siempre, sin preguntar.
+- Una imagen arrastrada desde el navegador se guarda como archivo.
+- En Linux, arrastrar y pegar archivos entre DOCFiles y otros programas funciona en Wayland. En X11, solo dentro de DOCFiles.
+- En Windows, lo de un FTP no se puede arrastrar a otro programa: cópialo antes a una carpeta.
+
+## Crear archivos y carpetas
+@ crear
+Escribe el nombre y pulsa [[Intro]]:
+
+- `notas.md` crea un archivo vacío.
+- `informes/` crea una carpeta.
+- `docs/2026/notas.md` crea las carpetas que falten y el archivo, todo de una vez.
+
+## Renombrar
+@ renombrar
+Se cambia en la propia lista, con el nombre ya elegido y sin la extensión. Para varios a la vez, mira «Renombrar en bloque».
+
+## Papelera y borrado
+@ papelera borrar
+- {{papelera}} los lleva a la papelera del sistema.
+- {{borrar}} los borra para siempre, y antes pregunta.
+- En los servidores no hay papelera: borrar pregunta siempre y no tiene vuelta atrás.
+- DOCFiles no borra un disco entero, tu carpeta personal ni las que la contienen.
+- «Papelera», en Lugares, abre la del sistema.
+
+## Deshacer
+@ deshacer
+Vuelve atrás las últimas 50 operaciones: copiar, mover, renombrar (también en bloque), crear, llevar a la papelera y sincronizar. Se olvidan al cerrar el programa. Lo hecho en un servidor no se deshace, salvo renombrar o mover dentro del mismo.
+
+## Nombres repetidos
+Nunca se sobrescribe nada sin preguntarte. Los repetidos se apartan, el resto de la copia sigue, y al final decides abajo, viendo los dos (tamaño, fecha, cuál es más nuevo y, si son fotos, la imagen):
+
+- **Conservar los dos:** el que llega se llama «acta (2)».
+- **Sobrescribir si es más nuevo.**
+- **Sobrescribir:** el que estaba va a la papelera. En un servidor se pierde.
+- **Omitir.**
+
+«Aplicar a los…» usa la misma respuesta para todos.
+
+## Las copias en marcha
+Abajo a la derecha salen el porcentaje y la velocidad. Púlsalo para ver cada trabajo, lo que falta, y pausarlo o cancelarlo.
+
+- En un mismo disco van una detrás de otra; en discos distintos, a la vez.
+- Si cierras con algo en marcha, avisa. Cerrar otra vez lo cancela.
+- Un archivo a medio copiar nunca aparece con su nombre definitivo.
+- Al mover a otro disco, el original solo se borra cuando la copia está completa.
+- Si se va la luz, al volver a abrir te dice qué se quedó a medias.
+
+## Comprobar las copias
+En los ajustes, «Comprobar cada copia leyéndola de nuevo». Lee del disco lo que acaba de escribir y lo compara con el original (con BLAKE3). Tarda más. Si no coinciden, descarta la copia y te lo dice.
+
+## La bandeja
+@ bandeja a_la_bandeja bandeja_copiar bandeja_mover bandeja_vaciar
+Sirve para juntar archivos de varias carpetas y llevarlos de una vez.
+
+1. Elige archivos y pulsa {{a_la_bandeja}}, o arrástralos a la bandeja. Repite en otras carpetas.
+2. Ve al destino y pulsa «Copiar aquí» o «Mover aquí».
+
+También puedes arrastrar desde ella uno solo o, tirando del título, todos. «Renombrar…» los lleva a renombrar en bloque. Se conserva al cerrar.
+
+## Copiar la ruta
+@ copiar_ruta
+Copia la ruta completa de lo elegido. Si son varios, una por línea.
+
+# Renombrar en bloque
+
+## Cómo funciona
+@ renombrar_en_bloque
+Con varios elegidos, los renombra a ellos. Con uno o ninguno, a todos los archivos de la carpeta que deje el filtro. También se abre desde la bandeja, con archivos de varias carpetas.
+
+Añade pasos con «Añadir paso». Se aplican de arriba abajo, y a la derecha ves cómo queda cada nombre. Nada cambia hasta [[Ctrl+Intro]], y {{deshacer}} lo deshace todo junto.
+
+![Renombrar en bloque: los pasos arriba y los nombres nuevos abajo](bloque)
+
+## Los pasos
+| Paso | Qué hace |
+| --- | --- |
+| Buscar y reemplazar | Cambia un texto por otro, o lo quita. Con «Expresión regular», lo que va entre paréntesis se pone con `$1`, `$2`… Puede distinguir mayúsculas |
+| Insertar texto | Pone un texto tras las letras que digas, desde el principio o desde el final |
+| Quitar texto | Quita unas letras, saltando las que digas |
+| Numerar | Delante, detrás o en lugar del nombre. Eliges por dónde empieza, de cuánto en cuánto, con cuántas cifras, y si vuelve a empezar en cada carpeta |
+| Poner la fecha | La de hoy, la de modificación o la de la foto, con el formato que quieras |
+| Mayúsculas y minúsculas | Todo en minúsculas, todo en mayúsculas, Cada Palabra, o solo la primera |
+| Plantilla | Escribe el nombre entero con piezas |
+
+Cada paso se aplica al nombre, a la extensión o a los dos. Se puede desactivar sin quitarlo, y cambiar de sitio.
+
+## Piezas de la plantilla
+| Pieza | Qué pone |
+| --- | --- |
+| `{nombre}` `{ext}` `{carpeta}` | El nombre, la extensión y la carpeta en la que está |
+| `{n}` `{n:03}` | Un número; con tres cifras, `001` |
+| `{fecha}` `{modificado}` `{foto}` | La fecha de hoy, la de modificación y la de la foto |
+| `{foto:AAAA-MM-DD hh.mm}` | Cualquiera de las tres, con su formato |
+
+En las fechas, el día va en mayúsculas y la hora en minúsculas: `AAAA` `AA` año, `MMMM` `MMM` `MM` mes, `DDDD` `DD` día, `hh` hora, `mm` minutos, `ss` segundos.
+
+## La lista de nombres
+- Quita la marca a los que no quieras cambiar.
+- Pulsa un nombre nuevo para escribirlo a mano.
+- Arrastra por la izquierda para cambiar el orden de la numeración, o elige un orden: como en la lista, por nombre, por fecha de modificación, por fecha de la foto o por tamaño, y «Al revés».
+- «Lo de dentro de las carpetas» renombra los archivos que hay en las carpetas elegidas y sus subcarpetas.
+- Los nombres repetidos o que no valen salen en rojo, y no te deja seguir.
+
+## Guardar combinaciones
+«Guardar estos pasos…» les pone nombre, y después están en «Combinaciones». Se guardan en `renombrar.toml`, que puedes copiar a otro equipo.
+
+# Comparar y sincronizar
+
+## Comparar dos carpetas
+@ comparar
+Pon una carpeta en cada panel. DOCFiles las compara con todo lo que llevan dentro, incluido lo oculto, y enseña solo las diferencias. No cambia nada hasta que lo aceptes con [[Ctrl+Intro]].
+
+![Comparar: qué se copiará, sustituirá o borrará](comparar)
+
+## Actualizar o espejo
+| | Solo actualizar ([[A]]) | Espejo ([[E]]) |
+| --- | --- | --- |
+| Falta en el destino | Se copia | Se copia |
+| Más nuevo en el origen | Se sustituye | Se sustituye |
+| Más nuevo en el destino | Se queda | Se sustituye |
+| Sobra en el destino | Se queda | Se borra |
+
+## Elegir qué se hace
+- [[←]] y [[→]] dicen hacia dónde se copia.
+- [[Espacio]], o pulsar una línea, la quita o la pone. Una carpeta arrastra lo que lleva dentro.
+- Los botones de arriba («Copiar», «Sustituir», «Borrar», «Se quedan»…) enseñan o esconden cada grupo en la lista.
+- «Comparar el contenido» lee los archivos enteros. Sin ello, dos archivos son iguales si coinciden el tamaño y la fecha.
+- [[F5]] compara otra vez.
+
+## Lo que no se puede perder
+- Antes de borrar o sustituir, pregunta, y da la opción de seguir sin borrar nada.
+- En tu equipo, lo borrado y lo sustituido va a la papelera, y {{deshacer}} lo devuelve todo. **En un servidor no hay papelera ni se puede deshacer.**
+- Lo que haya cambiado desde que se comparó no se toca. Si algo no se puede copiar, no se borra nada.
+- Muchos FTP ponen a cada archivo la fecha en que se subió. Si ocupa lo mismo y el más nuevo es el del FTP, se da por igual.
+
+# Ver sin abrir
+
+## El visor rápido
+@ vista_previa
+[[Espacio]] enseña lo elegido, en cualquier vista y en el buscador. Las flechas pasan al archivo siguiente o al anterior, [[Intro]] lo abre, y [[Espacio]] o [[Esc]] lo cierran. Con una carpeta, dice cuánto ocupa.
+
+Mientras escribes un filtro, [[Espacio]] es un espacio normal.
+
+## La vista previa al lado
+@ ultima_columna
+La enseña junto a la lista o, en la vista de columnas, en la última columna. Con dos paneles, cada uno tiene la suya, para comparar dos archivos.
+
+## Qué se puede ver
+| Tipo | Qué enseña |
+| --- | --- |
+| Texto y código | Entero (hasta 50 MB), con colores en más de cuarenta extensiones |
+| PNG, JPG, WebP, GIF, BMP, SVG | La imagen, girada como diga la cámara |
+| Word, PowerPoint, LibreOffice, EPUB | El texto con títulos, negritas, listas, tablas e imágenes. No son las páginas exactas |
+| Excel, ODS, CSV | La cuadrícula, hoja por hoja (hasta 50.000 filas) |
+| PDF | Todas las páginas |
+| MP3, M4A, AAC, FLAC, WAV, OGG, AIFF, Opus, WMA, AMR | Un reproductor, con la portada. Sirve para las notas de voz de WhatsApp |
+| Vídeo | Un reproductor con sonido |
+| STL | La pieza en 3D, con sus medidas |
+| ZIP, 7Z, RAR, TAR | Lo que llevan dentro |
+| Carpetas | Cuánto ocupan, por tipos, los archivos más grandes, el más reciente y el más antiguo |
+
+**Qué hace falta.** En Windows, nada, salvo FFmpeg para algún vídeo que Windows no conozca. En Linux, Poppler (`pdftoppm` y `pdftotext`) para los PDF, y FFmpeg para los vídeos y los audios Opus, WMA y AMR. Se buscan en una carpeta `tools` junto al programa y, si no, en el sistema.
+
+## Zoom y páginas
+| Tecla | Qué hace |
+| --- | --- |
+| [[Ctrl +]] / [[Ctrl -]], o [[Ctrl]] y la rueda | Ampliar o reducir |
+| [[Ctrl 0]] | Ajustar al sitio |
+| [[Ctrl+AvPág]] / [[Ctrl+RePág]] | Página u hoja siguiente o anterior |
+| [[Inicio]] / [[Fin]], en el visor | Principio o final |
+
+En el visor no hace falta [[Ctrl]]. Debajo están los mismos botones.
+
+## Elegir y copiar texto
+Arrastra con el ratón y pulsa {{copiar}}. Sirve en texto, código, documentos, hojas de cálculo y PDF.
+
+- Doble clic elige una palabra; triple, la línea o el párrafo; con [[Mayús]] se alarga lo elegido. En el visor, {{seleccionar_todo}} lo elige todo.
+- En las hojas se eligen celdas, que se pueden pegar en Excel o LibreOffice.
+- Un PDF escaneado es una foto y no tiene texto. En él, arrastrar mueve la página.
+
+## Audio y vídeo
+@ reproducir
+{{reproducir}} reproduce o para. [[Ctrl+←]] y [[Ctrl+→]] atrasan o adelantan 5 segundos. Hay barra de tiempo y volumen.
+
+## Ver el código
+@ ver_codigo
+En un SVG enseña su código, y en un CSV, su texto. Otra vez vuelve al dibujo o a la cuadrícula.
+
+## Piezas en 3D
+Arrastra para girar, acerca con la rueda y mueve con el botón derecho. Doble clic la deja como al principio.
+
+# Barra lateral y discos
+
+## Las secciones
+@ barra_lateral
+- **Lugares:** tus carpetas.
+- **Remotos:** los servidores a los que te has conectado.
+- **Recientes:** las últimas carpetas. «Todo lo reciente…» abre la lista entera.
+- **Dispositivos:** los discos, con una barra de lo que llevan ocupado. Se pone roja por encima del 90 %.
+
+Pulsa un título para plegar la sección. Con el botón derecho se ocultan secciones y se cambia el tamaño de los iconos. El borde se arrastra para cambiar el ancho. Clic abre, y el botón central abre en otra pestaña.
+
+## Lugares
+@ a_lugares lugares_dolphin
+- Para añadir una carpeta, arrástrala al título o entre dos lugares, donde sale una línea. También con el botón derecho, «Añadir a Lugares».
+- Arrástralos para ordenarlos. El botón derecho les cambia el nombre o los quita (la carpeta no se borra).
+- Soltar archivos encima de un lugar los lleva dentro.
+- En Linux se pueden importar los de Dolphin. A Dolphin no se le cambia nada.
+
+## Discos y particiones
+- **Linux:** salen todas las particiones con archivos. Las que no están montadas se ven apagadas: al pulsarlas se montan y se abren. Con el botón derecho se desmontan o se expulsan. Hace falta `udisksctl`, que ya traen los escritorios. Las cifradas no salen hasta que las desbloqueas con otro programa.
+- **Windows:** los USB y las tarjetas tienen «Expulsar».
+
+Todo esto está también en {{ordenes}}.
+
+# Servidores y red
+
+## Conectar
+@ conectar
+Al abrir el cuadro salen los equipos de la red que se anuncian, entre ellos los NAS y los Windows. Elige uno con el ratón o con [[↓]] e [[Intro]], o escribe su dirección:
+
+| Dirección | Qué es |
+| --- | --- |
+| `smb://nas` o `\\nas` | Carpetas compartidas (SMB 2 y 3) |
+| `ftps://nas` | FTP cifrado |
+| `ftp://nas` | FTP sin cifrar: la contraseña se puede leer desde la misma red |
+
+Se pueden añadir el usuario y el puerto: `ftp://ana@nas:2121/fotos`. Muchos FTP no se anuncian, y a esos hay que escribirles la dirección.
+
+![Conectar con un servidor](conectar)
+
+## Contraseñas y certificados
+- Si quieres, la contraseña se guarda en la cartera del sistema (KWallet, el llavero de GNOME o el Administrador de credenciales de Windows). DOCFiles nunca la escribe en sus archivos.
+- La primera vez que entras en un FTPS enseña la huella de su certificado y pregunta. Si un día cambia, avisa.
+- Con el botón derecho sobre un remoto: «Cambiar de usuario…» y «Quitar y olvidar la contraseña».
+
+## Trabajar en un servidor
+Igual que en el disco: vistas, pestañas, filtro, búsqueda, vista previa, copiar, pegar y arrastrar, también de un servidor a otro. Lo distinto es esto:
+
+- **No hay papelera.** Borrar pregunta siempre, y lo sobrescrito se pierde.
+- Para la vista previa trae el archivo entero, hasta 100 MB.
+- Abrir un archivo trae una copia. Si la cambias y la guardas, te pregunta si la sube.
+- Cada archivo se copia con un nombre temporal y se comprueba el tamaño. Si se corta la conexión, lo reintenta.
+- No se pueden usar scripts, ni los menús de otros programas, ni abrir una terminal.
+
+## Ver un vídeo sin copiarlo
+En Linux, un vídeo de un servidor se abre en tu reproductor sin traerlo antes, con VLC, mpv, Haruna y los demás que admitan direcciones web. DOCFiles tiene que seguir abierto mientras tanto. En Windows ya funciona así en las carpetas compartidas, y los de un FTP se copian antes.
+
+# Archivos comprimidos
+
+## Entrar en un ZIP
+Los ZIP, 7Z, RAR, CBZ, CBR, CB7 y TAR (también con GZ, BZ2, XZ y ZST) se abren como carpetas con [[Intro]], doble clic o la flecha derecha. Dentro puedes filtrar, buscar, ver con [[Espacio]] y sacar archivos copiando o arrastrando.
+
+- Son de solo lectura: no se puede meter, borrar ni cambiar nada dentro.
+- Si tiene contraseña, la pide y la recuerda hasta cerrar el programa.
+- Arrastrar a otro programa llega hasta 300 MB. Para más, sácalo antes a una carpeta.
+- De un servidor, hay que traerlo entero: hasta 300 MB.
+
+## Comprimir y extraer
+Con el menú del botón derecho, si tienes un programa para ello: Ark en Linux, o 7-Zip y los demás de Windows en «Más opciones de Windows». También puedes hacerte un script.
+
+# Abrir, menú y scripts
+
+## Abrir con otro programa
+[[Intro]] o doble clic abren con el programa de siempre (hasta diez archivos a la vez). En el menú, «Abrir con» enseña los que sirven para ese tipo, con los que más usas delante.
+
+## Ejecutar programas (Linux)
+- Un programa se ejecuta al abrirlo. Si no tiene permiso, pregunta si dárselo.
+- Con un guion (`.sh` y similares) pregunta si abrirlo, ejecutarlo, o ejecutarlo en una terminal.
+- Con un acceso directo (`.desktop`), si ejecutarlo o verlo como texto.
+- Los programas de Windows necesitan Wine.
+
+## Abrir una terminal
+@ terminal
+Abre tu terminal en la carpeta. En Windows, Windows Terminal o PowerShell.
+
+## El menú del botón derecho
+@ menu elementos_menu
+También sale con la tecla [[Menú]]. Se maneja con las flechas, [[Intro]] y [[Esc]], y una letra lleva a lo que empieza por ella. En los ajustes, «Elementos del menú contextual», eliges cuáles salen:
+
+{menu}
+
+## Lo que añaden otros programas
+- **Linux:** los menús instalados para Dolphin, con sus mismas condiciones, y «Comprimir» y «Extraer» si está Ark.
+- **Windows:** en «Más opciones de Windows», al final: 7-Zip, compartir, versiones anteriores, propiedades… Tarda un momento en salir. Las que un programa haya hecho solo para el menú nuevo de Windows 11 pueden faltar.
+
+Todas se pueden quitar en los ajustes. Las de Windows aparecen en esa lista después de haberlas visto una vez.
+
+## Tus scripts
+@ scripts
+Órdenes propias para lo que tengas elegido. Salen en el menú y en {{ordenes}}, pueden tener atajo y ponerse en la barra. [[Insert]] crea uno, [[Intro]] lo cambia y [[Supr]] lo quita.
+
+![Un script nuevo](script)
+
+- **Qué ejecuta:** la ruta de un script o una orden. `%F` es todo lo elegido, `%f` solo el primero, `%d` la carpeta y `%o` la del otro panel. Sin ninguna, lo elegido va al final. No necesitan comillas.
+- **Sale con:** archivos, carpetas o las dos cosas; uno, varios o los que sean.
+- **Solo de tipo:** imágenes, vídeo, audio, documentos, código o comprimidos, o las extensiones que escribas.
+- **Solo dentro de:** unas carpetas y lo que cuelga de ellas.
+- **Submenú e icono**, si quieres.
+- **Una vez por cada archivo**, o una con todos. **En una terminal**, o sin ella. Si falla, lo dice abajo.
+
+En Linux, la orden la lee `bash`. En Windows, los `.ps1` y `.py` se pueden poner tal cual. Un ejemplo para Linux, que reduce las fotos elegidas: `mogrify -resize 1600x1600 %F`.
+
+Se guardan en `scripts.toml`, que puedes copiar a otro equipo.
+
+# Abrir y guardar desde otros programas
+
+## Usar la ventana de DOCFiles (Linux)
+En los ajustes, «Abrir y guardar con la ventana de DOCFiles». Es la que saldrá cuando otro programa te pida elegir un archivo.
+
+- Hace falta `xdg-desktop-portal` 1.20.1 o posterior.
+- Sale en los programas que usan el cuadro del escritorio: los de Flatpak y los navegadores como Chrome o Vivaldi. En Firefox, pon `widget.use-xdg-desktop-portal.file-picker` a `1` en `about:config`. Los programas de KDE llevan el suyo, y ese no cambia.
+- Deja una copia de DOCFiles en `~/.local/share/docfiles` y tres archivos de configuración. Al quitarlo se borran.
+- Si fallara, sale el cuadro de KDE o de GTK.
+- Los programas que estén abiertos hay que cerrarlos y volver a abrirlos.
+
+![Guardar desde otro programa](guardar)
+
+## Teclas en esa ventana
+| Tecla | Qué hace |
+| --- | --- |
+| [[Intro]] | En el nombre, guardar o abrir. En la lista, entrar en la carpeta o elegir el archivo |
+| [[Ctrl+Intro]] | Guardar, abrir o elegir la carpeta, estés donde estés |
+| [[Tab]] | Pasar del nombre a la lista, y al revés |
+| [[Ctrl+↑]] / [[Ctrl+↓]] | Cambiar el tipo de archivo |
+| {{buscar_en}}, {{saltar}}, {{editar_ruta}} | Ir a otro sitio |
+| {{crear}} | Crear una carpeta y entrar en ella |
+| [[Esc]] | Cancelar |
+
+En el nombre se puede escribir una ruta entera. Para abrir sirven los servidores, que traen una copia. Para guardar, no.
+
+# Ajustes y personalizar
+
+## Los ajustes
+@ ajustes
+Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican en el momento. Están todos aquí:
+
+| Al abrir | |
+| --- | --- |
+| Empezar con | Lo que había la última vez, o la carpeta de inicio (las pestañas fijadas salen siempre) |
+| Paneles | Uno o dos, si se empieza en la carpeta de inicio |
+| Carpeta de inicio | [[Espacio]] pone la carpeta en la que estás. Otra vez, vuelve a la personal |
+
+| Aspecto | |
+| --- | --- |
+| Letra de la interfaz | Cualquiera del sistema, o las dos que trae |
+| Tamaño de la interfaz | De 9 a 24. Lo agranda todo |
+| Letra de los paneles | Salen primero las de ancho fijo. De entrada, DejaVu Sans Mono |
+| Tamaño de la letra de los paneles | De 9 a 28 |
+| Iconos | En Linux, los del escritorio u otro tema que tengas |
+| Barra de botones | Ponerla o quitarla |
+| Qué botones tiene la barra | Mira «La barra de botones» |
+| Con dos paneles, apagar un poco el que no se usa | La vista previa no se apaga, para poder comparar |
+
+| Listas | |
+| --- | --- |
+| Vista de las carpetas en las que no has elegido otra | Detallada, lista, iconos o columnas |
+| Carpetas primero en las listas | Delante de los archivos |
+| Carpetas siempre por orden alfabético, delante de los archivos | Aunque los archivos vayan por fecha, tamaño o tipo |
+| Filas de dos tonos en la vista detallada | Una más clara y otra más oscura |
+| Carpetas primero en el buscador (Ctrl+F y Ctrl+P) | Si no, sale primero lo que más se parece |
+| Mostrar archivos ocultos | También en el buscador |
+| Vista previa en la última columna | En la vista de columnas |
+| Vista previa al lado de la lista en las demás vistas | Lo mismo que {{ultima_columna}} |
+| Miniaturas en la vista de iconos | Ponerlas o quitarlas |
+| También miniaturas de las fotos de los servidores (las trae enteras) | Puede ir lento |
+
+| Barra lateral | |
+| --- | --- |
+| Mostrar la barra lateral | También con {{barra_lateral}} |
+| Tamaño de los iconos | 16, 22, 32 o 48 |
+| Sección «Lugares», «Remotos», «Recientes», «Dispositivos» | Enseñar u ocultar cada una |
+| Importar los lugares de Dolphin | Solo en Linux |
+
+| Menú y teclado | |
+| --- | --- |
+| Elementos del menú contextual | Poner y quitar |
+| Tus scripts: añadir órdenes propias al menú | Mira «Tus scripts» |
+| Atajos de teclado | Mira «Cambiar los atajos» |
+
+| Lo demás | |
+| --- | --- |
+| Abrir y guardar con la ventana de DOCFiles | Solo en Linux. Mira «Usar la ventana de DOCFiles (Linux)» |
+| Comprobar cada copia leyéndola de nuevo (tarda más) | Mira «Comprobar las copias» |
+| Color de realce y otras cosas: abrir config.toml | Mira «Color y otras cosas» |
+| Licencias de lo que lleva dentro el programa | La lista entera |
+
+## La barra de botones
+@ botones
+Botón derecho en la barra y «Cambiar los botones…». A la izquierda, lo que se puede añadir (escribe para buscar); a la derecha, lo que hay puesto.
+
+![Cambiar los botones de la barra](barra)
+
+- [[Intro]] añade, [[Supr]] quita, y [[Ctrl+↑]] y [[Ctrl+↓]] mueven. También se arrastran. [[Tab]] pasa de una lista a otra.
+- Vale cualquier acción y tus scripts. «Separador» es una raya, y «Hueco» lleva lo de detrás a la derecha.
+- [[F5]] vuelve a los de siempre.
+- En una ventana estrecha, lo que no quepa queda en el botón `»`.
+- El cuadro de abrir y guardar usa la misma barra.
+
+## Cambiar los atajos
+@ atajos
+En los ajustes, «Atajos de teclado». Elige una acción, pulsa [[Intro]] y después la combinación nueva. [[Insert]] añade otra más, [[Supr]] la deja sin atajo y [[F5]] pone la de siempre. Si la combinación es de otra acción, pregunta.
+
+No se cambian las flechas, [[Intro]], [[Esc]], [[Retroceso]], las letras sueltas (sirven para filtrar) ni las teclas propias de cada ventana.
+
+## Color y otras cosas
+En los ajustes, «abrir config.toml». Se edita a mano y se aplica al volver a abrir el programa:
+
+| Línea | Qué hace |
+| --- | --- |
+| `acento = "#3B82F6"` | El color de lo elegido |
+| `al_soltar = "preguntar"` | Al soltar archivos: `preguntar`, `copiar` o `mover` |
+| `modo_vim = false` | Con `true`, `H J K L` mueven como las flechas y para filtrar hay que empezar por `/` |
+| `[atajos]` | Los atajos, uno por línea |
+
+## Los archivos que guarda
+Todos están en la carpeta del programa o en la de configuración:
+
+| Archivo | Qué lleva |
+| --- | --- |
+| `config.toml` | El color, los atajos y poco más |
+| `sesion.toml` | Los ajustes, las pestañas, los lugares y la vista de cada carpeta |
+| `scripts.toml` | Tus scripts |
+| `renombrar.toml` | Las combinaciones de renombrar en bloque |
+| `frecuentes.txt` | Las carpetas y archivos que más usas |
+| `equipos.txt` | Dónde estaba cada equipo de la red |
+
+Para llevar tus ajustes a otro equipo, cópialos con el programa cerrado. DOCFiles no envía nada a Internet.
+
+# Si algo no va bien
+
+## No se abre
+Mira si hay un `error.txt` junto a la configuración: dice por qué. En Windows, sin controlador gráfico, DOCFiles prueba solo con DirectX. Para obligarlo, pon la variable `DOCFILES_DIBUJO` a `dx` o a `gl`.
+
+## No se ve un PDF o un vídeo
+En Linux instala `poppler-utils` y `ffmpeg`. Si no puedes instalar nada, pon los programas en una carpeta `tools` junto a DOCFiles.
+
+## Mi color y mis atajos han vuelto a los de fábrica
+Hay un error en `config.toml`, y mientras lo haya se usan los valores normales. Al abrir, la barra de abajo dice cuál es. Si borras el archivo, se crea uno nuevo.
+
+## Va lento, o quiero avisar de un fallo
+@ diagnostico
+{{diagnostico}} enseña la memoria y lo que ha tardado en abrirse. «Guardar informe» crea `informe.txt` junto a la configuración, con las medidas y lo último que ha hecho el programa. Léelo antes de enviarlo: lleva rutas de tus carpetas.
+
+## Licencias
+@ licencias
+En los ajustes está la lista de todo lo que DOCFiles lleva dentro, con sus licencias. Es la misma de `LICENCIAS.txt`.
+
+# Todos los atajos
+
+## De fábrica
+Los que no tienen atajo se dan con {{ordenes}}, y se les puede poner uno. El nombre de la derecha es el que llevan en `config.toml`.
+
+{atajos}
