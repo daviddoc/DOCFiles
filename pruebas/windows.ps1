@@ -225,10 +225,31 @@ Teclas '^+f'; Teclas 'escritorio'; Foto '9-sitios'; Teclas '{ENTER}'; Teclas 'zz
 Comprobar 'Buscar en un sitio elegido' (Test-Path "$esc\zz sitio de prueba\aqui.txt")
 Copy-Item pruebas\muestras\pieza.stl "$esc\zz sitio de prueba"; Start-Sleep 1; Teclas '{HOME}'; Teclas '{DOWN}'; Teclas ' '; Start-Sleep 1; Foto '9-pieza'; Teclas ' '
 # Un atajo cambiado desde los ajustes queda apuntado y sirve en el momento.
-Teclas '^,'; Teclas '{END}'; Teclas '{UP}'; Teclas '{UP}'; Teclas '{ENTER}'; Teclas 'ocultos'; Teclas '{ENTER}'; Teclas '^j'; Foto '9-atajos'
+Teclas '^,'; Teclas '{END}'; Teclas '{UP}'; Teclas '{UP}'; Teclas '{UP}'; Teclas '{ENTER}'; Teclas 'ocultos'; Teclas '{ENTER}'; Teclas '^j'; Foto '9-atajos'
 Comprobar 'Cambiar un atajo' ([bool](Select-String -Path "$dir\config.toml" -Pattern '^ocultos = "Ctrl\+J"' -Quiet))
 Teclas '{F5}'; Comprobar 'Volver al de siempre' (-not (Select-String -Path "$dir\config.toml" -Pattern '^ocultos = ' -Quiet))
 Teclas '{ESC}'; Teclas '{ESC}'; Teclas '{ESC}'
+# Un script propio: se crea en su ventana, y se usa desde el menu y desde Ctrl+K.
+New-Item -ItemType Directory "$a\mios" -Force | Out-Null; Set-Content "$a\mios\uno.txt" '1'; Set-Content "$a\mios\dos.jpg" '2'
+Set-Content "$a\guion mio.ps1" 'Add-Content -LiteralPath salida.log -Value ($args -join "|")'
+Teclas '^l'; Teclas "$a\mios{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas '{DOWN}'
+Teclas '^k'; Teclas 'tus scripts'; Teclas '{ENTER}'; Teclas '{INSERT}'; Teclas 'Zapatero'; Teclas '{TAB}'; Teclas "$a\guion mio.ps1"; Foto '9-script'; Teclas '{ENTER}'; Foto '9-scripts'; Teclas '{ESC}'
+Teclas '+{F10}'; Teclas 'z'; Foto '9-menu-script'; Teclas '{ENTER}'; Start-Sleep 5
+Comprobar 'Script desde el menu' ((Get-Content "$a\mios\salida.log" -ErrorAction SilentlyContinue) -like '*uno.txt')
+Teclas '^k'; Teclas 'zapatero'; Teclas '{ENTER}'; Start-Sleep 5
+Comprobar 'Script desde Ctrl+K' (@(Get-Content "$a\mios\salida.log" -ErrorAction SilentlyContinue).Count -eq 2)
+# Las opciones de otros programas. La ultima son las propiedades, que abren su ventana en el proceso que pregunta.
+Teclas '+{F10}'; Teclas 'm'; Teclas '{ENTER}'; Start-Sleep 6; Foto '9-menu-windows'; Teclas '{END}'; Teclas '{ENTER}'; Start-Sleep 4; Foto '9-propiedades'
+$prop = @(Get-Process docfiles | Where-Object { $_.Id -ne $p.Id })
+Comprobar "Opciones del Explorador ($(($prop.MainWindowTitle) -join ', '))" ([bool]($prop | Where-Object { $_.MainWindowTitle }))
+$prop | Stop-Process -Force -ErrorAction SilentlyContinue; [U]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+# Expulsar un disco: uno de mentira, que Windows trata como los demas.
+$vhd = "$env:TEMP\prueba-$modo.vhd"
+"create vdisk file=`"$vhd`" maximum=64 type=expandable`nselect vdisk file=`"$vhd`"`nattach vdisk`ncreate partition primary`nformat fs=ntfs quick label=QUITAME`nassign letter=Q" | Set-Content "$env:TEMP\disco.txt"
+diskpart /s "$env:TEMP\disco.txt" | Select-Object -Last 3; Start-Sleep 6
+Comprobar 'Disco de prueba puesto' (Test-Path Q:\)
+Teclas '^l'; Teclas 'Q:\{ENTER}'; Start-Sleep 1; Teclas '^k'; Teclas 'expulsar'; Foto '9-expulsar'; Teclas '{ENTER}'; Start-Sleep 8; Foto '9-expulsado'
+Comprobar 'Expulsar un disco' (-not (Test-Path Q:\))
 $antes = @(Get-Process powershell, pwsh, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue).Id
 Teclas '^+t'; Start-Sleep 4; Foto '9-terminal'
 $nuevas = @(Get-Process powershell, pwsh, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $antes })
@@ -247,6 +268,7 @@ $p.Refresh(); "Memoria privada: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
 $p.CloseMainWindow() | Out-Null
 Comprobar 'Se cierra bien' ($p.WaitForExit(5000) -and $p.ExitCode -eq 0)
 Comprobar 'Guarda la sesion a su lado' (Test-Path "$dir\sesion.toml")
+Get-Content "$dir\sesion.toml" -Encoding utf8 | Select-String 'menu_visto'
 $ex.Quit()
 $texto = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\target\release\docfiles.exe"))
 Comprobar 'No necesita Visual C++' ($texto -notmatch '(?i)vcruntime140|msvcp140')

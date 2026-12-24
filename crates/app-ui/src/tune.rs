@@ -5,7 +5,7 @@ use eframe::egui::{self, pos2, vec2, Align2, Key, Modifiers, Rect, ScrollArea, S
 use crate::app::App;
 use crate::config::{plain, shown, Action, Shortcut, ACTIONS};
 use crate::icons::Icon;
-use crate::menu::ITEMS;
+use crate::menu::Listed;
 use crate::view::{line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 const ROW: f32 = 26.0;
@@ -20,7 +20,7 @@ enum What {
         /// Por que no vale la que se ha pulsado.
         no: Option<String>,
     },
-    Items,
+    Items(Vec<Listed>),
     /// La carpeta y el nombre de cada tema. La primera, vacia: el del escritorio.
     #[cfg(target_os = "linux")]
     Themes(Vec<(String, String)>),
@@ -33,7 +33,7 @@ pub struct Tune {
 }
 
 /// Las teclas que ya hacen siempre lo mismo.
-fn taken(m: Modifiers, k: Key) -> Option<&'static str> {
+pub fn taken(m: Modifiers, k: Key) -> Option<&'static str> {
     use Key::*;
     let bare = m.is_none() || m == Modifiers::SHIFT;
     match k {
@@ -45,7 +45,7 @@ fn taken(m: Modifiers, k: Key) -> Option<&'static str> {
 }
 
 /// Si es solo una tecla de las que acompañan a otras.
-fn helper(k: Key) -> bool {
+pub fn helper(k: Key) -> bool {
     use Key::*;
     matches!(k, ShiftLeft | ShiftRight | ControlLeft | ControlRight | AltLeft | AltRight | SuperLeft | SuperRight | CapsLock | NumLock | ScrollLock)
 }
@@ -57,8 +57,8 @@ impl Tune {
     pub fn keys() -> Self {
         Self::new(What::Keys { text: String::new(), wait: None, clash: None, no: None })
     }
-    pub fn items() -> Self {
-        Self::new(What::Items)
+    pub fn items(a: &App) -> Self {
+        Self::new(What::Items(a.listed()))
     }
     #[cfg(target_os = "linux")]
     pub fn themes(p: &crate::config::Prefs) -> Self {
@@ -83,7 +83,7 @@ impl App {
     fn tune_len(&self) -> usize {
         match self.tune.as_ref().map(|t| &t.what) {
             Some(What::Keys { text, .. }) => self.tuned(text).len(),
-            Some(What::Items) => ITEMS.len(),
+            Some(What::Items(v)) => v.len(),
             #[cfg(target_os = "linux")]
             Some(What::Themes(v)) => v.len(),
             None => 0,
@@ -148,12 +148,12 @@ impl App {
         let i = t.sel;
         match &t.what {
             What::Keys { .. } => self.tune_wait(false),
-            What::Items => {
-                let id = ITEMS[i].0;
+            What::Items(all) => {
+                let id = &all[i].id;
                 let v = &mut self.prefs.menu_cambiado;
                 match v.iter().position(|x| x == id) {
                     Some(i) => drop(v.remove(i)),
-                    None => v.push(id.into()),
+                    None => v.push(id.clone()),
                 }
             }
             #[cfg(target_os = "linux")]
@@ -194,6 +194,7 @@ impl App {
     fn tune_catch(&mut self, m: Modifiers, k: Key) {
         let Some(a) = self.tune_action() else { return };
         let was = self.cfg.keys_of(a);
+        let mine = self.scripts.iter().find(|s| s.key() == Some((m, k))).map(|s| s.nombre.clone());
         let owner = self.cfg.action(m, k).filter(|o| *o != a && self.cfg.keys_of(*o).contains(&(m, k)));
         let Some(Tune { what: What::Keys { wait, clash, no, .. }, .. }) = &mut self.tune else { return };
         let (key, more) = if let Some((key, other, more)) = *clash {
@@ -226,6 +227,10 @@ impl App {
             }
             if let Some(s) = taken(m, k) {
                 *no = Some(s.into());
+                return;
+            }
+            if let Some(s) = mine {
+                *no = Some(format!("{} es de tu script «{s}»", shown((m, k))));
                 return;
             }
             *wait = None;
@@ -262,7 +267,7 @@ impl App {
                     .map(|a| Line { end: self.cfg.keys_of(a).iter().map(|k| shown(*k)).collect::<Vec<_>>().join("   "), own: self.cfg.changed(a), ..row(ACTIONS.iter().find(|x| x.0 == a).unwrap().3) })
                     .collect(),
             ),
-            What::Items => ("Elementos del menú contextual", "Espacio: poner o quitar   Esc: cerrar", ITEMS.iter().map(|i| Line { icon: Some(Icon::Tool(i.2)), on: Some(self.item(i.0)), ..row(i.1) }).collect()),
+            What::Items(v) => ("Elementos del menú contextual", "Espacio: poner o quitar   Esc: cerrar", v.iter().map(|i| Line { icon: i.icon.clone(), on: Some(self.item(&i.id)), end: i.from.clone(), ..row(&i.text) }).collect()),
             #[cfg(target_os = "linux")]
             What::Themes(v) => (
                 "Iconos",

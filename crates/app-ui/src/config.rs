@@ -89,6 +89,8 @@ pub enum Action {
     ShelfClear,
     Keys,
     MenuItems,
+    Scripts,
+    Licences,
     Forget,
     #[cfg(target_os = "linux")]
     Dolphin,
@@ -156,6 +158,8 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::ShelfClear, "bandeja_vaciar", "", "Vaciar la bandeja"),
     (Action::Keys, "atajos", "", "Atajos de teclado"),
     (Action::MenuItems, "elementos_menu", "", "Elementos del menú contextual"),
+    (Action::Scripts, "scripts", "", "Tus scripts del menú contextual"),
+    (Action::Licences, "licencias", "", "Licencias de lo que lleva dentro el programa"),
     (Action::Forget, "olvidar_frecuentes", "", "Olvidar las carpetas y los archivos frecuentes"),
     #[cfg(target_os = "linux")]
     (Action::Dolphin, "lugares_dolphin", "", "Importar los lugares de Dolphin"),
@@ -353,7 +357,7 @@ pub fn plain(m: Modifiers) -> Modifiers {
     Modifiers { alt: m.alt, ctrl: m.ctrl || m.command, shift: m.shift, mac_cmd: false, command: false }
 }
 
-fn parse_key(s: &str) -> Option<Shortcut> {
+pub fn parse_key(s: &str) -> Option<Shortcut> {
     let mut m = Modifiers::NONE;
     let mut parts: Vec<&str> = s.split('+').map(str::trim).collect();
     let k = parts.pop()?;
@@ -400,7 +404,7 @@ pub fn shown((m, k): Shortcut) -> String {
 }
 
 /// Un atajo, como se escribe en `config.toml`.
-fn written((m, k): Shortcut) -> String {
+pub fn written((m, k): Shortcut) -> String {
     format!("{}{}{}{}", if m.ctrl { "Ctrl+" } else { "" }, if m.alt { "Alt+" } else { "" }, if m.shift { "Shift+" } else { "" }, k.name())
 }
 
@@ -469,13 +473,16 @@ pub struct Prefs {
     pub iconos_tema: Option<String>,
     /// Los elementos del menu que no estan como vienen: quitados o puestos.
     pub menu_cambiado: Vec<String>,
+    /// Las opciones de otros programas que se han visto en Windows, para poder quitarlas.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub menu_visto: Vec<String>,
     /// En la vista detallada, una fila mas clara y otra mas oscura.
     pub filas_alternas: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), filas_alternas: true }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true }
     }
 }
 

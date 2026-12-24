@@ -21,6 +21,39 @@ pub enum Sub {
     #[cfg(target_os = "linux")]
     Every(Vec<PathBuf>),
     Sort,
+    /// Lo que otros han puesto en un mismo submenu.
+    Group(Vec<Other>, Vec<PathBuf>),
+    /// Las opciones del Explorador: se le preguntan al abrirlo.
+    #[cfg(windows)]
+    Ask(Vec<PathBuf>),
+    #[cfg(windows)]
+    Shell(Vec<platform::shell_menu::Item>),
+}
+
+/// Algo del menu que no es nuestro: un script del usuario o lo que añade otro programa.
+#[derive(Clone)]
+pub struct Other {
+    id: String,
+    group: String,
+    text: String,
+    key: String,
+    icon: Option<Icon>,
+    what: Extra,
+}
+#[derive(Clone)]
+enum Extra {
+    Script(usize),
+    #[cfg(target_os = "linux")]
+    Service(Box<Program>),
+}
+
+/// Un elemento, para la lista de los ajustes.
+pub struct Listed {
+    pub id: String,
+    pub text: String,
+    pub icon: Option<Icon>,
+    /// De donde sale, si no es nuestro.
+    pub from: String,
 }
 
 enum What {
@@ -34,7 +67,7 @@ enum What {
 
 struct Row {
     /// De los que se pueden quitar en los ajustes. Vacio: siempre esta.
-    id: &'static str,
+    id: String,
     text: String,
     key: String,
     icon: Option<Icon>,
@@ -54,6 +87,11 @@ struct Level {
     /// La fila del nivel anterior de la que sale, y donde empieza ese nivel.
     from: usize,
     left: f32,
+    /// Espera la respuesta del Explorador, y si se ha abierto con el teclado.
+    #[cfg(windows)]
+    asked: bool,
+    #[cfg(windows)]
+    keys: bool,
 }
 
 /// Como se abre un archivo que se puede ejecutar.
@@ -75,14 +113,14 @@ pub struct Menu {
 }
 
 fn row(text: impl Into<String>, cmds: Vec<Cmd>) -> Row {
-    Row { id: "", text: text.into(), key: String::new(), icon: None, on: false, what: What::Do(cmds) }
+    Row { id: String::new(), text: text.into(), key: String::new(), icon: None, on: false, what: What::Do(cmds) }
 }
 fn sub(text: &str, s: Sub) -> Row {
     Row { what: What::Sub(s), ..row(text, Vec::new()) }
 }
 /// Un elemento que se puede quitar o poner.
 fn it(id: &'static str, r: Row) -> Row {
-    Row { id, icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
+    Row { id: id.into(), icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
 }
 /// Los elementos: el identificador, que es lo que se guarda; el nombre; el icono, y si estan puestos mientras no se diga otra cosa.
 pub const ITEMS: [(&str, &str, Tool, bool); 30] = [
@@ -121,7 +159,7 @@ pub const ITEMS: [(&str, &str, Tool, bool); 30] = [
 /// Quita lo que no se quiere, y las rayas que se queden sin nada que separar.
 fn tidy(rows: Vec<Row>, on: impl Fn(&str) -> bool) -> Vec<Row> {
     let mut v: Vec<Row> = Vec::new();
-    for r in rows.into_iter().filter(|r| r.id.is_empty() || on(r.id)) {
+    for r in rows.into_iter().filter(|r| r.id.is_empty() || on(&r.id)) {
         if !matches!(r.what, What::Line) || v.last().is_some_and(|l| !matches!(l.what, What::Line)) {
             v.push(r);
         }
@@ -132,13 +170,17 @@ fn tidy(rows: Vec<Row>, on: impl Fn(&str) -> bool) -> Vec<Row> {
     v
 }
 
+#[cfg(windows)]
+fn say(t: &str) -> Row {
+    Row { what: What::Say, ..row(t, Vec::new()) }
+}
 fn split() -> Row {
     Row { what: What::Line, ..row("", Vec::new()) }
 }
 
 impl Level {
     fn new(rows: Vec<Row>, at: Pos2, from: usize) -> Self {
-        Self { rows, sel: None, at, rect: Rect::NOTHING, off: 0.0, reveal: true, from, left: f32::NAN }
+        Self { rows, sel: None, at, rect: Rect::NOTHING, off: 0.0, reveal: true, from, left: f32::NAN, #[cfg(windows)] asked: false, #[cfg(windows)] keys: false }
     }
     fn height(&self) -> f32 {
         self.rows.iter().map(|r| if matches!(r.what, What::Line) { GAP } else { ROW }).sum()
@@ -186,7 +228,8 @@ impl App {
 
     /// Si ese elemento del menu esta puesto.
     pub fn item(&self, id: &str) -> bool {
-        ITEMS.iter().any(|i| i.0 == id && i.3) != self.prefs.menu_cambiado.iter().any(|c| c == id)
+        let normal = ITEMS.iter().find(|i| i.0 == id).is_none_or(|i| i.3);
+        normal != self.prefs.menu_cambiado.iter().any(|c| c == id)
     }
 
     fn act_row(&self, id: &'static str, a: Action) -> Row {
@@ -219,7 +262,12 @@ impl App {
         let paths = c.selected();
         let one = c.cursor.filter(|i| c.sel.contains(i)).or(c.sel.first().copied()).and_then(|i| Some((c.path(i)?, c.entries[i].dir)));
         let local = |p: &Path| !core_remote::is_remote(p);
-        let Some((p, is_dir)) = one.filter(|_| !paths.is_empty()) else { return self.empty_menu(&dir) };
+        let Some((p, is_dir)) = one.filter(|_| !paths.is_empty()) else {
+            let mut v = self.empty_menu(&dir);
+            v.extend(self.others(&[(dir, true)], true));
+            v.extend(self.extra());
+            return v;
+        };
         let files = paths.iter().all(|p| !core_remote::is_remote(p)) || !is_dir && paths.len() == 1;
         let mut v = Vec::new();
         let zip = (!is_dir).then(|| arch::enter(&p)).flatten();
@@ -271,6 +319,7 @@ impl App {
         if is_dir {
             v.push(it("lugares", row("Añadir a Lugares", vec![Cmd::Favorite(p)])));
         }
+        v.extend(self.others(&self.chosen(), false));
         v.push(split());
         v.extend([("papelera", Action::Trash), ("borrar", Action::Delete)].map(|(t, a)| self.act_row(t, a)));
         v.extend(self.extra());
@@ -293,7 +342,6 @@ impl App {
         v.push(it("ordenar", sub("Ordenar por", Sub::Sort)));
         v.push(Row { on: hidden, ..self.act_row("ocultos", Action::Hidden) });
         v.push(self.act_row("actualizar", Action::Reload));
-        v.extend(self.extra());
         v
     }
 
@@ -301,6 +349,7 @@ impl App {
         let Some((p, is_dir)) = self.found() else { return Vec::new() };
         let Some(dir) = self.found_dir() else { return Vec::new() };
         let key = |a| self.cfg.key_text(a);
+        let more = self.others(&[(p.clone(), is_dir)], false);
         let mut v = vec![it("abrir", Row { key: "Intro".into(), ..row("Abrir", vec![Cmd::Found(false)]) }), it("ensenar", Row { key: "Ctrl+Intro".into(), ..row("Enseñar en su carpeta", vec![Cmd::Found(true)]) })];
         if !is_dir || cfg!(target_os = "linux") && !core_remote::is_remote(&p) {
             v.push(it("con", sub("Abrir con", Sub::With(vec![p]))));
@@ -315,7 +364,122 @@ impl App {
         }
         v.push(split());
         v.extend([("ruta", "Copiar la ruta", Action::CopyPath), ("bandeja", "Añadir a la bandeja", Action::ToShelf)].map(|(id, t, a)| it(id, Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) })));
+        v.extend(more);
         v
+    }
+
+    /// Los scripts del usuario y lo que añaden otros programas, con lo que comparte submenu junto.
+    fn others(&self, files: &[(PathBuf, bool)], here: bool) -> Vec<Row> {
+        if files.is_empty() || files.iter().any(|f| core_remote::is_remote(&f.0)) {
+            return Vec::new();
+        }
+        let paths: Vec<PathBuf> = files.iter().map(|f| f.0.clone()).collect();
+        #[cfg_attr(windows, allow(unused_mut))]
+        let mut all: Vec<Other> = self.scripts.iter().enumerate().filter(|s| s.1.fits(files)).map(|(i, s)| Other { id: s.id(), group: s.submenu.clone(), text: s.nombre.clone(), key: s.key().map(crate::config::shown).unwrap_or_default(), icon: Some(s.icon()), what: Extra::Script(i) }).collect();
+        #[cfg(target_os = "linux")]
+        {
+            use platform::apps::menus;
+            // Lo de comprimir es para lo elegido, no para la carpeta en la que se esta.
+            let ark = if here { Vec::new() } else { menus::ark(files.iter().all(|f| !f.1 && arch::enter(&f.0).is_some())) };
+            all.extend(ark.into_iter().chain(menus::for_files(&paths)).map(|s| Other { id: s.id, group: s.group, text: s.program.name.clone(), key: String::new(), icon: (!s.program.icon.is_empty()).then(|| Icon::Named(s.program.icon.clone())), what: Extra::Service(Box::new(s.program)) }));
+        }
+        let mut v: Vec<Row> = vec![split()];
+        let mut done: Vec<String> = Vec::new();
+        let on: Vec<Other> = all.into_iter().filter(|o| self.item(&o.id)).collect();
+        for o in &on {
+            if o.group.is_empty() {
+                v.push(Self::other(o, &paths));
+            } else if !done.contains(&o.group) {
+                done.push(o.group.clone());
+                let same: Vec<Other> = on.iter().filter(|x| x.group == o.group).cloned().collect();
+                v.push(Row { icon: o.icon.clone(), ..sub(&o.group, Sub::Group(same, paths.clone())) });
+            }
+        }
+        #[cfg(windows)]
+        if paths.iter().all(|p| p.parent() == paths[0].parent()) && !here {
+            v.push(Row { id: "windows".into(), icon: Some(Icon::Tool(Tool::With)), ..sub("Más opciones de Windows", Sub::Ask(paths)) });
+        }
+        #[cfg(target_os = "linux")]
+        let _ = here;
+        v
+    }
+
+    fn other(o: &Other, files: &[PathBuf]) -> Row {
+        let cmd = match &o.what {
+            Extra::Script(i) => Cmd::Script(*i, files.to_vec()),
+            #[cfg(target_os = "linux")]
+            Extra::Service(p) => Cmd::Service(p.clone(), files.to_vec()),
+        };
+        Row { key: o.key.clone(), icon: o.icon.clone(), ..row(o.text.clone(), vec![cmd]) }
+    }
+
+    /// Todo lo que puede salir en el menu.
+    pub fn listed(&self) -> Vec<Listed> {
+        let mut v: Vec<Listed> = ITEMS.iter().map(|i| Listed { id: i.0.into(), text: i.1.into(), icon: Some(Icon::Tool(i.2)), from: String::new() }).collect();
+        v.extend(self.scripts.iter().map(|s| Listed { id: s.id(), text: s.nombre.clone(), icon: Some(s.icon()), from: "tu script".into() }));
+        #[cfg(target_os = "linux")]
+        {
+            use platform::apps::menus;
+            let mut ark = menus::ark(true);
+            ark.dedup_by(|a, b| a.id == b.id);
+            let named = |i: &str| (!i.is_empty()).then(|| Icon::Named(i.into()));
+            v.extend(ark.into_iter().map(|s| Listed { icon: named(&s.program.icon), id: s.id, text: s.group, from: "Ark".into() }));
+            v.extend(menus::services().into_iter().map(|s| Listed { icon: named(&s.program.icon), id: s.id, text: s.program.name, from: if s.group.is_empty() { "de Dolphin".into() } else { format!("de Dolphin, en «{}»", s.group) } }));
+        }
+        #[cfg(windows)]
+        {
+            v.push(Listed { id: "windows".into(), text: "Más opciones de Windows".into(), icon: Some(Icon::Tool(Tool::With)), from: String::new() });
+            v.extend(self.prefs.menu_visto.iter().map(|t| Listed { id: format!("win:{t}"), text: t.clone(), icon: None, from: "de Windows".into() }));
+        }
+        v
+    }
+
+    /// Pregunta al Explorador, en otro hilo.
+    #[cfg(windows)]
+    fn shell_ask(&mut self, files: Vec<PathBuf>) {
+        self.shell = (self.shell.0 + 1, None);
+        let (n, tx, ctx) = (self.shell.0, self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::app::Msg::Shell(n, platform::shell_menu::ask(&files)));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Las opciones del Explorador, sin las que se han quitado.
+    #[cfg(windows)]
+    fn shell_rows(&self, v: &[platform::shell_menu::Item], top: bool) -> Vec<Row> {
+        let rows = v.iter().map(|i| {
+            if i.line {
+                split()
+            } else {
+                Row { id: if top { format!("win:{}", i.text) } else { String::new() }, ..if i.sub.is_empty() { row(i.text.clone(), vec![Cmd::ShellDo(i.id)]) } else { sub(&i.text, Sub::Shell(i.sub.clone())) } }
+            }
+        });
+        let v = tidy(rows.collect(), |id| self.item(id));
+        if v.is_empty() { vec![say("No hay ninguna")] } else { v }
+    }
+
+    /// Ha llegado la respuesta: ocupa el sitio del «Leyendo…».
+    #[cfg(windows)]
+    pub fn shell_came(&mut self, r: Result<platform::shell_menu::Asked, String>) {
+        let rows = match &r {
+            Ok(a) => {
+                for i in a.items.iter().filter(|i| !i.line) {
+                    if !self.prefs.menu_visto.contains(&i.text) && self.prefs.menu_visto.len() < 100 {
+                        self.prefs.menu_visto.push(i.text.clone());
+                    }
+                }
+                self.shell_rows(&a.items, true)
+            }
+            Err(e) => vec![say(&format!("No se pudo: {e}"))],
+        };
+        self.shell.1 = Some(r);
+        if let Some(l) = self.menu.as_mut().and_then(|m| m.levels.iter_mut().find(|l| l.asked)) {
+            (l.rows, l.sel, l.asked) = (rows, None, false);
+            if std::mem::take(&mut l.keys) {
+                l.step(1);
+            }
+        }
     }
 
     fn sub_rows(&self, s: &Sub) -> Vec<Row> {
@@ -337,6 +501,11 @@ impl App {
                 v.push(row("Elegir otro programa…", vec![Cmd::Choose(files[0].clone())]));
                 v
             }
+            Sub::Group(v, files) => v.iter().map(|o| Self::other(o, files)).collect(),
+            #[cfg(windows)]
+            Sub::Ask(_) => vec![say("Leyendo…")],
+            #[cfg(windows)]
+            Sub::Shell(v) => self.shell_rows(v, false),
             #[cfg(target_os = "linux")]
             Sub::Every(files) => platform::apps::every().into_iter().map(|a| with(a, files)).collect(),
             Sub::Sort => {
@@ -369,6 +538,12 @@ impl App {
                 new.left = left;
                 if keys {
                     new.step(1);
+                }
+                #[cfg(windows)]
+                if let Sub::Ask(files) = s {
+                    let files = files.clone();
+                    (new.asked, new.keys) = (true, keys);
+                    self.shell_ask(files);
                 }
                 self.menu.as_mut().unwrap().levels.push(new);
             }
@@ -420,7 +595,14 @@ impl App {
     }
 
     pub fn menu_box(&mut self, ui: &mut egui::Ui) {
-        let Some(mut m) = self.menu.take() else { return };
+        let Some(mut m) = self.menu.take() else {
+            // Cerrado sin elegir nada: el proceso que preguntaba ya no hace falta.
+            #[cfg(windows)]
+            if self.cmds.is_empty() {
+                self.shell.1 = None;
+            }
+            return;
+        };
         let (screen, accent) = (self.ctx.content_rect().shrink(4.0), self.cfg.accent);
         let icons = self.icons.clone();
         let pos = ui.input(|i| i.pointer.latest_pos());

@@ -12,6 +12,8 @@ pub mod dnd;
 pub mod gl;
 #[cfg(windows)]
 pub mod shell;
+#[cfg(windows)]
+pub mod shell_menu;
 #[cfg(target_os = "linux")]
 pub mod theme;
 #[cfg(windows)]
@@ -33,7 +35,7 @@ pub struct Drive {
     pub path: PathBuf,
     pub free: u64,
     pub total: u64,
-    /// En Linux, la particion. Si `path` esta vacio, no esta montada.
+    /// En Linux, la particion; en Windows, la letra si se puede expulsar. Si `path` esta vacio, no esta montada.
     pub device: String,
     /// Se puede sacar.
     pub eject: bool,
@@ -260,8 +262,9 @@ mod sys {
                 }
                 let label = String::from_utf16_lossy(&label[..label.iter().position(|c| *c == 0).unwrap_or(0)]);
                 let name = if label.is_empty() { format!("Disco ({})", &root[..2]) } else { format!("{label} ({})", &root[..2]) };
-                Drive { name, path: root.into(), free, total, device: String::new(), eject: false }
+                Drive { name, path: root.clone().into(), free, total, device: if crate::shell_menu::removable(std::path::Path::new(&root)) { root.clone() } else { String::new() }, eject: false }
             })
+            .map(|d| Drive { eject: !d.device.is_empty(), ..d })
             .collect()
     }
 

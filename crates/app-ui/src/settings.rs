@@ -32,6 +32,8 @@ enum Set {
     #[cfg(target_os = "linux")]
     Theme,
     MenuItems,
+    Scripts,
+    Licences,
     Keys,
     FoundDirs,
     Hidden,
@@ -103,8 +105,8 @@ impl App {
         }
         #[cfg(target_os = "linux")]
         r.push((Set::Dolphin, "Barra lateral", "Importar los lugares de Dolphin".into(), Val::Open(String::new())));
-        r.extend([(Set::MenuItems, "Menú y teclado", "Elementos del menú contextual".into(), Val::Open(String::new())), (Set::Keys, "Menú y teclado", "Atajos de teclado".into(), Val::Open(String::new()))]);
-        r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new()))]);
+        r.extend([(Set::MenuItems, "Menú y teclado", "Elementos del menú contextual".into(), Val::Open(String::new())), (Set::Scripts, "Menú y teclado", "Tus scripts: añadir órdenes propias al menú".into(), Val::Open(match self.scripts.len() { 0 => String::new(), n => n.to_string() })), (Set::Keys, "Menú y teclado", "Atajos de teclado".into(), Val::Open(String::new()))]);
+        r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new())), (Set::Licences, "Lo demás", "Licencias de lo que lleva dentro el programa".into(), Val::Open(String::new()))]);
         r
     }
 
@@ -172,7 +174,9 @@ impl App {
             }
             #[cfg(target_os = "linux")]
             Set::Theme => self.tune = Some(Tune::themes(&self.prefs)),
-            Set::MenuItems => self.tune = Some(Tune::items()),
+            Set::MenuItems => self.tune = Some(Tune::items(self)),
+            Set::Scripts => self.editor = Some(Default::default()),
+            Set::Licences => self.about = Some(crate::about::About::new()),
             Set::Keys => self.tune = Some(Tune::keys()),
             #[cfg(target_os = "linux")]
             Set::Dolphin => self.import_places(),
@@ -296,7 +300,7 @@ impl App {
         if let Some((i, by)) = hit {
             self.settings = Some(i);
             self.change(rows[i].0, by);
-        } else if self.fonts.is_none() && self.tune.is_none() && ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !shown.response.rect.contains(p))) {
+        } else if self.fonts.is_none() && self.tune.is_none() && self.editor.is_none() && self.about.is_none() && ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !shown.response.rect.contains(p))) {
             self.settings = None;
         }
     }

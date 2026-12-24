@@ -34,8 +34,8 @@ pub enum Item {
 #[derive(Clone, Copy)]
 pub enum Order {
     Act(Action),
+    Script(usize),
     /// Su puesto entre los discos.
-    #[cfg(target_os = "linux")]
     Disk(usize, crate::app::Disk),
 }
 
@@ -180,6 +180,13 @@ impl App {
 
     fn fill_finder(&mut self) {
         let here = self.tab().dir().to_path_buf();
+        // Los scripts que valen para lo elegido, por si se van a listar las ordenes.
+        let mine: Vec<_> = if self.finder.as_ref().is_some_and(|f| f.mode == Mode::Commands && f.made.as_ref() != Some(&f.text)) && !self.scripts.is_empty() {
+            let now = self.chosen();
+            self.scripts.iter().enumerate().filter(|s| s.1.fits(&now)).map(|(i, s)| (Order::Script(i), s.nombre.clone(), s.key().map(crate::config::shown).unwrap_or_default())).collect()
+        } else {
+            Vec::new()
+        };
         let Some(f) = &mut self.finder else { return };
         if let Some(s) = &f.search {
             s.query(f.text.trim());
@@ -245,15 +252,20 @@ impl App {
         } else {
             let q = plain(&f.text);
             let all = ACTIONS.iter().filter(|a| a.0 != Action::Commands).map(|a| (Order::Act(a.0), a.3.to_string(), self.cfg.key_text(a.0)));
-            #[cfg(target_os = "linux")]
             let all = {
                 use crate::app::Disk;
                 let disks = self.drives.iter().enumerate().filter(|d| !d.1.device.is_empty()).flat_map(|(i, d)| {
                     let on = !d.path.as_os_str().is_empty();
-                    let v = [(!on, Disk::Mount, "Montar"), (on && d.path.as_os_str() != "/", Disk::Unmount, "Desmontar"), (d.eject, Disk::Eject, "Expulsar")];
+                    let v = [
+                        #[cfg(target_os = "linux")]
+                        (!on, Disk::Mount, "Montar"),
+                        #[cfg(target_os = "linux")]
+                        (on && d.path.as_os_str() != "/", Disk::Unmount, "Desmontar"),
+                        (d.eject && (on || cfg!(target_os = "linux")), Disk::Eject, "Expulsar"),
+                    ];
                     v.into_iter().filter(|x| x.0).map(move |(_, what, t)| (Order::Disk(i, what), format!("{t} «{}»", d.name), String::new()))
                 });
-                all.chain(disks)
+                all.chain(disks).chain(mine)
             };
             let mut v: Vec<(i32, Item)> = all.filter_map(|(act, text, key)| Some((fuzzy(&q, &plain(&text))?, Item::Do { act, text, key }))).collect();
             v.sort_by_key(|x| -x.0);
@@ -408,7 +420,7 @@ impl App {
             Item::Place { path, .. } => Cmd::Visit { side, path: path.clone(), dir: true, show: false },
             Item::Path { path, dir } => Cmd::Visit { side, path: path.clone(), dir: *dir, show },
             Item::Do { act: Order::Act(a), .. } => Cmd::Do(*a),
-            #[cfg(target_os = "linux")]
+            Item::Do { act: Order::Script(i), .. } => Cmd::Script(*i, self.chosen().into_iter().map(|x| x.0).collect()),
             Item::Do { act: Order::Disk(i, what), .. } => match self.drives.get(*i) {
                 Some(d) => Cmd::Disk(*what, d.device.clone()),
                 None => return,

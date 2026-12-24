@@ -8,6 +8,9 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[path = "service_menus.rs"]
+pub mod menus;
+
 /// Un programa instalado.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Program {

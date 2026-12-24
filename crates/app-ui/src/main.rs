@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! DOCFiles: columnas, pestanas, uno o dos paneles, y operaciones con cola, papelera y marcha atras.
 
+mod about;
 mod app;
 mod bulk;
 mod config;
@@ -11,6 +12,7 @@ mod net;
 mod panels;
 mod paper;
 mod preview;
+mod scripts;
 mod settings;
 mod side;
 mod start;
@@ -23,6 +25,11 @@ mod views;
 use eframe::egui;
 
 fn main() {
+    // El proceso que pregunta al sistema por las opciones de otros programas no abre ventana.
+    #[cfg(windows)]
+    if platform::shell_menu::serve() {
+        return;
+    }
     let t0 = std::time::Instant::now();
     start::memory();
     let draw = start::choose();

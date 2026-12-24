@@ -6,7 +6,6 @@ use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Rect, ScrollArea, Sens
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Cmd};
-#[cfg(target_os = "linux")]
 use crate::app::Disk;
 use crate::config::Action;
 use crate::icons::{Icon, Tool};
@@ -124,7 +123,7 @@ impl App {
                 v
             }
             "recientes" => self.frequent.recent(true, 6).into_iter().map(|p| Entry { name: name_of(p), path: p.into(), icon: if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None, disk: Default::default() }).collect(),
-            _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(if d.device.is_empty() { d.path.clone() } else { "/".into() }) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) }).collect(),
+            _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(if d.device.is_empty() || cfg!(windows) { d.path.clone() } else { "/".into() }) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) }).collect(),
         }
     }
 
@@ -300,8 +299,8 @@ impl App {
             if !trash && !far(&e.path) && ui.button("Abrir terminal aquí").clicked() {
                 self.cmds.push(Cmd::Terminal(e.path.clone()));
             }
-            #[cfg(target_os = "linux")]
             if !e.disk.0.is_empty() && e.path != Path::new("/") {
+                #[cfg(target_os = "linux")]
                 if ui.button("Desmontar").clicked() {
                     self.cmds.push(Cmd::Disk(Disk::Unmount, e.disk.0.clone()));
                 }

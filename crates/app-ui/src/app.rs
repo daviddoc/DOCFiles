@@ -55,10 +55,14 @@ pub enum Msg {
     /// Lo que se va a renombrar en bloque.
     Bulk(u64, crate::bulk::Loaded),
     /// Una particion que se ha pedido montar, soltar o sacar: en que panel abrirla, y donde ha quedado.
-    #[cfg(target_os = "linux")]
     Mounted(Option<usize>, Result<Option<PathBuf>, String>, &'static str),
     /// Lo soltado en la barra lateral: las carpetas, en que puesto y si habia algo mas.
     Placed(Vec<PathBuf>, usize, bool),
+    /// Un script que ha acabado, con lo que ha ido mal, y si iba en una terminal.
+    Scripted(String, Option<String>, bool),
+    /// Las opciones de otros programas del Explorador, para la pregunta que lleva ese numero.
+    #[cfg(windows)]
+    Shell(u64, Result<platform::shell_menu::Asked, String>),
     /// Las dos carpetas, comparadas.
     Compared(u64, Result<core_ops::Report, String>),
     /// Las fechas de unas fotos, y si son las ultimas.
@@ -116,12 +120,18 @@ pub enum Cmd {
     Terminal(PathBuf),
     #[cfg(target_os = "linux")]
     Run(PathBuf, Launch),
+    /// Lo que otro programa ha puesto en el menu.
+    #[cfg(target_os = "linux")]
+    Service(Box<platform::apps::Program>, Vec<PathBuf>),
+    Script(usize, Vec<PathBuf>),
+    /// Lo elegido en las opciones del Explorador.
+    #[cfg(windows)]
+    ShellDo(u32),
     PasteInto(PathBuf),
     /// Abrir lo elegido en el buscador, o enseñarlo en su carpeta.
     Found(bool),
     /// Hacer algo con ello sin cerrarlo.
     FoundDo(Action),
-    #[cfg(target_os = "linux")]
     Disk(Disk, String),
     /// Lo soltado sobre un lugar no va dentro: se pone detras.
     Beside,
@@ -132,10 +142,11 @@ pub enum Cmd {
 }
 
 /// Lo que se le hace a una particion.
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, PartialEq)]
 pub enum Disk {
+    #[cfg(target_os = "linux")]
     Mount,
+    #[cfg(target_os = "linux")]
     Unmount,
     Eject,
 }
@@ -192,6 +203,12 @@ pub struct App {
     pub icons: std::rc::Rc<Icons>,
     pub fonts: Option<crate::settings::Fonts>,
     pub tune: Option<crate::tune::Tune>,
+    pub scripts: Vec<crate::scripts::Script>,
+    pub editor: Option<crate::scripts::Editor>,
+    pub about: Option<crate::about::About>,
+    /// La pregunta al Explorador por sus opciones: su numero y, cuando llega, la respuesta.
+    #[cfg(windows)]
+    pub shell: (u64, Option<Result<platform::shell_menu::Asked, String>>),
     /// Al terminar de montar un disco, buscar en el.
     pub search_there: bool,
     /// Las letras del sistema, cuando se han pedido.
@@ -296,7 +313,7 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, t0: Instant) -> Self {
-        let cfg = Config::load();
+        let mut cfg = Config::load();
         let s = cfg.session();
         crate::view::style(&cc.egui_ctx, cfg.accent);
         let mut prefs = s.ajustes.clone();
@@ -326,6 +343,10 @@ impl App {
             .collect();
         let mut focus = s.foco;
         core_remote::init(cfg.dir.as_deref());
+        let scripts = crate::scripts::load(cfg.dir.as_deref()).unwrap_or_else(|e| {
+            cfg.notices.push(e);
+            Vec::new()
+        });
         std::thread::spawn(core_remote::sweep);
         let arg = std::env::args_os().nth(1).map(|a| a.to_str().and_then(core_remote::clean).map_or_else(|| tidy(Path::new(&a)), |c| c.0));
         let start = prefs.inicio.clone().unwrap_or_else(home);
@@ -418,7 +439,7 @@ impl App {
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, search_there: false, families: Vec::new(), settings_moved: false,
+            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, #[cfg(windows)] shell: (0, None), search_there: false, families: Vec::new(), settings_moved: false,
             drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
@@ -525,7 +546,18 @@ impl App {
                 }
                 Msg::Compared(id, r) => self.compared(id, r),
                 Msg::Placed(dirs, at, odd) => self.placed(dirs, at, odd),
-                #[cfg(target_os = "linux")]
+                Msg::Scripted(name, None, console) => {
+                    if !console {
+                        self.note(format!("Terminado: «{name}»"));
+                    }
+                }
+                Msg::Scripted(name, Some(e), _) => self.note(format!("«{name}» no ha ido bien: {e}")),
+                #[cfg(windows)]
+                Msg::Shell(n, r) => {
+                    if n == self.shell.0 && self.menu.is_some() {
+                        self.shell_came(r);
+                    }
+                }
                 Msg::Mounted(side, r, said) => match r {
                     Err(e) => {
                         self.search_there = false;
@@ -885,7 +917,7 @@ impl App {
         // La letra que contesta a una pregunta no es tambien el principio de un filtro.
         let asked = self.drop_menu.is_some() || self.confirm.is_some() || self.settings.is_some();
         let mut used = false;
-        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some() || a.compare.is_some() || a.mark_edit.is_some() || a.fonts.is_some();
+        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some() || a.compare.is_some() || a.mark_edit.is_some() || a.fonts.is_some() || a.editor.is_some() || a.about.is_some();
         let before = boxed(self);
         for p in keys {
             if !before && boxed(self) {
@@ -989,6 +1021,10 @@ impl App {
             // Una letra suelta con un filtro a medias es del filtro, aunque sea un atajo.
             if let Some(a) = self.cfg.action(m, k).filter(|_| !typing || m.ctrl || m.alt || k.name().chars().count() > 1 && !matches!(k, Key::Space | Key::Tab)) {
                 self.act(a);
+                used = true;
+                continue;
+            }
+            if self.script_key((crate::config::plain(m), k)) {
                 used = true;
                 continue;
             }
@@ -1529,8 +1565,10 @@ impl App {
             Action::ShelfCopy => self.run(Cmd::Unload(Kind::Copy)),
             Action::ShelfMove => self.run(Cmd::Unload(Kind::Move)),
             Action::ShelfClear => self.run(Cmd::Unshelve(None)),
+            Action::Scripts => self.editor = Some(Default::default()),
+            Action::Licences => self.about = Some(crate::about::About::new()),
             Action::Keys => self.tune = Some(crate::tune::Tune::keys()),
-            Action::MenuItems => self.tune = Some(crate::tune::Tune::items()),
+            Action::MenuItems => self.tune = Some(crate::tune::Tune::items(self)),
             Action::Forget => self.run(Cmd::Forget),
             #[cfg(target_os = "linux")]
             Action::Dolphin => self.import_places(),
@@ -1607,32 +1645,47 @@ impl App {
             }
             #[cfg(target_os = "linux")]
             Cmd::Run(p, how) => self.launch(&p, how),
+            #[cfg(target_os = "linux")]
+            Cmd::Service(p, files) => {
+                if let Err(e) = platform::apps::launch(&p, &files) {
+                    self.note(format!("No se pudo hacer «{}»: {e}", p.name));
+                }
+            }
+            Cmd::Script(i, files) => self.run_script(i, files),
+            #[cfg(windows)]
+            Cmd::ShellDo(id) => {
+                if let Some(Ok(a)) = self.shell.1.take() {
+                    a.choose(id);
+                }
+            }
             Cmd::PasteInto(d) => self.paste_into(d),
             Cmd::Found(show) => self.found_open(show),
             Cmd::FoundDo(a) => self.found_do(a),
-            #[cfg(target_os = "linux")]
             Cmd::Disk(what, dev) => {
                 let old = self.drives.iter().find(|d| d.device == dev).map(|d| d.path.clone()).unwrap_or_default();
-                if what != Disk::Mount && !old.as_os_str().is_empty() {
+                let mount = what != Disk::Eject && cfg!(target_os = "linux") && old.as_os_str().is_empty();
+                if !mount && !old.as_os_str().is_empty() {
                     // Que no seamos nosotros quienes lo tienen abierto.
                     self.quick = false;
                     let home = platform::places().into_iter().next().map_or_else(|| "/".into(), |p| p.path);
                     let l = &self.loader;
                     self.layout.tabs_mut().filter(|t| t.dir().starts_with(&old)).for_each(|t| t.go(&home, &home, l));
                 }
-                self.note(match what {
-                    Disk::Mount => "Montando…",
-                    _ => "Terminando de escribir y soltando…",
-                });
+                self.note(if mount { "Montando…" } else { "Terminando de escribir y soltando…" });
                 let (tx, ctx, side) = (self.tx.clone(), self.ctx.clone(), self.focus);
                 std::thread::spawn(move || {
+                    #[cfg(target_os = "linux")]
                     use platform::disks;
+                    #[cfg(windows)]
+                    use platform::shell_menu as disks;
                     let (r, said) = match what {
+                        #[cfg(target_os = "linux")]
                         Disk::Mount => (disks::mount(&dev).map(Some), "Montado"),
+                        #[cfg(target_os = "linux")]
                         Disk::Unmount => (disks::unmount(&dev).map(|()| None), "Desmontado"),
                         Disk::Eject => (disks::eject(&dev).map(|()| None), "Ya se puede sacar"),
                     };
-                    let _ = tx.send(Msg::Mounted((what == Disk::Mount).then_some(side), r, said));
+                    let _ = tx.send(Msg::Mounted(mount.then_some(side), r, said));
                     ctx.request_repaint();
                 });
             }
@@ -2048,7 +2101,7 @@ impl eframe::App for App {
             raw.events = e;
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
-        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() || self.compare.is_some() || self.mark_edit.is_some() || self.fonts.is_some() {
+        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() || self.compare.is_some() || self.mark_edit.is_some() || self.fonts.is_some() || self.editor.is_some() || self.about.is_some() {
             // egui pasa al cuadro siguiente al acabar el fotograma: lo tecleado detras del tabulador espera a que lo haya hecho.
             if let Some(i) = raw.events.iter().position(|e| matches!(e, egui::Event::Key { key: Key::Tab, pressed: true, .. })) {
                 let (later, now) = raw.events.split_off(i + 1).into_iter().partition(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { .. }));

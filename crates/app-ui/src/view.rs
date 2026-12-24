@@ -187,6 +187,8 @@ impl App {
         self.finder_box(ui, main);
         self.settings_box(ui, main);
         self.tune_box(ui, main);
+        self.script_box(ui, main);
+        self.about_box(ui, main);
         self.connect_box(ui, main);
         self.bulk_box(ui, main);
         self.compare_box(ui, main);
