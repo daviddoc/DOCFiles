@@ -391,7 +391,7 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Fotos y documentos dañados a propósito, byte a byte | Ningún fallo del programa |
 | Permisos de una carpeta con todo lo de dentro, y deshacerlo | Correcto, también sin ser administrador. Los enlaces no se tocan |
 | Deshacer cambios de datos en varios archivos | Quedan idénticos a los de antes |
-| Tamaño del ejecutable de Linux | 18,2 MB |
+| Tamaño del ejecutable | 18,1 MB en Linux y 19,99 MB en Windows, de los 20 previstos |
 
 ### Versión 0.12.1 (ayuda con `F1`)
 
@@ -434,7 +434,7 @@ Con `xdg-desktop-portal` 1.18.4, indicándole a mano la carpeta que las versione
 | Matar la ventana a medias | Se abre el cuadro de KDE |
 | Desde que se pide hasta que se ve la ventana | 0,2 s |
 | Memoria privada de la ventana, y del proceso que atiende | 43 MB y 1 MB |
-| Tamaño del ejecutable de Linux | 18,2 MB |
+| Tamaño del ejecutable | 18,1 MB en Linux y 19,99 MB en Windows, de los 20 previstos |
 
 ### Versión 0.9.0 (menús de otros programas y scripts)
 
