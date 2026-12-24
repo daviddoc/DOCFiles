@@ -465,7 +465,8 @@ pub fn read(b: &[u8]) -> Meta {
     if let Some((w, h)) = size {
         // Girada, como se ve.
         let (w, h) = if turn(b, k).is_some_and(|t| t >= 5) && k != Kind::Heic { (h, w) } else { (w, h) };
-        m.rows.push(("Medidas", format!("{w} × {h} ({} megapíxeles)", short(f64::from(w) * f64::from(h) / 1e6))));
+        let n = f64::from(w) * f64::from(h) / 1e6;
+        m.rows.push(("Medidas", if n < 0.95 { format!("{w} × {h}") } else { format!("{w} × {h} ({} megapíxeles)", short(n)) }));
     }
     let taken = tiff.as_ref().and_then(Tiff::taken);
     if let Some((d, _)) = taken.filter(|_| k == Kind::Tiff) {
@@ -613,7 +614,7 @@ mod tests {
         let m = read(&jpeg());
         let (a, o) = m.place.unwrap();
         assert!((a - 41.65225).abs() < 1e-4 && (o + 4.725).abs() < 1e-4, "{a} {o}");
-        assert!(m.rows.contains(&("Cámara", "Canon".into())) && m.rows[0].1.starts_with("24 × 40"), "{:?}", m.rows);
+        assert!(m.rows.contains(&("Cámara", "Canon".into())) && m.rows[0].1 == "24 × 40", "{:?}", m.rows);
         assert_eq!(m.fields, [(Field::Taken, "15/07/2024 18:30:05".into())]);
         assert_eq!(m.clean, [Clean::Place, Clean::All]);
         assert_eq!(m.carries, ["ubicación", "cámara", "fecha", "un vídeo corto", "comentarios", "textos añadidos por programas"]);

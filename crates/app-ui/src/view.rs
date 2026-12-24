@@ -48,6 +48,8 @@ pub fn style(ctx: &egui::Context, accent: Color32) {
         w.corner_radius = 0.into();
         w.expansion = 0.0;
     }
+    // Siempre el oscuro: con Windows en claro, egui pone los botones y las casillas de su otro tema, que aqui no se leen.
+    ctx.set_theme(egui::Theme::Dark);
     ctx.set_visuals(v);
     ctx.all_styles_mut(|s| s.animation_time = 0.0);
 }

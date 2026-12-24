@@ -372,5 +372,5 @@ Get-Content "$dir\sesion.toml" -Encoding utf8 | Select-String 'menu_visto'
 $ex.Quit()
 $texto = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\target\release\docfiles.exe"))
 Comprobar 'No necesita Visual C++' ($texto -notmatch '(?i)vcruntime140|msvcp140')
-"Tamano: $([math]::Round((Get-Item target\release\docfiles.exe).Length / 1MB, 1)) MB"
+"Tamano: $([math]::Round((Get-Item target\release\docfiles.exe).Length / 1MB, 2)) MB"
 if ($fallos) { throw "Han fallado: $($fallos -join ', ')" }
