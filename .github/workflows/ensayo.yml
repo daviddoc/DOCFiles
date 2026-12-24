@@ -1,0 +1,12 @@
+name: Ensayo
+on:
+  push:
+    branches: ['ensayo-*']
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build -p platform --example salto
+      - shell: pwsh
+        run: ./pruebas/ensayo.ps1

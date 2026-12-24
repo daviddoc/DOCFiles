@@ -253,8 +253,14 @@ fn text(h: HWND) -> Option<String> {
     let n = ask(h, WM_GETTEXT, b.len(), b.as_mut_ptr() as isize)?;
     Some(String::from_utf16_lossy(&b[..n.min(b.len())]))
 }
+fn how() -> String { std::env::var("SALTO").unwrap_or_default() }
 fn write(h: HWND, t: &str) -> bool {
     let w = HSTRING::from(t);
+    match how().split('-').next().unwrap() {
+        "sel" => { ask(h, 0xB1, 0, -1); return ask(h, 0xC2, 1, w.as_ptr() as isize).is_some(); }
+        "char" => { ask(h, 0xB1, 0, -1); ask(h, 0xC2, 1, HSTRING::new().as_ptr() as isize); for c in t.encode_utf16() { ask(h, WM_CHAR, c as usize, 1); } return true; }
+        _ => {}
+    }
     ask(h, WM_SETTEXT, 0, w.as_ptr() as isize).is_some_and(|r| r != 0)
 }
 
@@ -264,7 +270,7 @@ pub fn jump(dialog: HWND, to: &Path) -> Said {
     let Some(n) = spot(dialog) else { return no() };
     let Some(old) = text(n.edit) else { return no() };
     let path = to.display().to_string();
-    if n.folder {
+    if n.folder && how() == "set" {
         return if write(n.edit, &path) && text(n.edit).as_deref() == Some(&path) { Said::Written(to.into()) } else { no() };
     }
     // Con la barra al final no hay duda de que es una carpeta, y no el nombre con el que guardar.
@@ -276,6 +282,12 @@ pub fn jump(dialog: HWND, to: &Path) -> Said {
     // SAFETY: como si se pulsara el boton de aceptar.
     unsafe {
         let ok = GetDlgItem(Some(dialog), IDOK.0).unwrap_or_default();
+        if how().ends_with("-ret") {
+            let _ = PostMessageW(Some(n.edit), WM_KEYDOWN, WPARAM(13), LPARAM(1));
+            let _ = PostMessageW(Some(n.edit), WM_KEYUP, WPARAM(13), LPARAM(1));
+        } else if how().ends_with("-clic") {
+            let _ = PostMessageW(Some(ok), BM_CLICK, WPARAM(0), LPARAM(0));
+        } else
         if PostMessageW(Some(dialog), WM_COMMAND, WPARAM(IDOK.0 as usize), LPARAM(ok.0 as isize)).is_err() {
             write(n.edit, &old);
             return no();
