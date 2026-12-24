@@ -33,11 +33,11 @@ pub fn words(path: &Path, first: usize, last: usize, dirs: &[PathBuf]) -> Vec<Ve
         if let Ok((out, _)) = tools::run(&exe, &[&args[..], &[path.as_os_str(), OsStr::new("-")]].concat(), &|| false) {
             v = parse(&String::from_utf8_lossy(&out));
         }
-    } else {
-        #[cfg(windows)]
-        {
-            v = own::words(path, first, last);
-        }
+    }
+    // El `pdftotext` que trae Git para Windows es otro, y no sabe decir donde esta cada palabra.
+    #[cfg(windows)]
+    if v.is_empty() {
+        v = own::words(path, first, last);
     }
     v.resize(n, Vec::new());
     v
@@ -325,6 +325,7 @@ mod tests {
         assert!(own[0].iter().any(|w| w.text.starts_with("Reuni")), "{own:?}");
         let Some(_) = tools::find("pdftotext", &[]) else { return };
         let pop = words(&sheet(), 0, 1, &[]);
+        assert_eq!(own.iter().flatten().count(), pop.iter().flatten().count());
         for (a, b) in own.iter().flatten().zip(pop.iter().flatten()) {
             assert_eq!(a.text, b.text);
             assert!(a.at.iter().zip(b.at).all(|(x, y)| (x - y).abs() < 0.02), "{a:?} {b:?}");

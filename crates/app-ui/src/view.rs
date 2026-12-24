@@ -117,6 +117,13 @@ impl App {
         let foot = full.with_min_y(full.bottom() - self.pick_height());
         let status = foot.with_max_y(foot.top()).with_min_y(foot.top() - BAR_H);
         // Con una sola pestaña posible no hace falta su barra.
+        if ui.data_mut(|d| d.remove_temp::<()>(crate::preview::bare())).is_some() {
+            let t = "Ese PDF no tiene texto que copiar";
+            if let Some(f) = &mut self.finder {
+                f.said = Some(t.into());
+            }
+            self.note(t);
+        }
         let tab_h = if self.picking() { 0.0 } else { TAB_H };
         let top = self.panels(ui, full.with_max_y(status.top()));
         let mut body = full.with_max_y(top);

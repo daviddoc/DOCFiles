@@ -55,6 +55,7 @@ Botón derecho en la barra, o `Ctrl+,` y «Qué botones tiene la barra». A la i
 - `Intro` añade, `Supr` quita, y `Ctrl+↑` y `Ctrl+↓` mueven. También se pueden arrastrar. Los cambios se ven en el momento.
 - «Separador» es una raya. «Hueco» lleva lo que tenga detrás hacia la derecha.
 - `F5` vuelve a los botones de siempre.
+- El cuadro de abrir y guardar usa la misma barra, sin los botones que allí no sirven; se cambia desde la ventana normal.
 - Lo que no quepa en una ventana estrecha queda en el botón `»` del final.
 
 ## Red

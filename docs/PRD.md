@@ -378,10 +378,10 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Prueba | Resultado |
 | --- | --- |
 | Elegir y copiar en código, Word, hoja de cálculo y PDF a dos columnas, en KDE | Correcto |
-| Leer el texto de cinco PDF en Windows sin Poppler, comparado con lo que da Poppler | Las mismas palabras en el mismo sitio |
-| Barra con 34 botones: añadir, quitar, mover, y en una ventana estrecha | Correcto |
+| El lector propio de PDF (el de Windows) con cinco archivos, comparado con Poppler en Linux | Las mismas palabras en el mismo sitio |
+| Barra con más de 30 botones: añadir, quitar, mover, y en una ventana estrecha | Correcto |
 | Memoria privada con esa barra, en KDE | 71 MB |
-| Tamaño del ejecutable | 18,3 MB en Linux y @WIN@ MB en Windows, de los 20 previstos |
+| Tamaño del ejecutable | 18,3 MB en Linux y 19,3 MB en Windows, de los 20 previstos |
 
 ### Versión 0.10.0 (selector de archivos), en el entorno de desarrollo
 

@@ -191,6 +191,10 @@ impl App {
             if resp.clicked() && can {
                 self.bar_go(w);
             }
+            if picking {
+                resp.on_hover_text(if key.is_empty() { name } else { format!("{name} ({key})") });
+                continue;
+            }
             resp.context_menu(|ui| {
                 if ui.button(format!("Quitar «{name}»")).clicked() {
                     remove = Some(*i);
@@ -219,7 +223,10 @@ impl App {
             });
             resp.on_hover_text("Los botones que no caben");
         }
-        bg.context_menu(|ui| self.bar_menu(ui));
+        // En el cuadro de abrir y guardar no se cambia.
+        if !picking {
+            bg.context_menu(|ui| self.bar_menu(ui));
+        }
         if let Some(i) = remove {
             let mut v = self.bar_ids();
             v.remove(i);

@@ -138,6 +138,11 @@ pub struct Look {
     pub spot: Option<Rect>,
 }
 
+/// Lo que se queria copiar de un PDF no tenia texto.
+pub fn bare() -> egui::Id {
+    egui::Id::unique("pdf sin texto")
+}
+
 /// Lo que esta sonando o viendose.
 enum Media {
     Audio(Player),
@@ -257,7 +262,11 @@ impl Look {
         }
         if let Some(t) = self.copying.as_ref().and_then(|r| r.try_recv().ok()) {
             self.copying = None;
-            self.ctx.copy_text(t);
+            if t.is_empty() {
+                self.ctx.data_mut(|d| d.insert_temp(bare(), ()));
+            } else {
+                self.ctx.copy_text(t);
+            }
         }
     }
     /// Hay texto elegido.
