@@ -225,6 +225,16 @@ $esc = [Environment]::GetFolderPath('Desktop'); New-Item -ItemType Directory "$e
 Teclas '^+f'; Teclas 'escritorio'; Foto '9-sitios'; Teclas '{ENTER}'; Teclas 'zz prueba'; Start-Sleep 1; Teclas '{ENTER}'; Start-Sleep 1; Teclas '^n'; Teclas 'aqui.txt{ENTER}'; Start-Sleep 1
 Comprobar 'Buscar en un sitio elegido' (Test-Path "$esc\zz sitio de prueba\aqui.txt")
 Copy-Item pruebas\muestras\pieza.stl "$esc\zz sitio de prueba"; Start-Sleep 1; Teclas '{HOME}'; Teclas '{DOWN}'; Teclas ' '; Start-Sleep 1; Foto '9-pieza'; Teclas ' '
+# El texto de un PDF se puede elegir, sin Poppler.
+New-Item -ItemType Directory "$a\texto" -Force | Out-Null; Copy-Item pruebas\muestras\hoja.pdf "$a\texto"; [System.Windows.Forms.Clipboard]::Clear()
+Teclas '^l'; Teclas "$a\texto{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas ' '; Start-Sleep 2; Teclas '^a'; Foto '9-texto'; Teclas '^c'; Start-Sleep 1
+Comprobar 'Copiar el texto de un PDF' ([System.Windows.Forms.Clipboard]::GetText() -match 'Reunion del anio')
+Teclas '{ESC}'; Teclas ' '
+# Quitar un boton de la barra y volver a los de siempre.
+Teclas '^k'; Teclas 'cambiar los botones'; Teclas '{ENTER}'; Teclas '{HOME}'; Teclas '{DELETE}'; Foto '9-barra'; Teclas '{ESC}'; Start-Sleep 2
+Comprobar 'Cambiar la barra' ([bool](Select-String -Path "$dir\sesion.toml" -Pattern '^barra = ' -Quiet))
+Teclas '^k'; Teclas 'cambiar los botones'; Teclas '{ENTER}'; Teclas '{F5}'; Teclas '{ESC}'; Start-Sleep 2
+Comprobar 'La barra de siempre' (-not (Select-String -Path "$dir\sesion.toml" -Pattern '^barra = ' -Quiet))
 # Un atajo cambiado desde los ajustes queda apuntado y sirve en el momento.
 Teclas '^,'; Teclas '{END}'; Teclas '{UP}'; Teclas '{UP}'; Teclas '{UP}'; Teclas '{ENTER}'; Teclas 'ocultos'; Teclas '{ENTER}'; Teclas '^j'; Foto '9-atajos'
 Comprobar 'Cambiar un atajo' ([bool](Select-String -Path "$dir\config.toml" -Pattern '^ocultos = "Ctrl\+J"' -Quiet))

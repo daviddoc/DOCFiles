@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.10.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.11.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -11,7 +11,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Uno o dos paneles: arrastra una pestaña al borde izquierdo o derecho.
 - Arrastrar archivos entre paneles, y hacia y desde otros programas (Windows y Linux con Wayland).
 - Las carpetas se actualizan solas cuando algo cambia en el disco.
-- Barra de botones: atrás, adelante, subir, inicio, dos paneles, vista previa, buscar y ajustes.
+- Barra de botones a tu gusto: cuáles salen, en qué orden y con qué separadores. Vale cualquier orden del programa y tus scripts.
 - Barra lateral por secciones (Lugares, Remotos, Recientes y Dispositivos) que se pliegan y se ocultan. Los lugares se arrastran para ordenarlos y se les puede cambiar el nombre. Se importan los de Dolphin, sin tocar Dolphin.
 - Los iconos del sistema: los de tu tema en Linux, con los colores de KDE, y los del Explorador en Windows. En Linux se puede elegir otro tema en los ajustes.
 - Letra y tamaño a tu gusto, por separado para la interfaz y para los paneles. DejaVu Sans Mono va incluida.
@@ -47,6 +47,15 @@ Las carpetas y los archivos frecuentes se guardan en `frecuentes.txt`, junto a l
 Al soltar archivos pregunta si copiar o mover; con `Ctrl` copia y con `Mayús` mueve. En Linux, si vienen de otro programa, puede preguntar aunque pulses la tecla.
 
 Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigue, y al final decides. Lo que sobrescribes va a la papelera; en un disco sin papelera se pierde.
+
+## La barra de botones
+
+Botón derecho en la barra, o `Ctrl+,` y «Qué botones tiene la barra». A la izquierda sale lo que se puede añadir (escribe para buscar) y a la derecha, lo que hay puesto.
+
+- `Intro` añade, `Supr` quita, y `Ctrl+↑` y `Ctrl+↓` mueven. También se pueden arrastrar. Los cambios se ven en el momento.
+- «Separador» es una raya. «Hueco» lleva lo que tenga detrás hacia la derecha.
+- `F5` vuelve a los botones de siempre.
+- Lo que no quepa en una ventana estrecha queda en el botón `»` del final.
 
 ## Red
 
@@ -96,7 +105,7 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 | PNG, JPG, WebP, GIF, BMP, SVG | La imagen | Nada |
 | Word, PowerPoint, LibreOffice, EPUB | Títulos, negritas, listas, tablas e imágenes, no las páginas exactas | Nada |
 | Excel, ODS, CSV | La cuadrícula, hoja por hoja | Nada |
-| PDF | Todas las páginas | En Windows, nada. En Linux, Poppler (`pdftoppm`) |
+| PDF | Todas las páginas | En Windows, nada. En Linux, Poppler (`pdftoppm` y `pdftotext`) |
 | MP3, M4A, AAC, FLAC, WAV, OGG, AIFF | Reproductor | Nada |
 | ZIP, 7Z, RAR, TAR (y GZ, BZ2, XZ, ZST) | Lo que hay dentro | Nada |
 | Vídeo | Se reproduce, con sonido, barra de tiempo y volumen | FFmpeg en Linux. En Windows nada, salvo para los formatos que no conoce: ahí también usa FFmpeg si está |
@@ -105,6 +114,15 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 | Carpetas | Cuánto ocupan, por tipos, los archivos más grandes y el más reciente | Nada |
 
 Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, entre los programas instalados. Los archivos que están solo en la nube no se descargan para enseñarlos.
+
+### Elegir y copiar texto
+
+Se elige arrastrando con el ratón y se copia con `Ctrl+C` o con el botón derecho. Sirve en texto, código, Word, PowerPoint, LibreOffice, EPUB, hojas de cálculo y PDF, también en el visor y en el buscador.
+
+- Doble clic elige una palabra; triple, la línea o el párrafo; con `Mayús` se alarga lo elegido. En el visor, `Ctrl+A` lo elige todo.
+- En las hojas de cálculo se eligen celdas, que se pueden pegar en Excel o LibreOffice.
+- Mientras haya texto elegido, `Ctrl+C` copia ese texto y no el archivo. `Esc` lo suelta.
+- Un PDF escaneado es una foto y no tiene texto que elegir. En él, arrastrar mueve la página, como antes.
 
 `Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. Mientras se escribe, es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
 

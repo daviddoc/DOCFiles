@@ -53,6 +53,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 
 * **Cuatro vistas:** detallada (la de entrada, con carpetas desplegables), lista, iconos con miniaturas y columnas. Cada carpeta recuerda la suya, y cada panel puede tener una distinta.
 * **Miller Columns virtuales:** Navegación jerárquica horizontal con scroll fluido y columna derecha de vista previa integrada.
+* **Barra de botones configurable:** cualquier acción o script, con separadores y huecos, en el orden que se quiera, y vuelta a los de siempre. Lo que no cabe pasa a un menú al final.
 * **Dual Pane opcional (Drag-to-Split estilo Vivaldi):**
 * Arranque en 1 panel por defecto con barra de pestañas superior.
 * Arrastrar cualquier pestaña hacia el borde izquierdo o derecho del área de contenido muestra una zona de acoplamiento translúcida; al soltar, divide la ventana en 2 paneles independientes con divisor redimensionable.
@@ -75,6 +76,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * Sobre una **carpeta:** Muestra una ficha instantánea con tamaño total calculado en vivo, conteo de elementos y fecha de modificación.
 
 
+* **Texto elegible:** en texto, código, documentos, hojas y PDF se elige con el ratón y se copia con `Ctrl+C`.
 * **Cancelación inmediata:** Todo cambio de foco dispara un `CancellationToken` que aborta la lectura/decodificación previa al milisegundo.
 * **Extensibilidad ligera:** Formatos pesados (vídeo, PDF, Office) se delegan a binarios externos opcionales en el `PATH` o en una carpeta local `/tools` (ej. FFmpeg, Poppler), manteniendo el ejecutable principal diminuto.
 
@@ -371,6 +373,16 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.11.0 (barra y texto elegible)
+
+| Prueba | Resultado |
+| --- | --- |
+| Elegir y copiar en código, Word, hoja de cálculo y PDF a dos columnas, en KDE | Correcto |
+| Leer el texto de cinco PDF en Windows sin Poppler, comparado con lo que da Poppler | Las mismas palabras en el mismo sitio |
+| Barra con 34 botones: añadir, quitar, mover, y en una ventana estrecha | Correcto |
+| Memoria privada con esa barra, en KDE | 71 MB |
+| Tamaño del ejecutable | 18,3 MB en Linux y @WIN@ MB en Windows, de los 20 previstos |
+
 ### Versión 0.10.0 (selector de archivos), en el entorno de desarrollo
 
 Con `xdg-desktop-portal` 1.18.4, indicándole a mano la carpeta que las versiones nuevas miran solas.
@@ -528,6 +540,8 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| La barra de botones se configura, y tiene uno para buscar en otro sitio (`Ctrl+Mayús+F`) | Petición del usuario |
+| Se puede elegir el texto de las vistas previas. En Windows, el de los PDF lo lee DOCFiles con `pdf-extract` | Petición del usuario. Windows dibuja los PDF, pero no da su texto a los programas |
 | Una barra al final busca solo carpetas (`informes/`), en `Ctrl+F` y en `Ctrl+P` | Elección del usuario, entre eso, repetir `Ctrl+F` y un `!f`. Es lo mismo que ya hace al crear |
 | El selector de archivos va antes que los espacios de trabajo | Petición del usuario |
 | Cliente de D-Bus propio | Son unas 400 líneas; las librerías que hay traen un motor asíncrono entero |

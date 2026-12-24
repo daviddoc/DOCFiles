@@ -2126,11 +2126,13 @@ fn tidy(p: &Path) -> PathBuf {
 }
 
 impl App {
-    /// Copiar, cortar y pegar dentro de un cuadro de texto.
+    /// Una pulsacion como si llegara del teclado.
+    #[cfg(target_os = "linux")]
     pub fn press(&mut self, m: Modifiers, k: Key) {
         self.keys.push(Press::Key(m, k));
     }
 
+    /// Copiar, cortar y pegar dentro de un cuadro de texto.
     fn edit_keys(&mut self, raw: &mut egui::RawInput) {
         let mut paste = false;
         for e in &mut raw.events {
