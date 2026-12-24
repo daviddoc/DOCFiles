@@ -27,10 +27,10 @@ pub type Spot = (String, PathBuf);
 #[derive(Debug, PartialEq, Clone)]
 pub enum Said {
     Gone(PathBuf),
-    /// En un cuadro de elegir carpeta se deja escrita: aceptarla es cosa del usuario.
-    Written(PathBuf),
-    /// No se ha dejado.
+    /// No ha cambiado, o ya estaba en ella.
     Refused(PathBuf),
+    /// Se ha cerrado al aceptar: puede haber guardado o abierto algo.
+    Closed(PathBuf),
 }
 
 /// Modificadores y tecla, como los pide Windows.
@@ -79,6 +79,8 @@ impl Jumper {
 }
 
 const CHECK: u32 = WM_APP + 1;
+const EM_SETSEL: u32 = 0xB1;
+const EM_REPLACESEL: u32 = 0xC2;
 const HOT: i32 = 1;
 const ROW: i32 = 26;
 const ROWS: usize = 8;
@@ -253,9 +255,10 @@ fn text(h: HWND) -> Option<String> {
     let n = ask(h, WM_GETTEXT, b.len(), b.as_mut_ptr() as isize)?;
     Some(String::from_utf16_lossy(&b[..n.min(b.len())]))
 }
+/// Sustituye lo que haya, como al teclear. Con `WM_SETTEXT` el cuadro no se entera, y al aceptar guarda con el nombre que tenia.
 fn write(h: HWND, t: &str) -> bool {
     let w = HSTRING::from(t);
-    ask(h, WM_SETTEXT, 0, w.as_ptr() as isize).is_some_and(|r| r != 0)
+    ask(h, EM_SETSEL, 0, -1).is_some() && ask(h, EM_REPLACESEL, 1, w.as_ptr() as isize).is_some()
 }
 
 /// Lleva el cuadro a la carpeta y deja el nombre como estaba.
@@ -264,9 +267,6 @@ pub fn jump(dialog: HWND, to: &Path) -> Said {
     let Some(n) = spot(dialog) else { return no() };
     let Some(old) = text(n.edit) else { return no() };
     let path = to.display().to_string();
-    if n.folder {
-        return if write(n.edit, &path) && text(n.edit).as_deref() == Some(&path) { Said::Written(to.into()) } else { no() };
-    }
     // Con la barra al final no hay duda de que es una carpeta, y no el nombre con el que guardar.
     let path = if path.ends_with('\\') { path } else { path + "\\" };
     if !write(n.edit, &path) || text(n.edit).as_deref() != Some(&path) {
@@ -286,14 +286,19 @@ pub fn jump(dialog: HWND, to: &Path) -> Said {
         std::thread::sleep(Duration::from_millis(40));
         // SAFETY: solo se pregunta.
         let (there, free) = unsafe { (IsWindow(Some(dialog)).as_bool(), IsWindowEnabled(dialog).as_bool()) };
-        if !there || !free {
-            // Se ha cerrado, o esta enseñando un aviso.
+        if !there {
+            return Said::Closed(to.into());
+        }
+        if !free {
+            // Esta enseñando un aviso.
             return no();
         }
         // Al entrar en la carpeta, el cuadro quita la ruta de la casilla.
         if let Some(now) = text(n.edit).filter(|x| *x != path) {
-            if !old.is_empty() && now != old {
+            // En uno de elegir carpeta, lo que habia era la de antes.
+            if !n.folder && !old.is_empty() && now != old {
                 write(n.edit, &old);
+                ask(n.edit, EM_SETSEL, 0, -1);
             }
             return Said::Gone(to.into());
         }

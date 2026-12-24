@@ -563,7 +563,7 @@ Con el cuadro de abrir o guardar de otro programa delante, pulsa {{ir_desde_cuad
 
 - El nombre que ya tuvieras escrito se queda.
 - DOCFiles tiene que estar abierto, aunque sea minimizado.
-- En un cuadro de elegir carpeta, la ruta queda escrita y la aceptas tú.
+- Solo cambia de carpeta: guardar, abrir o elegir lo haces tú después.
 - No sale en los programas que se ejecutan como administrador, ni en los que llevan un cuadro propio. No ofrece carpetas de un FTP.
 - Si un cuadro no se deja, DOCFiles lo dice y copia la ruta, para pegarla en el nombre.
 - La combinación solo se la quita al otro programa mientras hay un cuadro delante. Se cambia, o se quita, en «Atajos de teclado».

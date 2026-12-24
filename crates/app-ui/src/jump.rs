@@ -69,13 +69,14 @@ impl App {
     }
     pub fn jumped(&mut self, s: Said) {
         match s {
-            Said::Gone(p) | Said::Written(p) => {
+            Said::Gone(p) => {
                 self.frequent.visit(&p, true);
                 self.note(format!("El cuadro del otro programa está en {}", p.display()));
             }
+            Said::Closed(p) => self.note(format!("El cuadro se ha cerrado al llevarlo a {}: mira si ha guardado o abierto algo", p.display())),
             Said::Refused(p) => {
                 self.clip_paths(std::slice::from_ref(&p));
-                self.note(format!("Ese cuadro no se ha dejado llevar. La ruta está copiada, para pegarla en la casilla del nombre: {}", p.display()));
+                self.note(format!("El cuadro no ha cambiado de carpeta, o ya estaba en ella. La ruta está copiada, para pegarla en la casilla del nombre: {}", p.display()));
             }
         }
     }

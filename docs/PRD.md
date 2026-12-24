@@ -239,7 +239,7 @@ En Linux, DOCFiles puede sustituir al cuadro de abrir y guardar de otros program
 
 Windows no deja sustituir su cuadro. Con uno delante, `Ctrl+G` abre debajo un buscador pequeño con las carpetas de DOCFiles; al elegir, el cuadro va a esa carpeta.
 
-* **Cómo:** escribe la carpeta en la casilla del nombre, acepta y devuelve el nombre que había. No entra nada en el otro programa.
+* **Cómo:** sustituye el nombre por la carpeta con los mensajes de la casilla que usa el teclado, acepta y devuelve el nombre que había. No entra nada en el otro programa.
 * **Cuándo:** solo si reconoce el cuadro, por sus controles. La combinación se reserva mientras hay uno delante y se suelta después.
 * **Si no va:** lo comprueba mirando la casilla. Si el cuadro no ha cambiado, deja todo como estaba y copia la ruta.
 * **Alcance:** no llega a los programas de administrador ni a los que tienen un cuadro propio, y no ofrece carpetas remotas de FTP.
@@ -390,7 +390,8 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Abrir DOCFiles otra vez con una carpeta | Un solo proceso y una pestaña más, en KDE y en Windows |
 | «Ventana nueva» | Otro proceso con una pestaña, que no toca las que se recuerdan |
 | Gestor predeterminado en KDE: abrir carpetas, «Mostrar en la carpeta», y quitarlo | Correcto con D-Bus y GIO; `mimeapps.list` y el lanzador quedan idénticos. Falta en un Plasma completo |
-@@CUADROS@@
+| `Ctrl+G` en Windows Server 2025: Bloc de notas, Edge, y cuadros de guardar, de guardar antiguo, de abrir y de elegir carpeta | Correcto; se conserva el nombre escrito. Falta probar Word |
+| Tamaño del ejecutable | 19,4 MB en Windows, de los 20 previstos |
 
 ### Versión 0.11.0 (barra y texto elegible)
 
