@@ -2,12 +2,13 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.12.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.12.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
 - Cuatro vistas, con el ratón o con el teclado: detallada (con las carpetas desplegables), lista, iconos con miniaturas y columnas. Cada carpeta recuerda la suya y cada panel puede tener una distinta.
 - Pestañas normales y fijadas, que se recuerdan al cerrar. Lo que se abre después va a una pestaña de la ventana que ya hay; «Ventana nueva», en `Ctrl+K`, abre otra.
+- Ayuda dentro del programa con `F1`, con buscador, capturas y tus propios atajos. Se abre por lo que estés haciendo.
 - En KDE puede ser el gestor de archivos predeterminado: se pone y se quita en los ajustes.
 - En Windows, `Ctrl+G` sobre el cuadro de abrir o guardar de otro programa lo lleva a una de tus carpetas.
 - Uno o dos paneles: arrastra una pestaña al borde izquierdo o derecho.

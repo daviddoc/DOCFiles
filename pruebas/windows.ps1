@@ -264,6 +264,12 @@ diskpart /s "$env:TEMP\disco.txt" | Select-Object -Last 3; Start-Sleep 6
 Comprobar 'Disco de prueba puesto' (Test-Path Q:\)
 Teclas '^l'; Teclas 'Q:\{ENTER}'; Start-Sleep 1; Teclas '^k'; Teclas 'expulsar'; Foto '9-expulsar'; Teclas '{ENTER}'; Start-Sleep 8; Foto '9-expulsado'
 Comprobar 'Expulsar un disco' (-not (Test-Path Q:\))
+# La ayuda: se abre, se busca, se elige todo el texto de una linea y se copia.
+[System.Windows.Forms.Clipboard]::Clear(); Teclas '{F1}'; Teclas 'bandeja'; Foto '9-ayuda'; if ($modo -eq 'dx') { Contar -solo }
+$z = New-Object U+Q; [U]::GetClientRect($h, [ref]$z) | Out-Null; $lado = [int][math]::Min(($z.W - 32) * 0.34, 270)
+[U]::Drag((X (16 + $lado + 30)), (Y 80), (X (16 + $lado + 180)), (Y 82)); [U]::Up(); Teclas '^c'
+Comprobar "Ayuda con F1 ($([System.Windows.Forms.Clipboard]::GetText()))" ([System.Windows.Forms.Clipboard]::GetText() -like '*bandeja*')
+Teclas '{ESC}'; Teclas '{ESC}'
 # Una sola ventana: lo que se abre despues va a una pestana de la que ya hay.
 $a2 = New-Item -ItemType Directory -Force "C:\datos-$modo\otra carpeta"; Set-Content "$a2\grande.bin" ('x' * 3000000); Set-Content "$a2\chico.txt" 'c'
 $otro = Start-Process "$dir\docfiles.exe" "`"$a2`"" -PassThru

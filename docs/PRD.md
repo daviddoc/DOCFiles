@@ -382,6 +382,15 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.12.1 (ayuda con `F1`)
+
+| Prueba | Resultado |
+| --- | --- |
+| Abrirla desde la lista, los ajustes, el buscador y el renombrado, y volver a ellos | Correcto, sin perder lo escrito |
+| Buscar, enlaces entre apartados, elegir y copiar texto | Correcto |
+| Memoria privada en KDE, sin tarjeta gráfica | 68 MB antes; 79 MB al abrirla; 93 MB tras recorrerla entera, y entre 74 y 91 MB al cerrarla |
+| Lo que suma al ejecutable | 0,3 MB, casi todo las capturas |
+
 ### Versión 0.12.0 (filtro por datos, una ventana, predeterminado y cuadros de Windows)
 
 | Prueba | Resultado |
@@ -560,6 +569,7 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Ayuda dentro del programa, con texto y capturas | Decisión del usuario. Sale del mismo archivo que `ayuda.html` |
 | Filtro por tamaño, fecha y tipo con `:`, `<` y `>` | Elegido por el usuario entre varias propuestas |
 | Una sola ventana; «Ventana nueva» empieza con una pestaña | Petición del usuario. Dos ventanas con la misma sesión se pisaban las pestañas |
 | Gestor predeterminado en KDE, desde los ajustes | Petición del usuario, con la condición de que se pueda deshacer |

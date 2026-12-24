@@ -7,6 +7,7 @@ mod bar;
 mod bulk;
 mod config;
 mod find;
+mod help;
 mod icons;
 #[cfg(windows)]
 mod jump;

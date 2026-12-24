@@ -147,6 +147,11 @@ impl Sel {
         })
     }
 
+    /// El texto que hay justo en ese punto, y en que letra.
+    pub fn under(&self, p: Pos2) -> Option<(String, usize)> {
+        self.seen.iter().find(|x| x.r.contains(p)).map(|x| (x.chars().iter().collect(), x.at(p)))
+    }
+
     /// Antes de dibujar lo de dentro, para que las barras de desplazamiento queden encima.
     pub fn begin(&mut self, ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, color: Color32) -> Response {
         self.seen.clear();

@@ -38,6 +38,16 @@ Si borras `portable.flag` y no hay un `config.toml` al lado, lo guarda en `~/.co
 
 Si no recuerdas un atajo, {{ordenes}} lo enseña junto a cada orden.
 
+## Esta ayuda
+@ ayuda
+Se abre por el apartado de lo que estés haciendo: en los ajustes, por «Los ajustes»; al renombrar en bloque, por esa parte. Si no, por donde la dejaste.
+
+- Escribe para buscar. [[↑]] y [[↓]] pasan de un apartado a otro, y [[AvPág]] y [[RePág]] desplazan el texto.
+- Enseña los atajos que tengas puestos, aunque los hayas cambiado.
+- El texto se puede elegir con el ratón y copiar.
+- [[Esc]] borra la búsqueda y, si no hay nada escrito, cierra.
+- Es la misma que la de `ayuda.html`, el archivo que viene en la carpeta y se abre con el navegador.
+
 # Moverse
 
 ## Entrar, salir y volver

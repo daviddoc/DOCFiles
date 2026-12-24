@@ -221,6 +221,9 @@ pub struct App {
     pub scripts: Vec<crate::scripts::Script>,
     pub editor: Option<crate::scripts::Editor>,
     pub about: Option<crate::about::About>,
+    pub help: Option<crate::help::Help>,
+    /// El apartado en el que se cerro.
+    pub help_at: Option<String>,
     pub bar_edit: Option<crate::bar::Editor>,
     /// La pregunta al Explorador por sus opciones: su numero y, cuando llega, la respuesta.
     #[cfg(windows)]
@@ -496,7 +499,7 @@ impl App {
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
+            dnd: Dnd::new(cc, wake.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
@@ -1700,6 +1703,7 @@ impl App {
             Action::ShelfClear => self.run(Cmd::Unshelve(None)),
             Action::Scripts => self.editor = Some(Default::default()),
             Action::Bar => self.open_bar(),
+            Action::Help => self.toggle_help(),
             Action::Licences => self.about = Some(crate::about::About::new()),
             Action::Keys => self.tune = Some(crate::tune::Tune::keys()),
             Action::MenuItems => self.tune = Some(crate::tune::Tune::items(self)),
@@ -2313,6 +2317,25 @@ impl eframe::App for App {
             let mut e = std::mem::take(&mut self.inject);
             e.append(&mut raw.events);
             raw.events = e;
+        }
+        // La ayuda se abre desde cualquier cuadro, y mientras esta, el teclado es suyo.
+        if self.tune.is_none() && !self.picking() {
+            let mut asked = false;
+            let cfg = &self.cfg;
+            raw.events.retain(|e| match e {
+                egui::Event::Key { key, pressed, modifiers, .. } if cfg.action(*modifiers, *key) == Some(Action::Help) => {
+                    asked |= *pressed;
+                    false
+                }
+                _ => true,
+            });
+            if asked {
+                self.toggle_help();
+            }
+        }
+        if self.help.is_some() {
+            self.edit_keys(raw);
+            return;
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
         if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() || self.compare.is_some() || self.mark_edit.is_some() || self.fonts.is_some() || self.editor.is_some() || self.about.is_some() || self.bar_edit.is_some() {

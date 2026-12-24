@@ -32,6 +32,12 @@ pub use raster::{images, Raster, Rasters, Source};
 pub use sheet::Sheet;
 pub use weigh::{Sum, KINDS};
 
+/// Una imagen de las que lleva el programa: ancho y alto, y sus puntos.
+pub fn decode(b: &[u8]) -> Option<([usize; 2], Vec<u8>)> {
+    let i = image::load_from_memory(b).ok()?.into_rgba8();
+    Some(([i.width() as usize, i.height() as usize], i.into_raw()))
+}
+
 /// El hilo que lee. Si falla por un archivo estropeado, no es un fallo del programa.
 pub const THREAD: &str = "vista previa";
 /// Lado mayor de una imagen ya reducida.

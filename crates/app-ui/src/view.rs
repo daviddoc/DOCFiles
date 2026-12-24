@@ -199,18 +199,22 @@ impl App {
             }
         }
         self.minis.end(ui.ctx());
-        self.quick_box(ui, main);
-        self.drop_menu_box(ui);
-        self.finder_box(ui, main);
-        self.settings_box(ui, main);
-        self.tune_box(ui, main);
-        self.script_box(ui, main);
-        self.about_box(ui, main);
-        self.bar_box(ui, main);
-        self.connect_box(ui, main);
-        self.bulk_box(ui, main);
-        self.compare_box(ui, main);
-        self.menu_box(ui);
+        if self.help.is_some() {
+            self.help_box(ui);
+        } else {
+            self.quick_box(ui, main);
+            self.drop_menu_box(ui);
+            self.finder_box(ui, main);
+            self.settings_box(ui, main);
+            self.tune_box(ui, main);
+            self.script_box(ui, main);
+            self.about_box(ui, main);
+            self.bar_box(ui, main);
+            self.connect_box(ui, main);
+            self.bulk_box(ui, main);
+            self.compare_box(ui, main);
+            self.menu_box(ui);
+        }
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }
