@@ -9,6 +9,8 @@ pub mod disks;
 #[cfg(windows)]
 #[path = "apps_win.rs"]
 pub mod apps;
+#[cfg(windows)]
+pub mod dialog;
 pub mod dnd;
 #[cfg(target_os = "linux")]
 pub mod manager;

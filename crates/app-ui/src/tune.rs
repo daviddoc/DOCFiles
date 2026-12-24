@@ -188,6 +188,8 @@ impl App {
         if let Some(Tune { what: What::Keys { no, .. }, .. }) = &mut self.tune {
             *no = r.err();
         }
+        #[cfg(windows)]
+        self.rekey_jumper();
     }
 
     /// La combinacion pulsada, o la respuesta a si se le quita a otra accion.

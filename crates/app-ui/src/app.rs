@@ -40,6 +40,9 @@ pub enum Msg {
     /// La letra elegida, con su archivo: la de los paneles o la de la interfaz.
     Face(bool, Option<Face>),
     Go { side: usize, path: PathBuf, file: bool },
+    /// Como ha ido lo de llevar a una carpeta el cuadro de otro programa.
+    #[cfg(windows)]
+    Jumped(platform::dialog::Said),
     /// Lo que pide otro programa, o DOCFiles al abrirlo otra vez.
     Call(platform::one::Call),
     /// Una carpeta para una pestaña, y el archivo que hay que elegir en ella.
@@ -222,6 +225,8 @@ pub struct App {
     /// La pregunta al Explorador por sus opciones: su numero y, cuando llega, la respuesta.
     #[cfg(windows)]
     pub shell: (u64, Option<Result<platform::shell_menu::Asked, String>>),
+    #[cfg(windows)]
+    pub jump: crate::jump::Jump,
     /// Al terminar de montar un disco, buscar en el.
     pub search_there: bool,
     /// Las letras del sistema, cuando se han pedido.
@@ -491,7 +496,7 @@ impl App {
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, bar_edit: None, #[cfg(windows)] shell: (0, None), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
+            dnd: Dnd::new(cc, wake.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
@@ -505,6 +510,8 @@ impl App {
         };
         if let Some(e) = begin.ear {
             e.run(tell.clone());
+            #[cfg(windows)]
+            a.start_jumper();
             // Mientras haya ventana, «Mostrar en la carpeta» lo atiende ella.
             #[cfg(target_os = "linux")]
             attend(tell);
@@ -596,6 +603,8 @@ impl App {
                         t.go(&path, &path, &self.loader);
                     }
                 }
+                #[cfg(windows)]
+                Msg::Jumped(s) => self.jumped(s),
                 Msg::Call(c) => self.called(c),
                 Msg::Come(d, f) => self.come(d, f),
                 #[cfg(target_os = "linux")]
@@ -1421,6 +1430,8 @@ impl App {
     /// Una carpeta cuenta como visitada al rato de estar en ella; las de paso, no.
     fn count_visit(&mut self) {
         const STAY: Duration = Duration::from_millis(1500);
+        #[cfg(windows)]
+        self.feed_jumper();
         let t = self.layout.group(self.focus).tab();
         if t.dir() != self.dwell.0 {
             self.dwell = (t.dir().to_path_buf(), Instant::now(), false);
@@ -1695,6 +1706,8 @@ impl App {
             Action::Forget => self.run(Cmd::Forget),
             #[cfg(target_os = "linux")]
             Action::Dolphin => self.import_places(),
+            #[cfg(windows)]
+            Action::Dialog => self.note(format!("Se usa en los demás programas: con su cuadro de abrir o guardar delante, pulsa {}", self.cfg.key_text(Action::Dialog))),
             Action::Connect => self.connect = if self.connect.is_some() { None } else { Some(Connect::new()) },
             Action::Settings => self.open_settings(),
             Action::Shelf => self.shelf_open ^= true,

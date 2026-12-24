@@ -96,6 +96,8 @@ pub enum Action {
     Forget,
     #[cfg(target_os = "linux")]
     Dolphin,
+    #[cfg(windows)]
+    Dialog,
 }
 
 /// La accion, como se llama en `config.toml`, sus atajos de fabrica (puede no tener) y lo que hace.
@@ -167,6 +169,8 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::Forget, "olvidar_frecuentes", "", "Olvidar las carpetas y los archivos frecuentes"),
     #[cfg(target_os = "linux")]
     (Action::Dolphin, "lugares_dolphin", "", "Importar los lugares de Dolphin"),
+    #[cfg(windows)]
+    (Action::Dialog, "ir_desde_cuadro", "Ctrl+G", "En el cuadro de abrir o guardar de otro programa, ir a una carpeta"),
 ];
 
 pub type Shortcut = (Modifiers, Key);

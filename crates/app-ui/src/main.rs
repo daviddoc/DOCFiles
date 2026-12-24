@@ -8,6 +8,8 @@ mod bulk;
 mod config;
 mod find;
 mod icons;
+#[cfg(windows)]
+mod jump;
 mod mark;
 mod menu;
 mod net;

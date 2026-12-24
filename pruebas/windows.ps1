@@ -39,6 +39,8 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, ref Q r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   public struct P { public int X, Y; }
   public struct Q { public int L, T, W, H; }
   public static void Click(int x, int y) { SetCursorPos(x, y); Thread.Sleep(150); mouse_event(2,0,0,0,IntPtr.Zero); Thread.Sleep(60); mouse_event(4,0,0,0,IntPtr.Zero); Thread.Sleep(400); }
@@ -262,6 +264,73 @@ diskpart /s "$env:TEMP\disco.txt" | Select-Object -Last 3; Start-Sleep 6
 Comprobar 'Disco de prueba puesto' (Test-Path Q:\)
 Teclas '^l'; Teclas 'Q:\{ENTER}'; Start-Sleep 1; Teclas '^k'; Teclas 'expulsar'; Foto '9-expulsar'; Teclas '{ENTER}'; Start-Sleep 8; Foto '9-expulsado'
 Comprobar 'Expulsar un disco' (-not (Test-Path Q:\))
+# Una sola ventana: lo que se abre despues va a una pestana de la que ya hay.
+$a2 = New-Item -ItemType Directory -Force "C:\datos-$modo\otra carpeta"; Set-Content "$a2\grande.bin" ('x' * 3000000); Set-Content "$a2\chico.txt" 'c'
+$otro = Start-Process "$dir\docfiles.exe" "`"$a2`"" -PassThru
+Comprobar 'El segundo se cierra solo' ($otro.WaitForExit(8000)); Start-Sleep 2; Foto '9-una-ventana'
+Comprobar 'Una sola ventana' (@(Get-Process docfiles).Count -eq 1)
+Teclas '^+c'; Comprobar 'En una pestana suya' ((Get-Clipboard) -like '*otra carpeta*')
+# Filtrar por datos: solo el de tres megas.
+Teclas '^f'; Teclas '>1mb'; Start-Sleep 1; Foto '9-filtro'; Teclas '^c'
+Comprobar 'Filtrar por tamano' ("$([System.Windows.Forms.Clipboard]::GetFileDropList())" -like '*grande.bin')
+Teclas '{ESC}'; Teclas '{ESC}'
+# Ventana nueva: un proceso mas, que no toca la sesion.
+Teclas '^k'; Teclas 'ventana nueva'; Teclas '{ENTER}'; Start-Sleep 4; Foto '9-ventana-nueva'
+$dos = @(Get-Process docfiles | Where-Object { $_.Id -ne $p.Id })
+Comprobar 'Ventana nueva' ($dos.Count -eq 1)
+$dos | ForEach-Object { $_.CloseMainWindow() | Out-Null }; Start-Sleep 2
+# El buscador en los cuadros de otros programas. Cada cuadro escribe lo que devuelve.
+Teclas '^l'; Teclas "$a2{ENTER}"; Start-Sleep 2
+@'
+param($tipo, $sale)
+Add-Type -AssemblyName System.Windows.Forms
+if ($tipo -eq 'carpeta') { $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'PRUEBA'; $d.UseDescriptionForTitle = $true; $d.InitialDirectory = 'C:\Windows' }
+else {
+  $d = if ($tipo -like 'abrir*') { New-Object System.Windows.Forms.OpenFileDialog } else { New-Object System.Windows.Forms.SaveFileDialog }
+  $d.Title = 'PRUEBA'; $d.InitialDirectory = 'C:\Windows'; $d.AutoUpgradeEnabled = $tipo -notlike '*antiguo'
+  if ($tipo -like 'guardar*') { $d.FileName = 'informe.txt'; $d.Filter = 'Texto|*.txt' }
+}
+$r = $d.ShowDialog()
+"$r $($d.FileName)$($d.SelectedPath)" | Set-Content $sale -Encoding utf8
+'@ | Set-Content "$env:TEMP\cuadro.ps1" -Encoding utf8
+function Pulsa($t) { [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds 1500 }
+function Cuadro($tipo, $busca, $luego) {
+  $sale = "$out\cuadro-$tipo.txt"; Remove-Item $sale -ErrorAction SilentlyContinue
+  $c = Start-Process pwsh "-NoProfile -STA -WindowStyle Hidden -File `"$env:TEMP\cuadro.ps1`" $tipo `"$sale`"" -PassThru
+  $q = [IntPtr]::Zero
+  for ($i = 0; $i -lt 40 -and $q -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $q = [U]::FindWindow('#32770', 'PRUEBA') }
+  Start-Sleep 2; [U]::SetForegroundWindow($q) | Out-Null; Start-Sleep 2
+  Pulsa '^g'; if ($busca) { Pulsa $busca }
+  Foto "9-cuadro-$tipo"; if ($modo -eq 'dx' -and $tipo -in 'guardar', 'carpeta') { Contar -solo }
+  Pulsa '{ENTER}'; Start-Sleep 2; Foto "9-cuadro-$tipo-despues"
+  if ($modo -eq 'dx' -and $tipo -eq 'guardar') { Contar -solo }
+  Pulsa $luego; Start-Sleep 2
+  $r = "$(Get-Content $sale -Encoding utf8 -ErrorAction SilentlyContinue)"
+  if (-not $r) { Contar -solo; $c | Stop-Process -Force }
+  $r
+}
+$dada = $null
+foreach ($x in @(
+  @('guardar', '', '{ENTER}', "OK $a2\informe.txt"),
+  @('guardar-antiguo', '', '{ENTER}', "OK $a2\informe.txt"),
+  @('abrir', "datos-$modo b", 'chico.txt{ENTER}', "OK $b\chico.txt"),
+  @('carpeta', '', '{ENTER}', "OK $a2"))) {
+  if ($x[0] -eq 'abrir') { Set-Content "$b\chico.txt" 'b' }
+  $dada = @(Cuadro $x[0] $x[1] $x[2]); $dada | Select-Object -SkipLast 1; "  $($x[0]): $($dada[-1])"
+  Comprobar "Ctrl+G en el cuadro de $($x[0])" ($dada[-1] -eq $x[3])
+}
+# Con programas de verdad: el Bloc de notas y Edge.
+$nota = Start-Process notepad -PassThru; Start-Sleep 5; Pulsa 'hola'; Pulsa '^s'; Start-Sleep 3
+Pulsa '^g'; Foto '9-bloc'; Pulsa '{ENTER}'; Start-Sleep 2; Pulsa 'del-bloc.txt'; Pulsa '{ENTER}'; Start-Sleep 2; Foto '9-bloc-despues'
+Comprobar 'Ctrl+G en el Bloc de notas' (Test-Path "$a2\del-bloc.txt")
+if (-not (Test-Path "$a2\del-bloc.txt")) { Contar -solo }
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+Set-Content "$a2\pagina.html" '<title>LLEGADO</title>hola'
+Start-Process msedge "--no-first-run --no-default-browser-check --user-data-dir=$env:TEMP\edge-$modo about:blank"; Start-Sleep 9
+Pulsa '^o'; Start-Sleep 4; Pulsa '^g'; Foto '9-edge'; if ($modo -eq 'dx') { Contar -solo }; Pulsa '{ENTER}'; Start-Sleep 2; Pulsa 'pagina.html{ENTER}'; Start-Sleep 4; Foto '9-edge-despues'
+$titulo = "$((Get-Process msedge -ErrorAction SilentlyContinue).MainWindowTitle)"
+Comprobar "Ctrl+G en Edge ($($titulo.Trim()))" ($titulo -like '*LLEGADO*')
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 $antes = @(Get-Process powershell, pwsh, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue).Id
 Teclas '^+t'; Start-Sleep 4; Foto '9-terminal'
 $nuevas = @(Get-Process powershell, pwsh, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $antes })
