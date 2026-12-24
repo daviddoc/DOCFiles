@@ -32,7 +32,7 @@ pub struct Item {
 }
 
 /// Lo que ya hace DOCFiles.
-const OURS: [&str; 12] = ["open", "opennewwindow", "opennewtab", "explore", "cut", "copy", "paste", "pastelink", "delete", "rename", "copyaspath", "windows.copyaspath"];
+const OURS: [&str; 13] = ["open", "openas", "opennewwindow", "opennewtab", "explore", "cut", "copy", "paste", "pastelink", "delete", "rename", "copyaspath", "windows.copyaspath"];
 
 fn menu_of(files: &[PathBuf]) -> Option<IContextMenu> {
     let mut ids: Vec<*mut ITEMIDLIST> = Vec::new();

@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.8.3 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.9.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -151,7 +151,7 @@ En los ajustes se puede pedir que las carpetas vayan siempre delante y de la A a
 
 Para añadir una carpeta a Lugares se arrastra hasta el título de la sección o entre dos lugares, donde sale una línea. Soltada encima de un lugar, pregunta si copiarla o moverla dentro, o ponerla en la barra.
 
-En Linux, Dispositivos enseña todas las particiones con archivos. Las que no están montadas salen apagadas: al pulsarlas se montan y se abren, y es el sistema quien pide la contraseña si hace falta. Con el botón derecho se desmontan o se expulsan. Hace falta `udisksctl` (paquete `udisks2`), que ya traen los escritorios. Las cifradas no salen hasta que se desbloquean con otro programa.
+En Linux, Dispositivos enseña todas las particiones con archivos. Las que no están montadas salen apagadas: al pulsarlas se montan y se abren, y es el sistema quien pide la contraseña si hace falta. Con el botón derecho se desmontan o se expulsan. Hace falta `udisksctl` (paquete `udisks2`), que ya traen los escritorios. Las cifradas no salen hasta que se desbloquean con otro programa. En Windows, los discos USB y las tarjetas tienen «Expulsar».
 
 ## Menú y otros programas
 
@@ -162,6 +162,23 @@ Sus elementos se eligen en los ajustes, donde hay algunos más que vienen quitad
 En Linux, un programa se ejecuta al abrirlo, desde su carpeta. Si no tiene permiso para ejecutarse, pregunta si dárselo. Con un guion (`.sh` y similares) pregunta si abrirlo, ejecutarlo o ejecutarlo en una terminal, y con un acceso directo (`.desktop`), si ejecutarlo o verlo como texto. Los programas de Windows necesitan Wine.
 
 «Abrir con» enseña los programas que sirven para ese archivo, con los más usados para ese tipo delante. «Abrir terminal aquí» usa la terminal predeterminada (en Windows, Windows Terminal o PowerShell).
+
+### Lo que añaden otros programas
+
+- **Linux:** salen los menús que haya instalados para Dolphin, con sus mismas condiciones, y «Comprimir» y «Extraer» si está Ark. DOCFiles solo los lee.
+- **Windows:** están en «Más opciones de Windows», al final del menú: 7-Zip, compartir, versiones anteriores, propiedades… Se le piden al sistema al abrir ese submenú, así que tarda un momento. Las que un programa haya hecho solo para el menú nuevo de Windows 11 pueden no salir.
+
+Todas se pueden quitar en los ajustes, «Elementos del menú contextual». Las de Windows aparecen en esa lista después de haberlas visto una vez. No salen con archivos de un servidor ni de dentro de un comprimido.
+
+### Tus scripts
+
+Se añaden en los ajustes, «Tus scripts», o con `Ctrl+K`. De cada uno se dice:
+
+- **Qué ejecuta:** la ruta de un script o una orden. En ella, `%F` es lo elegido, `%f` solo el primero, `%d` la carpeta y `%o` la del otro panel; sin ninguna, lo elegido va al final. En Linux la orden la lee `bash`; en Windows es un programa con sus argumentos, y los `.ps1` y `.py` se pueden poner tal cual. `%F`, `%f`, `%d` y `%o` no necesitan comillas aunque haya espacios.
+- **Cuándo sale:** con archivos, carpetas o las dos cosas; con uno, varios o los que sean; solo con unas clases (imágenes, vídeo, audio, documentos, código, comprimidos) o extensiones, y solo dentro de unas carpetas. Sin nada elegido, cuenta la carpeta en la que se está.
+- **Cómo:** en un submenú o suelto, con un atajo, una vez con todo o una por archivo, y en una terminal o sin ella. Si falla, la barra de estado dice por qué.
+
+También salen en `Ctrl+K`. Se guardan en `scripts.toml`, que se puede copiar a otro equipo.
 
 ## Teclado
 
@@ -247,4 +264,4 @@ cargo build --release
 - [Requisitos (PRD)](docs/PRD.md)
 - [Prototipo de la fase 0](prototipos/fase0)
 
-Licencia [MIT](LICENSE). El lector de documentos es de [rustyfiles](https://github.com/gelenmedya/rustyfiles), de Özer Güzel, también [MIT](crates/core-docs/LICENSE-rustyfiles).
+Licencia [MIT](LICENSE). El lector de documentos es de [rustyfiles](https://github.com/gelenmedya/rustyfiles), de Özer Güzel, también [MIT](crates/core-docs/LICENSE-rustyfiles). Las licencias de todo lo que lleva dentro el ejecutable están en [LICENCIAS.txt](LICENCIAS.txt) y en los ajustes. Al cambiar las dependencias se rehace con `python3 herramientas/licencias.py`.

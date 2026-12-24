@@ -119,7 +119,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * **Spring-loaded folders/tabs:** Mantener un archivo arrastrado ~400 ms sobre una carpeta o pestaña la abre/activa automáticamente.
 * **Drag & Drop bidireccional con el SO:** Arrastrar archivos hacia y desde aplicaciones externas (navegadores, editores, chat). Una imagen arrastrada desde el navegador se guarda como archivo, con su nombre. Al enviar, el programa de destino decide si copia o mueve; DOCFiles nunca borra el original por su cuenta.
 * **Live Sync (File Watcher):** Actualización automática en tiempo real (`inotify` / `ReadDirectoryChangesW`) preservando scroll y selección.
-* **Extras ligeros:** Indicadores pasivos de estado Git en segundo plano, selección por patrón (`*.ext`), menú contextual híbrido (propio ultrarrápido + acceso al menú nativo del SO), "Abrir con..." con memoria de uso, herramientas externas configurables y "Abrir terminal aquí".
+* **Extras ligeros:** Selección por patrón (`*.ext`), menú contextual híbrido (propio ultrarrápido + acceso al menú nativo del SO), "Abrir con..." con memoria de uso, herramientas externas configurables y "Abrir terminal aquí".
 
 ---
 
@@ -152,7 +152,7 @@ enum PaneLayout {
 ```
 
 
-3. **Comunicación sin bloqueos:** La UI nunca ejecuta I/O en el hilo de renderizado. Toda lectura de directorio, cálculo de tamaño, estado Git o preview corre en un *pool* de hilos de trabajo y envía actualizaciones mediante canales acotados (*bounded channels*) que despiertan el repintado de `egui`.
+3. **Comunicación sin bloqueos:** La UI nunca ejecuta I/O en el hilo de renderizado. Toda lectura de directorio, cálculo de tamaño o preview corre en un *pool* de hilos de trabajo y envía actualizaciones mediante canales acotados (*bounded channels*) que despiertan el repintado de `egui`.
 4. **Arrastre del sistema (`platform`):** `winit` 0.30, la base de `egui`, no implementa el arrastre en Wayland, y en ningún sistema permite iniciarlo hacia fuera. Se resuelve con un módulo propio que comparte la conexión de la ventana:
 
 | Sistema | Recibir | Enviar | Estado |
@@ -244,7 +244,7 @@ En Linux, DOCFiles podrá sustituir al cuadro de abrir y guardar de otros progra
 | **Fase 5** | `v0.5` | Red: SMB (`smb2` en Linux, el propio sistema en Windows), FTP y FTPS (cliente propio), en la 0.5.0. Comprimidos como carpetas de solo lectura y verificación BLAKE3 opcional, en la 0.5.1. Reproducción de vídeo en la vista previa, en la 0.5.2. | Arrastrar archivos entre local, SMB y ZIP usando la misma cola secuencial. **Superado** en el entorno de desarrollo, y SMB en el equipo real. |
 | **Aspecto** | `v0.7` | 0.7.0: barra superior (atrás, adelante, inicio, vistas, buscar, ajustes), barra lateral por secciones que se ocultan (Lugares, Remotos, Recientes, Dispositivos) con iconos de tamaño configurable, iconos del tema del sistema, importar los lugares de Dolphin, letra y tamaño de la interfaz y de los paneles (DejaVu Sans Mono incrustada, de entrada en los paneles), carpeta y disposición al abrir. 0.7.1: vistas de lista, detallada (la de entrada, con carpetas desplegables) e iconos con miniaturas, además de las columnas, con zoom y recordadas por carpeta. | Los presupuestos de memoria, medidos con cada vista. |
 | **Comparar** | `v0.8` | Comparar dos paneles, también en las subcarpetas; sincronizar en espejo o solo actualizar. Siempre con la lista de cambios delante. Lo que sobra en el destino se borra del todo si es un servidor, y va a la papelera si es este equipo. | Sincronizar una carpeta con un servidor SMB sin perder nada que no se haya enseñado antes. |
-| **Fase 6** | `v1.0` | *Bulk Rename* (en la 0.6.0), abrir vídeos de un servidor sin copiarlos (en la 0.6.1), Workspaces, Drag & Drop hacia fuera en X11, indicadores Git, menú propio del sistema dentro del contextual (el resto, «Abrir con» y la terminal, en la 0.8.1), avisos de licencia de las librerías y *builds* portables Win/Linux. | Binario release ≤ 20 MB en Windows y Linux, probado en uso diario. |
+| **Fase 6** | `v1.0` | *Bulk Rename* (en la 0.6.0), abrir vídeos de un servidor sin copiarlos (en la 0.6.1), menú del sistema dentro del contextual, scripts propios y avisos de licencia (en la 0.9.0), Workspaces y *builds* portables Win/Linux. | Binario release ≤ 20 MB en Windows y Linux, probado en uso diario. |
 
 ---
 
@@ -367,6 +367,18 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | 32 hilos en lugar de 4 | No mejora en frío (409 s) y empeora después (15,5 s) |
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
+
+### Versión 0.9.0 (menús de otros programas y scripts)
+
+| Prueba | Resultado |
+| --- | --- |
+| Menús de Dolphin y Ark en KDE: comprimir, extraer y uno propio con submenú | Correcto |
+| Órdenes de esos menús con nombres que llevan comillas, espacios o `$( )` | Correcto con las doce formas de poner comillas probadas; no se ejecuta nada del nombre |
+| Opciones del Explorador en Windows Server 2025: leerlas y abrir las propiedades | Correcto |
+| Scripts desde el menú y desde `Ctrl+K`, en los dos sistemas | Correcto |
+| Expulsar en Windows un disco virtual | Correcto; falta probarlo con un USB de verdad |
+| Tamaño del ejecutable | 18,0 MB en Linux y 18,2 MB en Windows |
+| Memoria privada en la vista de iconos, en KDE | 69 MB, y 72 MB después de abrir el menú y las licencias |
 
 ### Versión 0.8.3 (red, STL y buscar en un sitio), en el entorno de desarrollo
 
@@ -500,6 +512,10 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Los menús de otros programas y los scripts propios entran en el menú contextual | Petición del usuario, como en Dolphin; todos se pueden quitar |
+| Las opciones del Explorador las pide otro proceso, que es el mismo programa sin ventana | Son bibliotecas ajenas: si una falla, no se lleva DOCFiles por delante |
+| Fuera los indicadores de Git | Decisión del usuario |
+| Fuera el arrastre hacia fuera en X11 | En Wayland, que es lo que usa el usuario, ya funciona |
 | Las particiones se piden a `lsblk` y `udisksctl`, sin hablar D-Bus directamente | Vienen con el sistema y no engordan el programa |
 | Las particiones cifradas no se enseñan hasta que se desbloquean | Pedir la contraseña del disco le toca al sistema |
 | El panel que no se usa se ve apagado, y se puede quitar en los ajustes | Un marco se confundía con el del arrastre |

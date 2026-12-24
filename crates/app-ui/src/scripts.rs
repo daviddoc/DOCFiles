@@ -186,7 +186,8 @@ impl App {
     pub fn run_script(&mut self, i: usize, files: Vec<PathBuf>) {
         let Some(s) = self.scripts.get(i).cloned() else { return };
         // En la carpeta de lo elegido.
-        let Some(dir) = files.first().and_then(|f| f.parent()).map(Path::to_path_buf) else { return };
+        let here = self.tab().dir().to_path_buf();
+        let Some(dir) = files.first().and_then(|f| if *f == here { Some(here.as_path()) } else { f.parent() }).map(Path::to_path_buf) else { return };
         if s.terminal && s.uno_a_uno && files.len() > 10 {
             return self.note("Son más de diez, y cada uno abriría su terminal");
         }
@@ -364,8 +365,10 @@ impl App {
                 }
             }
         } else {
+            let other = ui.memory(|m| m.focused().is_some()) && !ui.ctx().text_edit_focused();
             ui.input(|i| {
-                go |= i.key_pressed(Key::Enter);
+                // Con el tabulador en un botón, Intro es de ese botón.
+                go |= i.key_pressed(Key::Enter) && !other;
                 close |= i.key_pressed(Key::Escape);
             });
         }
@@ -381,7 +384,7 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(vec2(96.0, 22.0), Sense::hover());
                     ui.painter().text(r.left_center(), Align2::LEFT_CENTER, t, sans(12.5), DIM);
                 };
-                let field = |ui: &mut egui::Ui, s: &mut String, hint: &str, w: f32| ui.add(TextEdit::singleline(s).hint_text(hint).desired_width(w).margin(egui::Margin::symmetric(6, 4)));
+                let field = |ui: &mut egui::Ui, s: &mut String, hint: &str, w: f32| ui.add(TextEdit::singleline(s).hint_text(hint).desired_width(w - 12.0).margin(egui::Margin::symmetric(6, 4)));
                 ui.horizontal(|ui| {
                     label(ui, "Nombre");
                     let r = field(ui, &mut f.s.nombre, "Cómo saldrá en el menú", ui.available_width());
@@ -429,7 +432,7 @@ impl App {
                     });
                     ui.horizontal(|ui| {
                         label(ui, "");
-                        field(ui, &mut f.types, "Extensiones: jpg png. Sin nada marcado ni escrito, todas", ui.available_width());
+                        field(ui, &mut f.types, "Extensiones: jpg png. Sin marcar ni escribir nada, todas", ui.available_width());
                     });
                 }
                 ui.horizontal(|ui| {

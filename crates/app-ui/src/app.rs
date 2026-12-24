@@ -1647,7 +1647,7 @@ impl App {
             Cmd::Run(p, how) => self.launch(&p, how),
             #[cfg(target_os = "linux")]
             Cmd::Service(p, files) => {
-                if let Err(e) = platform::apps::launch(&p, &files) {
+                if let Err(e) = platform::apps::menus::launch(&p, &files) {
                     self.note(format!("No se pudo hacer «{}»: {e}", p.name));
                 }
             }

@@ -59,11 +59,12 @@ function Foto($n) {
 }
 $fallos = @()
 # Del primer fallo se deja la pantalla en el registro, en base 64, y lo que haya dicho el programa.
-function Contar {
+function Contar([switch]$solo) {
   $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $i = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
   $m = New-Object IO.MemoryStream; $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
   "PANTALLA $([Convert]::ToBase64String($m.ToArray()))"
+  if ($solo) { return }
   $p.Refresh(); "Cerrado: $($p.HasExited) $($p.ExitCode), responde: $($p.Responding)"
   Get-Content "$dir\error.txt", "$out\error.txt" -Encoding utf8 -ErrorAction SilentlyContinue
   Start-Sleep 5
@@ -239,9 +240,10 @@ Comprobar 'Script desde el menu' ((Get-Content "$a\mios\salida.log" -ErrorAction
 Teclas '^k'; Teclas 'zapatero'; Teclas '{ENTER}'; Start-Sleep 5
 Comprobar 'Script desde Ctrl+K' (@(Get-Content "$a\mios\salida.log" -ErrorAction SilentlyContinue).Count -eq 2)
 # Las opciones de otros programas. La ultima son las propiedades, que abren su ventana en el proceso que pregunta.
-Teclas '+{F10}'; Teclas 'm'; Teclas '{ENTER}'; Start-Sleep 6; Foto '9-menu-windows'; Teclas '{END}'; Teclas '{ENTER}'; Start-Sleep 4; Foto '9-propiedades'
+Teclas '+{F10}'; Teclas 'm'; Teclas '{ENTER}'; Start-Sleep 6; Foto '9-menu-windows'; if ($modo -eq 'dx') { Contar -solo }; Teclas '{END}'; Teclas '{ENTER}'; Start-Sleep 9; Foto '9-propiedades'
+# Sin ninguna ventana suya, a los cuatro segundos se habria cerrado.
 $prop = @(Get-Process docfiles | Where-Object { $_.Id -ne $p.Id })
-Comprobar "Opciones del Explorador ($(($prop.MainWindowTitle) -join ', '))" ([bool]($prop | Where-Object { $_.MainWindowTitle }))
+Comprobar 'Opciones del Explorador' ($prop.Count -eq 1)
 $prop | Stop-Process -Force -ErrorAction SilentlyContinue; [U]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
 # Expulsar un disco: uno de mentira, que Windows trata como los demas.
 $vhd = "$env:TEMP\prueba-$modo.vhd"

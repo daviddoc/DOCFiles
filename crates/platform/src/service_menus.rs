@@ -153,6 +153,107 @@ pub fn ark(archives: bool) -> Vec<Service> {
     v
 }
 
+/// La orden de un menu, como la entiende KDE: la lee el interprete, con sus dos clases de comillas. Los nombres de los archivos van en
+/// variables: puestos tal cual, uno como «$(algo)» se ejecutaria.
+fn order(a: &Program, n: usize) -> String {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Q {
+        No,
+        One,
+        Two,
+    }
+    // Lo que va entre comillas, ¿es a su vez una orden para otro interprete?
+    let inner = |out: &str| {
+        let mut w = out.split_whitespace().rev();
+        w.next().is_some_and(|x| x.starts_with('-') && x.ends_with('c')) && w.take(2).any(|x| ["sh", "bash", "dash", "zsh"].contains(&x.rsplit('/').next().unwrap_or("")))
+    };
+    let t: Vec<char> = a.exec.replace("\\\\", "\\").chars().collect();
+    let (mut out, mut q, mut shell, mut iq, mut deep, mut put, mut i) = (String::new(), Q::No, false, Q::No, 0usize, false, 0);
+    while i < t.len() {
+        let c = t[i];
+        let next = t.get(i + 1).copied().unwrap_or(' ');
+        i += 1;
+        match c {
+            '%' => {
+                i += 1;
+                let vars: Vec<String> = match next {
+                    '%' => {
+                        out.push('%');
+                        continue;
+                    }
+                    'f' | 'u' | 'F' | 'U' => {
+                        put = true;
+                        (1..=n).map(|k| format!("$DOCFILES_{k}")).collect()
+                    }
+                    'c' => vec!["$DOCFILES_NOMBRE".into()],
+                    'k' => vec!["$DOCFILES_MENU".into()],
+                    'i' if !a.icon.is_empty() => {
+                        out.push_str("--icon ");
+                        vec!["$DOCFILES_ICONO".into()]
+                    }
+                    _ => continue,
+                };
+                let (pre, sep, post) = match (q, shell && deep == 0, iq) {
+                    (Q::No, ..) => ("\"", "\" \"", "\""),
+                    (Q::Two, _, _) if deep > 0 => ("\"", "\" \"", "\""),
+                    (Q::One, true, Q::Two) => ("", "\" \"", ""),
+                    (Q::One, true, _) => ("\"", "\" \"", "\""),
+                    (Q::One, false, _) => ("'\"", "\"' '\"", "\"'"),
+                    (Q::Two, false, _) => ("", " ", ""),
+                    (Q::Two, true, Q::No) => ("\\\"\\", "\\\" \\\"\\", "\\\""),
+                    (Q::Two, true, Q::One) => ("'\\\"\\", "\\\"' '\\\"\\", "\\\"'"),
+                    (Q::Two, true, Q::Two) => ("\\", "\\\" \\\"\\", ""),
+                };
+                out += &format!("{pre}{}{post}", vars.join(sep));
+                continue;
+            }
+            '\'' if q == Q::No => (shell, iq, q) = (inner(&out), Q::No, Q::One),
+            '"' if q == Q::No => (shell, iq, deep, q) = (inner(&out), Q::No, 0, Q::Two),
+            '\'' if q == Q::One => q = Q::No,
+            '"' if q == Q::One && iq != Q::One => iq = if iq == Q::Two { Q::No } else { Q::Two },
+            '"' if q == Q::Two && deep == 0 => q = Q::No,
+            '\'' if q == Q::Two && deep == 0 && iq != Q::Two => iq = if iq == Q::One { Q::No } else { Q::One },
+            '$' if q == Q::Two && next == '(' => deep += 1,
+            ')' if deep > 0 => deep -= 1,
+            '\\' if q != Q::One && i < t.len() => {
+                if q == Q::Two && next == '"' && iq != Q::One {
+                    iq = if iq == Q::Two { Q::No } else { Q::Two };
+                }
+                out.push(c);
+                out.push(next);
+                i += 1;
+                continue;
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    if !put {
+        (1..=n).for_each(|k| out += &format!(" \"$DOCFILES_{k}\""));
+    }
+    out
+}
+
+/// Hace lo de un menu de otro programa. Si solo admite un archivo, una vez por cada uno.
+pub fn launch(a: &Program, files: &[PathBuf]) -> Result<(), String> {
+    let e = a.exec.replace("%%", "");
+    let one = e.contains("%f") || e.contains("%u");
+    let sets: Vec<&[PathBuf]> = if one { files.chunks(1).collect() } else { vec![files] };
+    for files in sets {
+        let mut c = Command::new("sh");
+        c.arg("-c").arg(order(a, files.len())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        c.env("DOCFILES_NOMBRE", &a.name).env("DOCFILES_MENU", &a.file).env("DOCFILES_ICONO", &a.icon);
+        c.envs(files.iter().enumerate().map(|(i, f)| (format!("DOCFILES_{}", i + 1), f)));
+        if let Some(d) = files.first().and_then(|f| f.parent()) {
+            c.current_dir(d);
+        }
+        std::os::unix::process::CommandExt::process_group(&mut c, 0);
+        let mut c = c.spawn().map_err(|e| e.to_string())?;
+        std::thread::spawn(move || c.wait());
+    }
+    Ok(())
+}
+
 /// Un script del usuario: lo que hay que ejecutar y con que.
 pub struct Script<'a> {
     pub line: &'a str,
@@ -264,6 +365,36 @@ mod tests {
         assert_eq!(shell("a \"%f\" '%d' 100%%"), "a \"$1\" \"$DOCFILES_CARPETA\" 100%");
         assert_eq!(shell("a \"%d/salida\" %f"), "a \"$DOCFILES_CARPETA/salida\" \"$1\"");
         assert_eq!(shell("suelto -x"), "suelto -x \"$@\"");
+    }
+
+    /// Con nombres raros y todas las formas de poner comillas que se ven por ahi.
+    #[test]
+    fn las_ordenes_de_los_menus() {
+        let d = std::env::temp_dir().join(format!("menus {}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let files = [d.join("uno 'raro\".txt"), d.join("$(dos) `x`.txt")];
+        let (a, b) = (files[0].to_str().unwrap(), files[1].to_str().unwrap());
+        for (exec, many) in [
+            ("printf '%%s\\n' %F", true),
+            ("printf '%%s\\n'", true),
+            ("sh -c 'for f in \"$@\"; do echo \"$f\"; done' x %F", true),
+            ("sh -c 'printf \"%%s\\n\" %F'", true),
+            ("sh -c 'printf \"%%s\\n\" \"%F\"'", true),
+            ("bash -c \"printf '%%s\\n' %F\"", true),
+            ("bash -c \"printf '%%s\\n' \\\"%F\\\"\"", true),
+            ("bash -c 'printf \"%%s\\n\" \"%f\"'", false),
+            ("bash -c \"printf '%%s\\n' '%f'\"", false),
+            ("printf '%%s\\n' \"%f\"", false),
+            ("printf '%%s\\n' '%f'", false),
+            ("printf '%%s\\n' \"$(printf '%%s' %f)\"", false),
+        ] {
+            let p = Program { id: String::new(), name: "x".into(), icon: String::new(), exec: exec.into(), terminal: false, file: PathBuf::new(), hidden: false };
+            let line = order(&p, if many { 2 } else { 1 });
+            let o = Command::new("sh").arg("-c").arg(&line).env("DOCFILES_1", a).env("DOCFILES_2", b).output().unwrap();
+            let want = if many { format!("{a}\n{b}\n") } else { format!("{a}\n") };
+            assert_eq!(String::from_utf8_lossy(&o.stdout), want, "{exec} -> {line}");
+        }
+        fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
