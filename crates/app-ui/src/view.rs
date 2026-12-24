@@ -199,6 +199,7 @@ impl App {
         self.tune_box(ui, main);
         self.script_box(ui, main);
         self.about_box(ui, main);
+        self.bar_box(ui, main);
         self.connect_box(ui, main);
         self.bulk_box(ui, main);
         self.compare_box(ui, main);

@@ -91,6 +91,7 @@ pub enum Action {
     MenuItems,
     Scripts,
     Licences,
+    Bar,
     Forget,
     #[cfg(target_os = "linux")]
     Dolphin,
@@ -160,6 +161,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::MenuItems, "elementos_menu", "", "Elementos del menú contextual"),
     (Action::Scripts, "scripts", "", "Tus scripts del menú contextual"),
     (Action::Licences, "licencias", "", "Licencias de lo que lleva dentro el programa"),
+    (Action::Bar, "botones", "", "Cambiar los botones de la barra"),
     (Action::Forget, "olvidar_frecuentes", "", "Olvidar las carpetas y los archivos frecuentes"),
     #[cfg(target_os = "linux")]
     (Action::Dolphin, "lugares_dolphin", "", "Importar los lugares de Dolphin"),
@@ -450,6 +452,9 @@ pub struct Prefs {
     pub tamano_interfaz: u32,
     pub tamano_paneles: u32,
     pub barra_botones: bool,
+    /// Los botones, si no son los de siempre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub barra: Option<Vec<String>>,
     pub barra_lateral: bool,
     pub ancho_lateral: f32,
     pub iconos_lateral: u32,
@@ -486,7 +491,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true }
     }
 }
 

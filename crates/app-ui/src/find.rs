@@ -322,6 +322,12 @@ impl App {
                 self.preview ^= true;
                 return;
             }
+            Some(Action::Copy) if self.look.copy() => {
+                if let Some(f) = &mut self.finder {
+                    f.said = Some("Texto copiado".into());
+                }
+                return;
+            }
             Some(a @ (Action::Copy | Action::Cut | Action::ToShelf | Action::CopyPath)) => return self.found_do(a),
             Some(Action::Menu) => return self.open_menu(None),
             Some(Action::Terminal) => {
@@ -355,6 +361,7 @@ impl App {
                 f.enter = Some(m.ctrl || m.command);
                 return;
             }
+            Key::Escape if self.look.unpick() => return,
             Key::Escape => {
                 self.finder = None;
                 return;
@@ -480,6 +487,8 @@ impl App {
                 list.max.x = right.left();
                 if !f.items.is_empty() {
                     self.look.draw(ui, right.with_min_x(right.left() + 1.0), "buscador", accent);
+                    // Con texto elegido en la vista previa, el teclado deja lo escrito.
+                    f.list |= self.look.picked();
                 }
                 p.vline(right.left() + 0.5, right.y_range(), Stroke::new(1.0, LINE));
             }

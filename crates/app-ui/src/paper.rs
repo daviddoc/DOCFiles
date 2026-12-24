@@ -4,6 +4,7 @@ use core_preview::{Block, Image, Span};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, pos2, vec2, Color32, FontData, FontFamily, FontId, Rect, Sense, Stroke};
 
+use crate::mark::Pen;
 use crate::preview::Kit;
 use crate::view::{BG2, DIM, LINE, TEXT};
 
@@ -144,20 +145,16 @@ fn shown(i: &Image, w: f32, z: f32) -> egui::Vec2 {
     s * (w / s.x).min(1.0)
 }
 
-fn text(ui: &mut egui::Ui, j: LayoutJob) {
-    ui.add(egui::Label::new(j).selectable(false));
-}
-
-pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, accent: Color32) {
+pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, pen: &mut Pen) {
     let ctx = ui.ctx().clone();
     match b {
         Block::Heading(l, v) => {
             ui.add_space(12.0 * z);
-            text(ui, job(&ctx, v, heading(*l) * z, true, w));
+            pen.put(ui, job(&ctx, v, heading(*l) * z, true, w));
             ui.add_space(8.0 * z);
         }
         Block::Para(v) => {
-            text(ui, job(&ctx, v, 14.0 * z, false, w));
+            pen.put(ui, job(&ctx, v, 14.0 * z, false, w));
             ui.add_space(8.0 * z);
         }
         Block::List { ordered, start, items } => {
@@ -169,7 +166,7 @@ pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, accent
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.add_space(26.0 * z);
-                    ui.vertical(|ui| item.iter().for_each(|b| block(ui, b, w - 26.0 * z, z, kit, accent)));
+                    ui.vertical(|ui| item.iter().for_each(|b| block(ui, b, w - 26.0 * z, z, kit, pen)));
                 });
             }
         }
@@ -179,7 +176,7 @@ pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, accent
             let g = ui.painter().layout_job(j);
             let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y + 16.0), Sense::hover());
             ui.painter().rect_filled(r, 0.0, BG2);
-            ui.painter().galley(r.min + vec2(10.0, 8.0), g, TEXT);
+            pen.draw(ui.painter(), r.min + vec2(10.0, 8.0), g);
             ui.add_space(10.0 * z);
         }
         Block::Quote(q) => {
@@ -187,11 +184,11 @@ pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, accent
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(18.0 * z);
-                ui.vertical(|ui| q.iter().for_each(|b| block(ui, b, w - 18.0 * z, z, kit, accent)));
+                ui.vertical(|ui| q.iter().for_each(|b| block(ui, b, w - 18.0 * z, z, kit, pen)));
             });
             ui.painter().vline(o.x + 4.0, o.y..=ui.cursor().min.y - 8.0 * z, Stroke::new(3.0, LINE));
         }
-        Block::Table { rows, header } => table(ui, rows, *header, w, z),
+        Block::Table { rows, header } => table(ui, rows, *header, w, z, pen),
         Block::Rule => {
             let (r, _) = ui.allocate_exact_size(vec2(w, 24.0 * z), Sense::hover());
             ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, DIM.gamma_multiply(0.6)));
@@ -211,7 +208,7 @@ pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, accent
     }
 }
 
-fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], header: bool, w: f32, z: f32) {
+fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], header: bool, w: f32, z: f32, pen: &mut Pen) {
     let ctx = ui.ctx().clone();
     let n = rows.iter().map(Vec::len).max().unwrap_or(0);
     if n == 0 {
@@ -239,7 +236,7 @@ fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], header: bool, w: f32, z: f3
         ui.painter().vline(x, rr.y_range(), line);
         for (c, cw) in ws.iter().enumerate() {
             if let Some(g) = gs.get(c) {
-                ui.painter().galley(pos2(x + 7.0, rr.top() + 4.0), g.clone(), TEXT);
+                pen.draw(ui.painter(), pos2(x + 7.0, rr.top() + 4.0), g.clone());
             }
             x += cw;
             ui.painter().vline(x, rr.y_range(), line);

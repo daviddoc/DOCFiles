@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use core_preview::pdftext::{self, Word, Words};
 use core_preview::{Eye, How, Names, Player, Preview, Previewer, Raster, Rasters, Sheet, Source, Stage, Sum, Tint, Video, What, KINDS};
 use core_vfs::{Changed, View};
 use eframe::egui::scroll_area::ScrollSource;
@@ -12,6 +13,7 @@ use eframe::egui::text::{LayoutJob, LayoutSection, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, ScrollArea, Sense, Stroke, TextureHandle, UiBuilder, Vec2};
 
 use crate::app::plural;
+use crate::mark::{Pen, Sel};
 use crate::tab::name_of;
 use crate::view::{date, icon, line, sans, size, BG, BG2, DIM, HOVER, LINE, TEXT};
 
@@ -46,6 +48,7 @@ struct State {
     /// De una pieza: cuanto se ha girado, y desde cuando se mueve.
     turn: Vec2,
     moved: Option<Instant>,
+    sel: Sel,
 }
 
 impl State {
@@ -82,6 +85,9 @@ pub struct Kit {
     stage: Option<Stage>,
     /// La pieza dibujada, y desde donde.
     solid: Option<(Eye, TextureHandle)>,
+    /// El texto de las paginas de un PDF: `None`, pedido.
+    words: HashMap<usize, Option<Vec<Word>>>,
+    reader: Option<Words>,
 }
 
 impl Kit {
@@ -124,6 +130,10 @@ pub struct Look {
     /// Los puntos que hay para el video.
     room: (u32, u32),
     volume: f32,
+    /// Se ha pedido en el menu del raton.
+    wants_copy: bool,
+    /// El texto de un PDF que se esta copiando.
+    copying: Option<std::sync::mpsc::Receiver<String>>,
     /// Donde se ha dibujado en este fotograma.
     pub spot: Option<Rect>,
 }
@@ -207,7 +217,7 @@ impl Look {
         let dirs = Self::dirs(config);
         let c = ctx.clone();
         let prev = Previewer::new(dirs.clone(), move || c.request_repaint());
-        Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, media: None, film: None, eager: false, cued: false, room: (1280, 720), volume: 0.8, spot: None }
+        Self { ctx: ctx.clone(), dirs, prev, want: None, since: Instant::now(), kit: Kit::default(), states: HashMap::new(), code: false, media: None, film: None, eager: false, cued: false, room: (1280, 720), volume: 0.8, wants_copy: false, copying: None, spot: None }
     }
 
     /// Una vez por fotograma, antes de dibujar.
@@ -242,6 +252,49 @@ impl Look {
             k.shown.retain(|i, _| k.asked.iter().any(|a| a.0 == *i));
         }
         k.asked.clear();
+        if let Some(r) = &k.reader {
+            k.words.extend(r.take().map(|(i, w)| (i, Some(w))));
+        }
+        if let Some(t) = self.copying.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.copying = None;
+            self.ctx.copy_text(t);
+        }
+    }
+    /// Hay texto elegido.
+    pub fn picked(&self) -> bool {
+        self.states.values().any(|s| s.sel.on())
+    }
+    /// Lo copia, si lo hay.
+    pub fn copy(&mut self) -> bool {
+        let (Some(v), Some(s)) = (self.kit.of.clone(), self.states.values().find(|s| s.sel.on())) else { return false };
+        if let What::Pages { sizes } = &v.what {
+            let (a, b) = s.sel.range();
+            let b = if b.0 >= sizes.len() { (sizes.len() - 1, usize::MAX, usize::MAX) } else { b };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (file, dirs, ctx) = (v.file.clone(), self.dirs.clone(), self.ctx.clone());
+            // Puede haber paginas que no se han visto. Un PDF muy roto falla en su hilo.
+            let _ = std::thread::Builder::new().name(core_preview::THREAD.into()).stack_size(16 << 20).spawn(move || {
+                let _ = tx.send(pdftext::between(&file, &dirs, a, b));
+                ctx.request_repaint();
+            });
+            self.copying = Some(rx);
+            return true;
+        }
+        let Some(t) = s.sel.copy(&v, s.sheet) else { return false };
+        self.ctx.copy_text(t);
+        true
+    }
+    /// Elige todo el texto. `false`: lo que se ve no tiene.
+    pub fn pick_all(&mut self) -> bool {
+        if !self.kit.of.as_ref().is_some_and(|v| matches!(v.what, What::Text { .. } | What::Doc(_) | What::Sheets(_) | What::Pages { .. })) {
+            return false;
+        }
+        self.states.values_mut().for_each(|s| s.sel.all());
+        self.ctx.request_repaint();
+        true
+    }
+    pub fn unpick(&mut self) -> bool {
+        self.states.values_mut().fold(false, |a, s| s.sel.clear() | a)
     }
     pub fn path(&self) -> Option<&Path> {
         self.want.as_ref().map(|w| w.0.as_path())
@@ -372,7 +425,10 @@ impl Look {
                 }
             }
             What::Audio { cover: Some((rgba, size)), .. } => k.base = Some(texture(&self.ctx, *size, rgba)),
-            What::Pages { .. } => k.big = Some(Rasters::new(Source::Pdf { path: v.file.clone(), dirs: self.dirs.clone() }, wake)),
+            What::Pages { .. } => {
+                k.big = Some(Rasters::new(Source::Pdf { path: v.file.clone(), dirs: self.dirs.clone() }, wake.clone()));
+                k.reader = Some(Words::new(v.file.clone(), self.dirs.clone(), wake));
+            }
             What::Solid(m) => k.stage = Some(Stage::new(m.clone(), wake)),
             What::Doc(d) => {
                 crate::paper::bold(&self.ctx);
@@ -428,6 +484,9 @@ impl Look {
         });
         let acts = self.foot(ui, r.with_min_y(body.bottom()), place, &s, &v);
         self.states.insert(place, s);
+        if std::mem::take(&mut self.wants_copy) {
+            self.copy();
+        }
         for a in acts {
             self.act(place, a);
         }
@@ -437,6 +496,14 @@ impl Look {
         let id = (place, &v.path);
         let ctx = ui.ctx().clone();
         let z = s.zoom();
+        // Una pagina escaneada no tiene texto: ahi arrastrar sigue moviendola.
+        let flat = matches!(v.what, What::Pages { .. }) && self.kit.words.get(&s.at).is_none_or(|w| w.as_ref().is_some_and(Vec::is_empty));
+        let pick = matches!(v.what, What::Text { .. } | What::Doc(_) | What::Sheets(_)) || matches!(v.what, What::Pages { .. }) && (!flat || s.sel.on());
+        let mut sel = std::mem::take(&mut s.sel);
+        let resp = pick.then(|| sel.begin(ui, r, id, accent));
+        // Con el dedo se desplaza; con el raton se elige.
+        let pull = if pick && !ctx.input(|i| i.any_touches()) { ScrollSource::MOUSE_WHEEL | ScrollSource::SCROLL_BAR } else { ScrollSource::ALL };
+        let sheet = s.sheet;
         match &v.what {
             What::Image { real, .. } if v.video => self.video(ui, r, vec2(real.0 as f32, real.1 as f32), accent),
             What::Image { size, real, vector, .. } => {
@@ -460,19 +527,29 @@ impl Look {
             What::Pages { sizes } => {
                 let w = (r.width() - 24.0).min(820.0) * z;
                 let kit = &mut self.kit;
-                flow(ui, r, id, s, sizes.len(), w, 10.0, &|i| w * sizes[i].1 / sizes[i].0.max(1.0), &mut |ui, i, w| {
+                flow(ui, r, id, s, pull, sizes.len(), w, 10.0, &|i| w * sizes[i].1 / sizes[i].0.max(1.0), &mut |ui, i, w| {
                     let (rr, _) = ui.allocate_exact_size(vec2(w, w * sizes[i].1 / sizes[i].0.max(1.0)), Sense::hover());
                     kit.ask(i, w, ui.ctx());
                     ui.painter().rect_filled(rr, 0.0, Color32::WHITE);
                     if let Some(t) = kit.get(i) {
                         ui.painter().image(t, rr, UV, Color32::WHITE);
                     }
+                    match kit.words.get(&i) {
+                        Some(Some(w)) => sel.page(ui.painter(), rr, i, w),
+                        Some(None) => {}
+                        None => {
+                            kit.words.insert(i, None);
+                            if let Some(r) = &kit.reader {
+                                r.ask(i);
+                            }
+                        }
+                    }
                 });
             }
             What::Doc(d) => {
                 let w = (r.width() - 40.0).min(820.0 * z.max(1.0));
                 let kit = &mut self.kit;
-                flow(ui, r, id, s, d.blocks.len(), w, 0.0, &|i| crate::paper::guess(&d.blocks[i], w, z), &mut |ui, i, w| crate::paper::block(ui, &d.blocks[i], w, z, kit, accent));
+                flow(ui, r, id, s, pull, d.blocks.len(), w, 0.0, &|i| crate::paper::guess(&d.blocks[i], w, z), &mut |ui, i, w| crate::paper::block(ui, &d.blocks[i], w, z, kit, &mut Pen { sel: &mut sel, piece: i, next: 0 }));
             }
             What::Text { text, parts, tint, cut } => {
                 let lines = &self.kit.lines;
@@ -480,7 +557,7 @@ impl Look {
                 let font = FontId::monospace(12.0 * z);
                 let row = ctx.fonts_mut(|f| f.row_height(&font));
                 let n = parts.len() + usize::from(*cut);
-                flow(ui, r, id, s, n, w, 0.0, &|i| lines.get(i).map_or(30.0, |l| *l as f32 * row), &mut |ui, i, _| {
+                flow(ui, r, id, s, pull, n, w, 0.0, &|i| lines.get(i).map_or(30.0, |l| *l as f32 * row), &mut |ui, i, _| {
                     let Some(p) = parts.get(i) else {
                         ui.label(egui::RichText::new("La vista previa llega hasta aquí. Pulsa Intro para abrir el archivo entero.").size(12.0).color(DIM));
                         return;
@@ -488,13 +565,14 @@ impl Look {
                     // El ultimo salto de linea lo pone ya el trozo siguiente.
                     let end = p.end - usize::from(text[p.clone()].ends_with('\n'));
                     let from = tint.partition_point(|t| t.0.end <= p.start);
-                    let j = job(&text[p.start..end], tint[from..].iter().take_while(|t| t.0.start < end).map(|(r, t)| (r.start.max(p.start) - p.start..r.end.min(end) - p.start, *t)), &font);
-                    ui.add(egui::Label::new(j).wrap().selectable(false));
+                    let mut j = job(&text[p.start..end], tint[from..].iter().take_while(|t| t.0.start < end).map(|(r, t)| (r.start.max(p.start) - p.start..r.end.min(end) - p.start, *t)), &font);
+                    j.wrap.max_width = w;
+                    Pen { sel: &mut sel, piece: i, next: 0 }.put(ui, j);
                 });
             }
             What::Sheets(v) => {
                 s.sheet = s.sheet.min(v.len() - 1);
-                grid(ui, r, id, s, &v[s.sheet]);
+                grid(ui, r, id, s, pull, &mut sel, &v[s.sheet]);
             }
             What::Solid(_) => self.solid(ui, r, s, id),
             What::Audio { secs, title, artist, album, .. } => self.audio(ui, r, *secs, title, artist, album, accent),
@@ -504,6 +582,23 @@ impl Look {
                 ui.painter().galley(r.center() - g.size() / 2.0, g, DIM);
             }
         }
+        if s.sheet != sheet {
+            sel.clear();
+        }
+        if let Some(resp) = resp {
+            s.off += sel.end(ui, r, &resp);
+            let on = sel.on();
+            let (mut copy, mut all) = (false, false);
+            resp.context_menu(|ui| {
+                copy = ui.add_enabled(on, egui::Button::new("Copiar el texto elegido (Ctrl+C)")).clicked();
+                all = ui.button("Elegir todo el texto").clicked();
+            });
+            if all {
+                sel.all();
+            }
+            self.wants_copy |= copy;
+        }
+        s.sel = sel;
     }
 
     /// Nombre, datos y botones. Devuelve lo que se ha pulsado.
@@ -809,7 +904,7 @@ fn pan(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, s
 
 /// Muchas piezas una debajo de otra: solo se dibujan las que se ven, aunque haya miles.
 #[allow(clippy::too_many_arguments)]
-fn flow(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, s: &mut State, n: usize, w: f32, gap: f32, guess: &dyn Fn(usize) -> f32, draw: &mut dyn FnMut(&mut egui::Ui, usize, f32)) {
+fn flow(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, s: &mut State, pull: ScrollSource, n: usize, w: f32, gap: f32, guess: &dyn Fn(usize) -> f32, draw: &mut dyn FnMut(&mut egui::Ui, usize, f32)) {
     const TOP: f32 = 12.0;
     let key = (w.to_bits(), s.zoom().to_bits());
     if s.key != key || s.heights.len() != n {
@@ -826,7 +921,7 @@ fn flow(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, 
     let total: f32 = s.heights.iter().map(|h| h + gap).sum();
     s.jump(total + TOP * 2.0, r.height());
     let mut shift = 0.0;
-    let out = ScrollArea::both().id_salt(id).auto_shrink(false).scroll_source(ScrollSource::ALL).scroll_offset(s.off.max(Vec2::ZERO)).show_viewport(ui, |ui, vp| {
+    let out = ScrollArea::both().id_salt(id).auto_shrink(false).scroll_source(pull).scroll_offset(s.off.max(Vec2::ZERO)).show_viewport(ui, |ui, vp| {
         let o = ui.max_rect().min;
         let x = o.x + ((r.width() - w) / 2.0).max(12.0);
         ui.set_min_size(vec2((w + 24.0).max(r.width()), (total + TOP * 2.0).max(r.height())));
@@ -901,7 +996,7 @@ fn letters(mut n: usize) -> String {
 }
 
 /// Una hoja de calculo. Las letras de arriba y los numeros de la izquierda no se mueven.
-fn grid(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, s: &mut State, h: &Sheet) {
+fn grid(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, s: &mut State, pull: ScrollSource, sel: &mut Sel, h: &Sheet) {
     let z = s.zoom();
     let (row, side) = (21.0 * z, (h.rows.len().to_string().len() as f32 * 7.5 + 14.0) * z);
     let xs: Vec<f32> = std::iter::once(0.0).chain(h.widths.iter().scan(0.0, |x, w| { *x += (f32::from(*w) * 7.0 + 16.0) * z; Some(*x) })).collect();
@@ -911,7 +1006,7 @@ fn grid(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, 
     let mut seen = Rect::NOTHING;
     ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(area.intersect(ui.clip_rect()));
-        let out = ScrollArea::both().id_salt(id).auto_shrink(false).scroll_source(ScrollSource::ALL).scroll_offset(s.off.max(Vec2::ZERO)).show_viewport(ui, |ui, vp| {
+        let out = ScrollArea::both().id_salt(id).auto_shrink(false).scroll_source(pull).scroll_offset(s.off.max(Vec2::ZERO)).show_viewport(ui, |ui, vp| {
             let o = ui.max_rect().min;
             ui.set_min_size(vec2(*xs.last().unwrap(), h.rows.len() as f32 * row).max(area.size()));
             seen = vp;
@@ -919,6 +1014,16 @@ fn grid(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, 
             let first = xs.partition_point(|x| *x <= vp.left()).saturating_sub(1);
             for i in (vp.top() / row) as usize..((vp.bottom() / row) as usize + 1).min(h.rows.len()) {
                 let y = o.y + i as f32 * row;
+                for c in first..h.widths.len() {
+                    if xs[c] >= vp.right() {
+                        break;
+                    }
+                    let b = Rect::from_min_max(pos2(o.x + xs[c], y), pos2(o.x + xs[c + 1], y + row));
+                    if sel.cells().is_some_and(|[r0, c0, r1, c1]| (r0..=r1).contains(&i) && (c0..=c1).contains(&c)) {
+                        p.rect_filled(b, 0.0, sel.color.gamma_multiply(0.35));
+                    }
+                    sel.cell(b, i, c);
+                }
                 p.hline(ui.clip_rect().x_range(), y + row, Stroke::new(1.0, LINE));
                 for (c, t) in h.rows[i].iter().enumerate().skip(first).take_while(|(c, _)| xs[*c] < vp.right()).filter(|x| !x.1.is_empty()) {
                     let (a, b) = (o.x + xs[c] + 8.0 * z, o.x + xs[c + 1] - 8.0 * z);

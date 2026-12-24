@@ -64,6 +64,20 @@ pub enum Tool {
     Show,
     All,
     Undo,
+    // Los demas de la barra.
+    SearchIn,
+    Pin,
+    Text,
+    Side,
+    Info,
+    Filter,
+    Clock,
+    Commands,
+    Net,
+    Code,
+    Menu,
+    Keys,
+    Bar,
 }
 
 type Key = (Icon, u32, u32);
@@ -316,6 +330,69 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                 line(&[(-3.0, -7.5), (-7.5, -3.0), (-3.0, 1.5)]);
                 line(&[(-7.5, -3.0), (3.0, -3.0), (6.5, -1.0), (7.5, 2.0), (6.5, 5.0), (3.0, 7.0), (-2.0, 7.0)]);
             }
+            Tool::SearchIn => {
+                line(&[(-1.0, 6.5), (-8.0, 6.5), (-8.0, -6.5), (-3.0, -6.5), (-1.5, -4.5), (7.0, -4.5), (7.0, -2.0)]);
+                p.circle_stroke(c + vec2(3.0, 2.5) * k, 3.2 * k, s);
+                line(&[(5.4, 4.9), (8.5, 8.0)]);
+            }
+            Tool::Pin => {
+                line(&[(-4.0, -7.5), (4.0, -7.5)]);
+                line(&[(-2.5, -7.5), (-2.5, -1.0), (-5.5, 2.0), (5.5, 2.0), (2.5, -1.0), (2.5, -7.5)]);
+                line(&[(0.0, 2.0), (0.0, 8.0)]);
+            }
+            Tool::Text => {
+                line(&[(-3.0, -7.0), (3.0, -7.0)]);
+                line(&[(0.0, -7.0), (0.0, 7.0)]);
+                line(&[(-3.0, 7.0), (3.0, 7.0)]);
+            }
+            Tool::Side => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(16.0, 13.0) * k), 0.0, s, StrokeKind::Inside);
+                line(&[(-3.0, -6.5), (-3.0, 6.5)]);
+                line(&[(-6.2, -2.5), (-4.8, -2.5)]);
+                line(&[(-6.2, 1.0), (-4.8, 1.0)]);
+            }
+            Tool::Info => {
+                p.circle_stroke(c, 7.5 * k, s);
+                line(&[(0.0, -1.0), (0.0, 4.0)]);
+                p.circle_filled(c + vec2(0.0, -3.8) * k, 1.0 * k, color);
+            }
+            Tool::Filter => drop(line(&[(-7.5, -6.5), (7.5, -6.5), (1.8, 0.5), (1.8, 7.0), (-1.8, 5.0), (-1.8, 0.5), (-7.5, -6.5)])),
+            Tool::Clock => {
+                p.circle_stroke(c, 7.5 * k, s);
+                line(&[(0.0, -4.5), (0.0, 0.5), (3.5, 2.5)]);
+            }
+            Tool::Commands => {
+                line(&[(-6.0, -5.0), (-1.0, 0.0), (-6.0, 5.0)]);
+                line(&[(1.0, 5.0), (7.0, 5.0)]);
+            }
+            Tool::Net => {
+                p.circle_stroke(c, 7.5 * k, s);
+                line(&[(-7.5, 0.0), (7.5, 0.0)]);
+                line(&[(0.0, -7.5), (-3.2, -3.0), (-3.2, 3.0), (0.0, 7.5), (3.2, 3.0), (3.2, -3.0), (0.0, -7.5)]);
+            }
+            Tool::Code => {
+                line(&[(-3.5, -5.0), (-8.0, 0.0), (-3.5, 5.0)]);
+                line(&[(3.5, -5.0), (8.0, 0.0), (3.5, 5.0)]);
+                line(&[(1.5, -6.5), (-1.5, 6.5)]);
+            }
+            Tool::Menu => {
+                for y in [-5.0, 0.0, 5.0] {
+                    line(&[(-7.0, y), (7.0, y)]);
+                }
+            }
+            Tool::Keys => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(17.0, 11.0) * k), 0.0, s, StrokeKind::Inside);
+                for x in [-5.0, -1.7, 1.7, 5.0] {
+                    p.circle_filled(c + vec2(x, -2.0) * k, 0.9 * k, color);
+                }
+                line(&[(-3.5, 2.2), (3.5, 2.2)]);
+            }
+            Tool::Bar => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(17.0, 9.0) * k), 0.0, s, StrokeKind::Inside);
+                for x in [-5.0, 0.0, 5.0] {
+                    p.circle_filled(c + vec2(x, 0.0) * k, 1.3 * k, color);
+                }
+            }
             Tool::Settings => {
                 for (y, x) in [(-5.0, 3.0), (0.0, -3.0), (5.0, 2.0)] {
                     line(&[(-8.0, y), (8.0, y)]);
@@ -409,6 +486,20 @@ impl Source {
                 Tool::Show => &["document-open-folder", "folder-open"],
                 Tool::All => &["edit-select-all"],
                 Tool::Undo => &["edit-undo"],
+                // En los temas no hay uno para buscar en otro sitio: el propio, que se distingue del de buscar.
+                Tool::SearchIn => &[],
+                Tool::Pin => &["window-pin", "pin"],
+                Tool::Text => &["edit-rename", "document-edit"],
+                Tool::Side => &["view-sidetree", "sidebar-show"],
+                Tool::Info => &["documentinfo", "help-about"],
+                Tool::Filter => &["view-filter"],
+                Tool::Clock => &["view-history", "document-open-recent"],
+                Tool::Commands => &[],
+                Tool::Net => &["folder-remote", "network-connect"],
+                Tool::Code => &["code-context", "format-text-code", "dialog-scripts"],
+                Tool::Menu => &["application-menu", "open-menu-symbolic"],
+                Tool::Keys => &["input-keyboard", "configure-shortcuts"],
+                Tool::Bar => &["configure-toolbars"],
                 Tool::Settings => &["configure", "preferences-system", "settings-configure"],
             }),
         };

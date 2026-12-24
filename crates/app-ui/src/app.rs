@@ -209,6 +209,7 @@ pub struct App {
     pub scripts: Vec<crate::scripts::Script>,
     pub editor: Option<crate::scripts::Editor>,
     pub about: Option<crate::about::About>,
+    pub bar_edit: Option<crate::bar::Editor>,
     /// La pregunta al Explorador por sus opciones: su numero y, cuando llega, la respuesta.
     #[cfg(windows)]
     pub shell: (u64, Option<Result<platform::shell_menu::Asked, String>>),
@@ -463,7 +464,7 @@ impl App {
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, #[cfg(windows)] shell: (0, None), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false,
+            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, bar_edit: None, #[cfg(windows)] shell: (0, None), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false,
             drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
@@ -960,7 +961,7 @@ impl App {
         // La letra que contesta a una pregunta no es tambien el principio de un filtro.
         let asked = self.drop_menu.is_some() || self.confirm.is_some() || self.settings.is_some();
         let mut used = false;
-        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some() || a.compare.is_some() || a.mark_edit.is_some() || a.fonts.is_some() || a.editor.is_some() || a.about.is_some();
+        let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some() || a.compare.is_some() || a.mark_edit.is_some() || a.fonts.is_some() || a.editor.is_some() || a.about.is_some() || a.bar_edit.is_some();
         let before = boxed(self);
         for p in keys {
             if !before && boxed(self) {
@@ -1106,6 +1107,10 @@ impl App {
                     Key::ArrowDown | Key::ArrowUp | Key::ArrowLeft | Key::ArrowRight | Key::PageDown | Key::PageUp | Key::Home | Key::End => self.typing = None,
                     _ => continue,
                 }
+            }
+            // Lo primero que quita Esc es el texto elegido en la vista previa.
+            if k == Key::Escape && self.eye().unpick() {
+                continue;
             }
             let k = match k {
                 _ if !self.cfg.vim || m.ctrl || m.alt => k,
@@ -1281,7 +1286,7 @@ impl App {
     }
 
     /// La vista previa con la que se trabaja: la que esta encima de todo o la del panel activo.
-    fn eye(&mut self) -> &mut Look {
+    pub fn eye(&mut self) -> &mut Look {
         if self.quick { &mut self.look } else { &mut self.looks[self.focus] }
     }
 
@@ -1468,6 +1473,7 @@ impl App {
                 self.reload_all();
             }
             Action::Reload => self.reload_all(),
+            Action::SelectAll if (self.quick || self.eye().picked()) && self.eye().pick_all() => {}
             Action::SelectAll => {
                 let l = &self.loader;
                 let t = self.layout.group(f).tab();
@@ -1511,6 +1517,7 @@ impl App {
                 self.icons.trim();
                 self.typing = None;
             }
+            Action::Copy if self.eye().copy() => self.note("Texto copiado"),
             Action::Copy | Action::Cut => {
                 let paths = self.tab().col().selected();
                 if paths.is_empty() {
@@ -1616,6 +1623,7 @@ impl App {
             Action::ShelfMove => self.run(Cmd::Unload(Kind::Move)),
             Action::ShelfClear => self.run(Cmd::Unshelve(None)),
             Action::Scripts => self.editor = Some(Default::default()),
+            Action::Bar => self.open_bar(),
             Action::Licences => self.about = Some(crate::about::About::new()),
             Action::Keys => self.tune = Some(crate::tune::Tune::keys()),
             Action::MenuItems => self.tune = Some(crate::tune::Tune::items(self)),
@@ -2164,7 +2172,7 @@ impl eframe::App for App {
             raw.events = e;
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
-        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() || self.compare.is_some() || self.mark_edit.is_some() || self.fonts.is_some() || self.editor.is_some() || self.about.is_some() {
+        if self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.bulk.is_some() || self.compare.is_some() || self.mark_edit.is_some() || self.fonts.is_some() || self.editor.is_some() || self.about.is_some() || self.bar_edit.is_some() {
             // egui pasa al cuadro siguiente al acabar el fotograma: lo tecleado detras del tabulador espera a que lo haya hecho.
             if let Some(i) = raw.events.iter().position(|e| matches!(e, egui::Event::Key { key: Key::Tab, pressed: true, .. })) {
                 let (later, now) = raw.events.split_off(i + 1).into_iter().partition(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { .. }));

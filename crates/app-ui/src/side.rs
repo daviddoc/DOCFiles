@@ -2,14 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
+use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Rect, ScrollArea, Sense, Stroke, UiBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Cmd};
 use crate::app::Disk;
 use crate::config::Action;
-use crate::icons::{Icon, Tool};
-use crate::tab::{name_of, Mode};
+use crate::icons::Icon;
+use crate::tab::name_of;
 use crate::view::{line, sans, size, BG2, DIM, HOVER, LINE, TEXT};
 
 pub const BAR: f32 = 36.0;
@@ -62,44 +62,6 @@ pub struct Entry {
 }
 
 impl App {
-    pub fn tool_bar(&mut self, ui: &mut egui::Ui, r: Rect) {
-        let p = ui.painter().clone();
-        p.rect_filled(r, 0.0, BG2);
-        p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
-        let t = self.layout.group(self.focus).tab();
-        let (back, next, up) = (t.can_back(), t.can_next(), core_vfs::up(t.dir()).is_some());
-        let mode = t.mode;
-        let split = self.layout.is_split();
-        let picking = self.picking();
-        let views = [(Tool::Icons, Action::ViewIcons, Mode::Icons), (Tool::List, Action::ViewList, Mode::List), (Tool::Detail, Action::ViewDetail, Mode::Detail), (Tool::Columns, Action::ViewColumns, Mode::Columns)];
-        let left = [(Tool::Back, Action::Back, back, false), (Tool::Forward, Action::Forward, next, false), (Tool::Up, Action::Up, up, false), (Tool::Home, Action::Home, true, false)];
-        let right = [(Tool::Settings, Action::Settings, true, self.settings.is_some()), (Tool::Search, Action::Search, true, self.finder.is_some()), (Tool::Look, Action::LastCol, true, if mode == Mode::Columns { self.last_col } else { self.prefs.vista_previa_lado }), (Tool::Split, Action::Split, true, split)];
-        let (icons, accent) = (self.icons.clone(), self.cfg.accent);
-        let mut button = |x: f32, (t, a, on, lit): (Tool, Action, bool, bool)| {
-            let b = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(34.0, r.height() - 7.0));
-            let resp = ui.interact(b, ui.scope_id().with(("boton", t)), if on { Sense::click() } else { Sense::hover() });
-            if lit {
-                p.rect(b, 0.0, accent.gamma_multiply(0.25), Stroke::new(1.0, accent.gamma_multiply(0.7)), StrokeKind::Inside);
-            } else if on && resp.hovered() {
-                p.rect_filled(b, 0.0, HOVER);
-            }
-            icons.draw(&p, b.center(), 22.0, Icon::Tool(t), !on);
-            if resp.clicked() {
-                self.cmds.push(Cmd::Do(a));
-            }
-            let what = crate::config::ACTIONS.iter().find(|x| x.0 == a).map_or("", |x| x.3);
-            let key = self.cfg.key_text(a);
-            resp.on_hover_text(if key.is_empty() { what.to_string() } else { format!("{what} ({key})") });
-        };
-        left.into_iter().enumerate().for_each(|(i, b)| button(r.left() + 6.0 + i as f32 * 36.0, b));
-        if split {
-            button(r.right() - 40.0 - 4.0 * 36.0, (Tool::Compare, Action::Compare, true, self.compare.is_some()));
-        }
-        views.into_iter().enumerate().for_each(|(i, (t, a, m))| button(r.left() + 166.0 + i as f32 * 36.0, (t, a, true, m == mode)));
-        let right = right.into_iter().filter(|b| b.0 != Tool::Split || !picking);
-        right.enumerate().for_each(|(i, b)| button(r.right() - 40.0 - i as f32 * 36.0, b));
-    }
-
     pub fn entries(&self, section: &str) -> Vec<Entry> {
         let mark = |(i, m): (usize, &Mark)| Entry {
             name: m.title(),

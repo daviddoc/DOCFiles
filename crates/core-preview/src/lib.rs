@@ -3,6 +3,7 @@
 
 mod archive;
 mod color;
+pub mod pdftext;
 mod raster;
 mod sheet;
 pub mod thumb;

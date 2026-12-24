@@ -287,7 +287,7 @@ fn free(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// Lo que no pinta nada en este cuadro.
 pub fn blocked(a: Action) -> bool {
     use Action::*;
-    matches!(a, NewTab | CloseTab | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Dolphin)
+    matches!(a, NewTab | CloseTab | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Bar | Dolphin)
 }
 /// Los elementos del menu contextual que tampoco.
 const NOT: [&str; 12] = ["pestana", "otro_panel", "sistema", "ejecutar", "terminal", "bandeja", "bloque", "dos_paneles", "comparar", "ajustes", "ensenar", "con"];
@@ -340,7 +340,7 @@ impl App {
 
     /// Las teclas propias del cuadro. Devuelve si la tecla ya esta atendida.
     pub fn pick_key(&mut self, m: Modifiers, k: Key) -> bool {
-        let filtered = !self.tab().col().filter.is_empty() || self.typing() || self.quick || self.diagnostics || self.drag.is_some();
+        let filtered = !self.tab().col().filter.is_empty() || self.typing() || self.eye().picked() || self.quick || self.diagnostics || self.drag.is_some();
         let other = self.cfg.action(m, k) == Some(Action::OtherPane);
         let Some(p) = &mut self.pick else { return false };
         if p.over.is_some() {

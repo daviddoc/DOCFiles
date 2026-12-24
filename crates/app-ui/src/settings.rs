@@ -25,6 +25,7 @@ enum Set {
     ListFont,
     ListSize,
     Tools,
+    Buttons,
     Dim,
     DirsFirst,
     DirsAz,
@@ -86,6 +87,7 @@ impl App {
             (Set::ListFont, "Aspecto", "Letra de los paneles".into(), Val::Open(font(&p.letra_paneles, OWN[1]))),
             (Set::ListSize, "Aspecto", "Tamaño de la letra de los paneles".into(), Val::Pick(p.tamano_paneles.to_string())),
             yes(Set::Tools, "Aspecto", "Barra de botones", p.barra_botones),
+            (Set::Buttons, "Aspecto", "Qué botones tiene la barra".into(), Val::Open(if p.barra.is_some() { "los tuyos" } else { "los de siempre" }.into())),
             yes(Set::Dim, "Aspecto", "Con dos paneles, apagar un poco el que no se usa", p.apagar_panel),
             (Set::Mode, "Listas", "Vista de las carpetas en las que no has elegido otra".into(), Val::Pick(MODES[MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0)].1.into())),
             yes(Set::DirsFirst, "Listas", "Carpetas primero en las listas", v.dirs_first),
@@ -180,6 +182,7 @@ impl App {
             }
             #[cfg(target_os = "linux")]
             Set::Theme => self.tune = Some(Tune::themes(&self.prefs)),
+            Set::Buttons => self.open_bar(),
             Set::MenuItems => self.tune = Some(Tune::items(self)),
             Set::Scripts => self.editor = Some(Default::default()),
             Set::Licences => self.about = Some(crate::about::About::new()),
@@ -321,7 +324,7 @@ impl App {
         if let Some((i, by)) = hit {
             self.settings = Some(i);
             self.change(rows[i].0, by);
-        } else if self.fonts.is_none() && self.tune.is_none() && self.editor.is_none() && self.about.is_none() && ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !shown.response.rect.contains(p))) {
+        } else if self.fonts.is_none() && self.tune.is_none() && self.editor.is_none() && self.bar_edit.is_none() && self.about.is_none() && ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !shown.response.rect.contains(p))) {
             self.settings = None;
         }
     }

@@ -3,10 +3,12 @@
 
 mod about;
 mod app;
+mod bar;
 mod bulk;
 mod config;
 mod find;
 mod icons;
+mod mark;
 mod menu;
 mod net;
 mod panels;
