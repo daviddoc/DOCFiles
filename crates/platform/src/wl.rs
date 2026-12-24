@@ -19,6 +19,7 @@ use wayland_client::protocol::{
     wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{delegate_noop, event_created_child, Connection, Dispatch, Proxy, QueueHandle, WEnum};
+use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols::xdg::foreign::zv2::client::{zxdg_imported_v2, zxdg_importer_v2};
 use wl_data_device_manager::DndAction;
 
@@ -78,6 +79,8 @@ pub struct Dnd {
     surface: wl_surface::WlSurface,
     /// Para ponerse delante de la ventana de otro programa.
     importer: Option<zxdg_importer_v2::ZxdgImporterV2>,
+    /// Para pasar delante cuando otro programa abre algo aqui.
+    activation: Option<xdg_activation_v1::XdgActivationV1>,
     shared: Arc<Mutex<Shared>>,
     tx: Sender<Ev>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -107,6 +110,7 @@ impl Dnd {
         let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).map_err(|e| e.to_string())?;
         let device = manager.get_data_device(&seat, &qh, ());
         let importer = globals.bind(&qh, 1..=1, ()).ok();
+        let activation = globals.bind(&qh, 1..=1, ()).ok();
 
         let (tx, rx) = std::sync::mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared { serial: 0, input: 0, selection: None }));
@@ -129,7 +133,7 @@ impl Dnd {
             .spawn(move || while queue.blocking_dispatch(&mut state).is_ok() {})
             .map_err(|e| e.to_string())?;
         let _ = conn.flush();
-        Ok(Self { conn, qh, manager, device, compositor, shm, surface, importer, shared, tx, wake, rx })
+        Ok(Self { conn, qh, manager, device, compositor, shm, surface, importer, activation, shared, tx, wake, rx })
     }
 
     /// Esta ventana es un cuadro de la que se llama asi.
@@ -138,6 +142,20 @@ impl Dnd {
             i.import_toplevel(name.into(), &self.qh, ()).set_parent_of(&self.surface);
             let _ = self.conn.flush();
         }
+    }
+
+    /// Pasa delante con el permiso que traiga quien lo pide. Sin el, el escritorio decide: suele resaltarla en la barra de tareas.
+    pub fn raise(&self, token: &str) {
+        let Some(a) = &self.activation else { return };
+        if token.is_empty() {
+            let t = a.get_activation_token(&self.qh, (a.clone(), self.surface.clone()));
+            t.set_app_id("docfiles".into());
+            t.set_surface(&self.surface);
+            t.commit();
+        } else {
+            a.activate(token.into(), &self.surface);
+        }
+        let _ = self.conn.flush();
     }
 
     /// Empieza a arrastrar `paths` desde la ventana. Hay que llamarlo con el boton del raton aun pulsado.
@@ -408,6 +426,16 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
 }
+impl Dispatch<xdg_activation_token_v1::XdgActivationTokenV1, (xdg_activation_v1::XdgActivationV1, wl_surface::WlSurface)> for State {
+    fn event(_: &mut Self, t: &xdg_activation_token_v1::XdgActivationTokenV1, ev: xdg_activation_token_v1::Event, to: &(xdg_activation_v1::XdgActivationV1, wl_surface::WlSurface), conn: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_activation_token_v1::Event::Done { token } = ev {
+            to.0.activate(token, &to.1);
+            t.destroy();
+            let _ = conn.flush();
+        }
+    }
+}
+delegate_noop!(State: ignore xdg_activation_v1::XdgActivationV1);
 delegate_noop!(State: ignore zxdg_importer_v2::ZxdgImporterV2);
 delegate_noop!(State: ignore zxdg_imported_v2::ZxdgImportedV2);
 delegate_noop!(State: ignore wl_data_device_manager::WlDataDeviceManager);

@@ -51,6 +51,13 @@ fn main() {
             }
             return;
         }
+        if first.as_deref() == Some(platform::manager::SERVE.as_ref()) {
+            if let Err(e) = platform::manager::relay(config::place().0.as_deref()) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+            return;
+        }
         if first.as_deref() == Some(portal::PICK.as_ref()) {
             let Some(p) = portal::Pick::read() else { std::process::exit(2) };
             Some(p)
@@ -58,6 +65,12 @@ fn main() {
             None
         }
     };
+    #[cfg(target_os = "linux")]
+    let own = pick.is_none();
+    #[cfg(not(target_os = "linux"))]
+    let own = true;
+    // Si ya hay una ventana, lo que se pida va a ella.
+    let Some(begin) = start::begin(own) else { return };
     let draw = start::choose();
     std::panic::set_hook(Box::new(move |p| {
         if std::thread::current().name() == Some(core_preview::THREAD) {
@@ -90,11 +103,14 @@ fn main() {
             if let Some(s) = platform::portal::Setup::new() {
                 s.refresh(config::place().0.as_deref());
             }
+            if let Some(s) = platform::manager::Setup::new() {
+                s.refresh();
+            }
         });
     }
     #[cfg(windows)]
     start::options(&mut opts, draw);
-    if let Err(e) = eframe::run_native("DOCFiles", opts, Box::new(move |cc| Ok(Box::new(app::App::new(cc, t0, #[cfg(target_os = "linux")] pick.take()))))) {
+    if let Err(e) = eframe::run_native("DOCFiles", opts, Box::new(move |cc| Ok(Box::new(app::App::new(cc, t0, begin, #[cfg(target_os = "linux")] pick.take()))))) {
         start::failed(&e.to_string(), draw);
         std::process::exit(1);
     }

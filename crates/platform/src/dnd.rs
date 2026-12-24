@@ -230,6 +230,13 @@ impl Dnd {
             d.parent(n);
         }
     }
+    /// Pasa delante, con el permiso que traiga quien lo pide. Fuera de Wayland lo hace la ventana.
+    pub fn raise(&self, _token: &str) {
+        #[cfg(target_os = "linux")]
+        if let Back::Wayland(d) = &self.0 {
+            d.raise(_token);
+        }
+    }
     pub fn pixels(&self) -> bool {
         cfg!(windows)
     }

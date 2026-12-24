@@ -10,6 +10,9 @@ pub mod disks;
 #[path = "apps_win.rs"]
 pub mod apps;
 pub mod dnd;
+#[cfg(target_os = "linux")]
+pub mod manager;
+pub mod one;
 #[cfg(windows)]
 pub mod gl;
 #[cfg(target_os = "linux")]
@@ -98,7 +101,29 @@ fn entry(data: &Path, exe: &Path, svg: &str) -> std::io::Result<()> {
         fs::create_dir_all(icon.parent().unwrap())?;
         fs::write(&icon, svg)?;
     }
-    let Some(exe) = exe.to_str().filter(|e| !e.contains(['\n', '\r'])) else { return Ok(()) };
+    let Some(run) = exec_line(exe) else { return Ok(()) };
+    let f = data.join("applications/docfiles.desktop");
+    let old = match fs::read_to_string(&f) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(f.parent().unwrap())?;
+            return fs::write(&f, format!("[Desktop Entry]\nType=Application\nName=DOCFiles\nGenericName=Gestor de archivos\nComment=Gestor de archivos por columnas\n{run} %f\nIcon=docfiles\nTerminal=false\nCategories=System;FileTools;FileManager;\nStartupWMClass=docfiles\n"));
+        }
+        Err(e) => return Err(e),
+    };
+    // Lo demas que haya puesto el usuario se respeta. Si el programa de antes sigue en su sitio, tambien.
+    let Some(line) = old.lines().find(|l| l.starts_with("Exec=")) else { return Ok(()) };
+    let was = line[5..].trim_start().strip_prefix('"').and_then(|l| l.split_once('"'));
+    if was.is_some_and(|(w, _)| line.strip_suffix(was.unwrap().1) != Some(&run) && w.starts_with('/') && !w.contains(['\\', '%']) && !Path::new(w).exists()) {
+        fs::write(&f, old.replacen(line, &format!("{run}{}", was.unwrap().1), 1))?;
+    }
+    Ok(())
+}
+
+/// La linea de un acceso directo que arranca ese programa, sin lo que se le pasa.
+#[cfg(target_os = "linux")]
+fn exec_line(exe: &Path) -> Option<String> {
+    let exe = exe.to_str().filter(|e| !e.contains(['\n', '\r']))?;
     // Entre comillas, estos signos llevan una barra; y las barras, en un .desktop, van dobles. Un tanto por ciento, dos.
     let mut path = String::new();
     for c in exe.chars() {
@@ -109,27 +134,15 @@ fn entry(data: &Path, exe: &Path, svg: &str) -> std::io::Result<()> {
             c => path.push(c),
         }
     }
-    let run = format!("Exec=\"{path}\" %f");
-    let f = data.join("applications/docfiles.desktop");
-    let old = match fs::read_to_string(&f) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir_all(f.parent().unwrap())?;
-            return fs::write(&f, format!("[Desktop Entry]\nType=Application\nName=DOCFiles\nGenericName=Gestor de archivos\nComment=Gestor de archivos por columnas\n{run}\nIcon=docfiles\nTerminal=false\nCategories=System;FileTools;FileManager;\nStartupWMClass=docfiles\n"));
-        }
-        Err(e) => return Err(e),
-    };
-    // Lo demas que haya puesto el usuario se respeta. Si el programa de antes sigue en su sitio, tambien.
-    let Some(line) = old.lines().find(|l| l.starts_with("Exec=")) else { return Ok(()) };
-    let was = line[5..].trim_start().strip_prefix('"').and_then(|l| l.split_once('"')).map(|l| l.0);
-    if line != run && was.is_some_and(|w| w.starts_with('/') && !w.contains(['\\', '%']) && !Path::new(w).exists()) {
-        fs::write(&f, old.replacen(line, &run, 1))?;
-    }
-    Ok(())
+    Some(format!("Exec=\"{path}\""))
 }
 
 /// Enseña la papelera con el programa del sistema.
 pub fn trash() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if manager::elsewhere(Path::new("trash:/")) {
+        return Ok(());
+    }
     open(Path::new(if cfg!(windows) { "shell:RecycleBinFolder" } else { "trash:/" }))
 }
 
@@ -137,6 +150,10 @@ pub fn trash() -> Result<(), String> {
 #[cfg(target_os = "linux")]
 pub fn open(p: &Path) -> Result<(), String> {
     use std::process::{Command, Stdio};
+    // Siendo DOCFiles el que abre las carpetas, volveria aqui mismo.
+    if p.is_dir() && manager::elsewhere(p) {
+        return Ok(());
+    }
     let mut c = Command::new("xdg-open").arg(p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("xdg-open: {e}"))?;
     std::thread::spawn(move || c.wait());
     Ok(())

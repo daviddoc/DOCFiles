@@ -724,6 +724,11 @@ pub fn top_bars(ui: &mut egui::Ui, list: &mut Rect, area: Rect, side: usize, c: 
         if filter_bar(ui, r, area, col, on, accent) {
             cmds.push(Cmd::Unfilter(side, c));
         }
+        if on {
+            if let Some(t) = crate::find::hint_box(ui, r.left_bottom() + vec2(6.0, 2.0), &col.filter, accent) {
+                cmds.push(Cmd::Refilter(side, t));
+            }
+        }
     }
 }
 

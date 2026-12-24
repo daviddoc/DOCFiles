@@ -30,6 +30,7 @@ modo_vim = false
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Action {
     NewTab,
+    NewWindow,
     CloseTab,
     NextTab,
     PrevTab,
@@ -149,6 +150,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::CloneTab, "duplicar_pestana", "", "Duplicar la pestaña"),
     (Action::InTab, "abrir_en_pestana", "", "Abrir la carpeta elegida en otra pestaña"),
     (Action::InPane, "abrir_en_otro_panel", "", "Abrir la carpeta elegida en el otro panel"),
+    (Action::NewWindow, "ventana_nueva", "", "Ventana nueva"),
     (Action::Mark, "a_lugares", "", "Añadir la carpeta a Lugares"),
     (Action::ByName, "ordenar_nombre", "", "Ordenar por nombre"),
     (Action::BySize, "ordenar_tamano", "", "Ordenar por tamaño"),
@@ -330,12 +332,36 @@ impl Config {
     }
 
     /// Se escribe aparte y se renombra: un corte de luz no deja la sesion a medias.
-    pub fn save_session(&self, s: &Session) -> Result<(), String> {
+    /// Puede haber otra ventana guardando lo suyo: solo se cambia lo que ha cambiado en esta desde `was`. `tabs`: tambien las pestañas.
+    pub fn save_session(&self, was: &Session, s: &Session, tabs: bool) -> Result<(), String> {
         let Some(d) = &self.dir else { return Ok(()) };
-        let text = toml::to_string(s).map_err(|e| e.to_string())?;
+        let table = |s: &Session| toml::Table::try_from(s).map_err(|e| e.to_string());
+        let (was, mut now) = (table(was)?, table(s)?);
+        if let Some(old) = std::fs::read_to_string(d.join("sesion.toml")).ok().and_then(|t| t.parse::<toml::Table>().ok()) {
+            now = merge(old, &was, now, if tabs { &[] } else { &["paneles", "foco", "proporcion"] });
+        }
+        let text = toml::to_string(&now).map_err(|e| e.to_string())?;
         let tmp = d.join("sesion.toml.tmp");
         std::fs::File::create(&tmp).and_then(|mut f| f.write_all(text.as_bytes())).and_then(|()| std::fs::rename(&tmp, d.join("sesion.toml"))).map_err(|e| e.to_string())
     }
+}
+
+/// Lo que hay en el archivo, con los cambios de esta ventana encima. `leave`: lo que no es cosa suya.
+fn merge(mut old: toml::Table, was: &toml::Table, now: toml::Table, leave: &[&str]) -> toml::Table {
+    for k in was.keys().filter(|k| !now.contains_key(*k) && !leave.contains(&k.as_str())) {
+        old.remove(k);
+    }
+    for (k, v) in now {
+        if leave.contains(&k.as_str()) || was.get(&k) == Some(&v) {
+            continue;
+        }
+        let v = match (old.remove(&k), was.get(&k), v) {
+            (Some(toml::Value::Table(o)), Some(toml::Value::Table(w)), toml::Value::Table(n)) => toml::Value::Table(merge(o, w, n, &[])),
+            (_, _, v) => v,
+        };
+        old.insert(k, v);
+    }
+    old
 }
 
 /// La carpeta de la configuracion y si es la del propio programa.
@@ -655,8 +681,18 @@ mod tests {
         s.ajustes.inicio = Some("/tmp".into());
         s.vistas = vec![FolderView { carpeta: "/tmp/Año".into(), vista: Mode::List }];
         s.paneles.push(PaneSession { activa: 0, pestanas: vec![TabSession { raiz: "/".into(), carpeta: "/tmp".into(), fijada: true, vista: Some(Mode::Icons) }] });
-        c.save_session(&s).unwrap();
+        c.save_session(&Session::default(), &s, true).unwrap();
         assert_eq!(c.session(), s);
+        // Dos ventanas a la vez: cada una guarda lo que cambia, y solo la principal sus pestañas.
+        let (mut a, mut b) = (s.clone(), s.clone());
+        (a.ocultos, a.ajustes.inicio, a.foco) = (true, None, 1);
+        (b.ajustes.tamano_paneles, b.foco, b.ancho_columna) = (20, 7, 300.0);
+        b.paneles.clear();
+        c.save_session(&s, &a, true).unwrap();
+        c.save_session(&s, &b, false).unwrap();
+        let r = c.session();
+        assert_eq!((r.ocultos, r.ajustes.inicio.clone(), r.foco, r.ajustes.tamano_paneles, r.ancho_columna, r.paneles.len()), (true, None, 1, 20, 300.0, 1));
+        assert_eq!((r.lugares, r.vistas), (s.lugares.clone(), s.vistas.clone()));
         std::fs::remove_dir_all(d).unwrap();
     }
 }

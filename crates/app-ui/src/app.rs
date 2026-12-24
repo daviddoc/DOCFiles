@@ -40,6 +40,13 @@ pub enum Msg {
     /// La letra elegida, con su archivo: la de los paneles o la de la interfaz.
     Face(bool, Option<Face>),
     Go { side: usize, path: PathBuf, file: bool },
+    /// Lo que pide otro programa, o DOCFiles al abrirlo otra vez.
+    Call(platform::one::Call),
+    /// Una carpeta para una pestaña, y el archivo que hay que elegir en ella.
+    Come(PathBuf, Option<PathBuf>),
+    /// Se ha puesto o quitado como gestor del escritorio.
+    #[cfg(target_os = "linux")]
+    Manager(bool, Result<(), String>),
     Open(PathBuf),
     /// Algo frecuente que ya no existe.
     Gone(PathBuf),
@@ -110,6 +117,8 @@ pub enum Cmd {
     OpenOut(PathBuf),
     /// Quitar el filtro de una columna.
     Unfilter(usize, usize),
+    /// Cambiar lo escrito en el filtro del panel.
+    Refilter(usize, String),
     /// Identificarse en un servidor.
     Login(PathBuf),
     /// Desplegar o plegar una carpeta en la vista detallada.
@@ -224,6 +233,9 @@ pub struct App {
     /// Los demas programas abren y guardan con DOCFiles.
     #[cfg(target_os = "linux")]
     pub portal: bool,
+    /// Las carpetas se abren con DOCFiles en todo el escritorio.
+    #[cfg(target_os = "linux")]
+    pub manager: bool,
     pub drives: Vec<Drive>,
     pub menu: Option<crate::menu::Menu>,
     /// Donde esta lo elegido, para abrir ahi el menu.
@@ -317,12 +329,14 @@ pub struct App {
     pub memory: Option<u64>,
     pub gpu: String,
     saved: Session,
+    /// Una ventana de mas: sus pestañas no se recuerdan.
+    extra: bool,
     changed_at: Option<Instant>,
     closing: bool,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, t0: Instant, #[cfg(target_os = "linux")] pick: Option<platform::portal::Pick>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, t0: Instant, begin: crate::start::Begin, #[cfg(target_os = "linux")] pick: Option<platform::portal::Pick>) -> Self {
         let mut cfg = Config::load();
         #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
         let mut s = cfg.session();
@@ -364,10 +378,19 @@ impl App {
             cfg.notices.push(e);
             Vec::new()
         });
-        if own {
+        let extra = begin.extra;
+        if own && !extra {
             std::thread::spawn(core_remote::sweep);
         }
-        let arg = std::env::args_os().nth(1).filter(|_| own).map(|a| a.to_str().and_then(core_remote::clean).map_or_else(|| tidy(Path::new(&a)), |c| c.0));
+        // Una carpeta se abre desde el principio. Lo demas, cuando ya haya ventana.
+        let mut later = begin.call;
+        let arg = later.open.first().filter(|a| core_remote::is_remote(a) || a.is_dir()).cloned();
+        if arg.is_some() {
+            later.open.remove(0);
+        }
+        if extra {
+            panes.clear();
+        }
         let start = prefs.inicio.clone().unwrap_or_else(home);
         #[cfg(target_os = "linux")]
         if let Some(p) = &pick {
@@ -375,7 +398,7 @@ impl App {
             focus = 0;
             cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Title(p.title()));
         }
-        if prefs.abrir_inicio && own {
+        if prefs.abrir_inicio && own && !extra {
             // Las pestañas fijadas son para que esten siempre.
             panes.iter_mut().for_each(|p| p.tabs.retain(|t| t.pinned));
             if arg.is_none() || panes.iter().all(|p| p.tabs.is_empty()) {
@@ -395,7 +418,11 @@ impl App {
             panes.push(TabGroup::one(Tab::open(arg.as_deref().unwrap_or(&start), &loader)));
         } else if let Some(a) = arg {
             focus = focus.min(panes.len() - 1);
-            panes[focus].insert(usize::MAX, Tab::open(&a, &loader));
+            // Si ya estaba en una pestaña, a ella.
+            match panes.iter().enumerate().find_map(|(p, g)| Some((p, g.tabs.iter().position(|t| t.dir() == a)?))) {
+                Some((p, i)) => (focus, panes[p].active) = (p, i),
+                None => panes[focus].insert(usize::MAX, Tab::open(&a, &loader)),
+            }
         }
         let layout = match (panes.pop(), panes.pop()) {
             (Some(right), Some(left)) => PaneLayout::Split { left, right, ratio: s.proporcion.clamp(0.15, 0.85) },
@@ -405,7 +432,7 @@ impl App {
         let queue = {
             let (tx, w) = (tx.clone(), wake.clone());
             let dir = cfg.dir.clone();
-            if let Some(d) = dir.clone().filter(|_| own) {
+            if let Some(d) = dir.clone().filter(|_| own && !extra) {
                 let (tx, w) = (tx.clone(), wake.clone());
                 std::thread::spawn(move || {
                     for t in core_ops::orphans(&d) {
@@ -464,13 +491,27 @@ impl App {
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, bar_edit: None, #[cfg(windows)] shell: (0, None), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false,
+            dnd: Dnd::new(cc, wake.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, bar_edit: None, #[cfg(windows)] shell: (0, None), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
-            measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
+            extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
         };
+        let (tx, w) = (a.tx.clone(), wake.clone());
+        let tell = move |c| {
+            let _ = tx.send(Msg::Call(c));
+            w();
+        };
+        if let Some(e) = begin.ear {
+            e.run(tell.clone());
+            // Mientras haya ventana, «Mostrar en la carpeta» lo atiende ella.
+            #[cfg(target_os = "linux")]
+            attend(tell);
+        }
+        if !later.open.is_empty() {
+            let _ = a.tx.send(Msg::Call(later));
+        }
         a.put_fonts();
         #[cfg(target_os = "linux")]
         if let Some(p) = &a.pick {
@@ -554,6 +595,24 @@ impl App {
                     } else {
                         t.go(&path, &path, &self.loader);
                     }
+                }
+                Msg::Call(c) => self.called(c),
+                Msg::Come(d, f) => self.come(d, f),
+                #[cfg(target_os = "linux")]
+                Msg::Manager(on, r) => {
+                    self.manager = r.is_ok() == on;
+                    if self.manager && !self.extra {
+                        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+                        attend(move |c| {
+                            let _ = tx.send(Msg::Call(c));
+                            ctx.request_repaint();
+                        });
+                    }
+                    self.note(match r {
+                        Err(e) => format!("No se pudo: {e}"),
+                        Ok(()) if on => "Hecho: las carpetas se abren con DOCFiles. Si Dolphin está abierto, ciérralo para que «Mostrar en la carpeta» cambie también".into(),
+                        Ok(()) => "Hecho: vuelve el gestor de antes".into(),
+                    });
                 }
                 Msg::Open(p) => self.cmds.push(Cmd::Open(p)),
                 Msg::Gone(p) => {
@@ -1099,6 +1158,11 @@ impl App {
                             self.set_filter(String::new());
                         }
                     }
+                    Key::Tab if !core_search::hints(&self.tab().col().filter).is_empty() => {
+                        let s = self.tab().col().filter.clone();
+                        self.set_filter(core_search::complete(&s, core_search::hints(&s)[0].0));
+                        continue;
+                    }
                     // Como en el buscador: del texto a la lista.
                     Key::Tab => {
                         self.typing = None;
@@ -1435,6 +1499,7 @@ impl App {
                 let d = self.tab().dir().to_path_buf();
                 self.run(Cmd::NewTab(f, d));
             }
+            Action::NewWindow => self.new_window(),
             Action::CloseTab => {
                 let i = self.layout.group(f).active;
                 self.run(Cmd::Close(f, i));
@@ -1773,6 +1838,12 @@ impl App {
                 self.frequent.clear();
                 self.note("Olvidadas las carpetas y los archivos frecuentes");
             }
+            Cmd::Refilter(side, t) => {
+                self.focus = side;
+                let id = self.tab().col().id;
+                self.typing = Some(id);
+                self.set_filter(t);
+            }
             Cmd::Unfilter(side, col) => {
                 self.typing = None;
                 self.focus = side;
@@ -2017,6 +2088,53 @@ impl App {
         }
     }
 
+    /// Lo que llega de fuera va a esta ventana, que pasa delante.
+    fn called(&mut self, c: platform::one::Call) {
+        self.dnd.raise(&c.token);
+        self.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        if c.open.is_empty() && c.show.is_empty() {
+            return;
+        }
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        // Puede estar en un disco apagado: se mira fuera de la interfaz.
+        std::thread::spawn(move || {
+            for (p, show) in c.open.into_iter().map(|p| (p, false)).chain(c.show.into_iter().map(|p| (p, true))) {
+                let file = show || !core_remote::is_remote(&p) && std::fs::metadata(&p).is_ok_and(|m| !m.is_dir());
+                let up = core_vfs::up(&p).filter(|_| file);
+                let _ = tx.send(match up {
+                    Some(d) => Msg::Come(d, Some(p)),
+                    None => Msg::Come(p, None),
+                });
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Una carpeta en su pestaña: la que ya la tuviera, o una nueva.
+    fn come(&mut self, dir: PathBuf, file: Option<PathBuf>) {
+        (self.quick, self.finder) = (false, None);
+        let at = self.layout.groups().iter().enumerate().flat_map(|(s, g)| g.tabs.iter().enumerate().map(move |(i, t)| (s, i, t))).find(|x| x.2.dir() == dir).map(|x| (x.0, x.1));
+        match at {
+            Some((s, i)) => self.run(Cmd::Tab(s, i)),
+            None => self.run(Cmd::NewTab(self.focus, dir)),
+        }
+        if let Some(f) = file {
+            let l = &self.loader;
+            self.layout.group(self.focus).tab().go_file(&f, l);
+        }
+    }
+
+    /// Otra ventana, con la carpeta en la que se esta.
+    fn new_window(&mut self) {
+        let d = self.tab().dir().to_path_buf();
+        let r = std::env::current_exe().and_then(|e| std::process::Command::new(e).arg(crate::start::NEW).arg(d).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn());
+        match r {
+            Ok(mut c) => drop(std::thread::spawn(move || c.wait())),
+            Err(e) => self.note(format!("No se pudo abrir otra ventana: {e}")),
+        }
+    }
+
     fn save(&mut self, now: bool) {
         if self.picking() {
             return;
@@ -2031,7 +2149,7 @@ impl App {
             self.ctx.request_repaint_after(Duration::from_secs(1) - since);
             return;
         }
-        if let Err(e) = self.cfg.save_session(&s) {
+        if let Err(e) = self.cfg.save_session(&self.saved, &s, !self.extra) {
             self.note(format!("No se pudo guardar la sesión: {e}"));
         }
         self.saved = s;
@@ -2060,6 +2178,16 @@ impl App {
             Err(e) => self.note(format!("No se pudo guardar el informe: {}", core_ops::explain(&e))),
         }
     }
+}
+
+/// Atiende el «Mostrar en la carpeta» de los demas programas, si DOCFiles es el gestor del escritorio.
+#[cfg(target_os = "linux")]
+fn attend(tell: impl FnMut(platform::one::Call) + Send + 'static) {
+    std::thread::spawn(move || {
+        if platform::manager::Setup::new().is_some_and(|s| s.on()) {
+            let _ = platform::manager::serve(None, tell);
+        }
+    });
 }
 
 /// Con el programa del sistema.
@@ -2112,7 +2240,7 @@ fn home() -> PathBuf {
 }
 
 /// Ruta completa y sin «..» en medio.
-fn tidy(p: &Path) -> PathBuf {
+pub fn tidy(p: &Path) -> PathBuf {
     let p = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     let mut out = PathBuf::new();
     for c in p.components() {

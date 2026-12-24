@@ -25,7 +25,8 @@ pub enum Mode {
 }
 
 pub enum Item {
-    Path { path: PathBuf, dir: bool },
+    /// `fact`: lo que ocupa o cuando cambio, si se ha buscado por ello.
+    Path { path: PathBuf, dir: bool, fact: String },
     /// Un sitio de la barra lateral. Con `disk`, una particion sin montar.
     Place { path: PathBuf, name: String, icon: Icon, section: &'static str, disk: String },
     Do { act: Order, text: String, key: String },
@@ -142,7 +143,7 @@ impl App {
         }
         v.sort_by_key(|x| (x.0, x.1));
         let mut out: Vec<Item> = v.into_iter().map(|x| x.2).collect();
-        let more: Vec<Item> = self.frequent.find(text, &[]).into_iter().filter(|v| v.dir && !out.iter().any(|i| matches!(i, Item::Place { path, .. } if *path == v.path))).take(30).map(|v| Item::Path { path: v.path, dir: true }).collect();
+        let more: Vec<Item> = self.frequent.find(text, &[]).into_iter().filter(|v| v.dir && !out.iter().any(|i| matches!(i, Item::Place { path, .. } if *path == v.path))).take(30).map(|v| Item::Path { path: v.path, dir: true, fact: String::new() }).collect();
         out.extend(more);
         out
     }
@@ -150,7 +151,7 @@ impl App {
     /// Lo elegido en el buscador, si la lista responde a lo escrito.
     pub fn found(&self) -> Option<(PathBuf, bool)> {
         let f = self.finder.as_ref().filter(|f| f.answered())?;
-        if let Item::Path { path, dir } = f.items.get(f.sel)? { Some((path.clone(), *dir)) } else { None }
+        if let Item::Path { path, dir, .. } = f.items.get(f.sel)? { Some((path.clone(), *dir)) } else { None }
     }
 
     /// Lo que hay que enseñar, si se esta enseñando.
@@ -219,7 +220,8 @@ impl App {
             f.moved &= !new;
             f.reveal |= new;
             f.made = Some(r.query.clone());
-            f.items = r.hits.iter().map(|h| Item::Path { path: h.path.clone(), dir: h.dir }).collect();
+            let sized = core_search::Facts::split(&r.query).0.sized();
+            f.items = r.hits.iter().map(|h| Item::Path { path: h.path.clone(), dir: h.dir, fact: h.facts.map_or(String::new(), |(n, t)| if sized { crate::view::size(n) } else { crate::view::date(t) }) }).collect();
             f.state = Results { hits: Vec::new(), ..r };
             return;
         }
@@ -250,7 +252,7 @@ impl App {
         f.items = if f.mode == Mode::Jump {
             let more: Vec<PathBuf> = self.marks.iter().filter(|m| !crate::side::is_trash(&m.ruta)).map(|m| m.ruta.clone()).chain(self.drives.iter().filter(|d| !d.path.as_os_str().is_empty()).map(|d| d.path.clone())).collect();
             // Donde ya se esta no hace falta saltar.
-            self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir }).collect::<Vec<_>>()
+            self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir, fact: String::new() }).collect::<Vec<_>>()
         } else {
             let q = plain(&f.text);
             let all = ACTIONS.iter().filter(|a| a.0 != Action::Commands && !(picking && crate::pick::blocked(a.0))).map(|a| (Order::Act(a.0), a.3.to_string(), self.cfg.key_text(a.0)));
@@ -368,6 +370,11 @@ impl App {
             }
             // Sin nada escrito, vuelve a elegir donde.
             Key::Backspace => return self.find(Mode::Places),
+            Key::Tab if f.mode == Mode::Search && !f.list && !core_search::hints(&f.text).is_empty() => {
+                f.text = core_search::complete(&f.text, core_search::hints(&f.text)[0].0);
+                self.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("buscar-al-final"), ()));
+                return;
+            }
             Key::Tab => {
                 f.list = !f.list && !matches!(f.mode, Mode::Commands | Mode::Places) && !f.items.is_empty();
                 return;
@@ -427,7 +434,7 @@ impl App {
                 return self.find_in(path, name);
             }
             Item::Place { path, .. } => Cmd::Visit { side, path: path.clone(), dir: true, show: false },
-            Item::Path { path, dir } => Cmd::Visit { side, path: path.clone(), dir: *dir, show },
+            Item::Path { path, dir, .. } => Cmd::Visit { side, path: path.clone(), dir: *dir, show },
             Item::Do { act: Order::Act(a), .. } => Cmd::Do(*a),
             Item::Do { act: Order::Script(i), .. } => Cmd::Script(*i, self.chosen().into_iter().map(|x| x.0).collect()),
             Item::Do { act: Order::Disk(i, what), .. } => match self.drives.get(*i) {
@@ -469,6 +476,19 @@ impl App {
                 (f.enter, f.said, f.list) = (None, None, false);
                 waited = false;
             }
+            if f.mode == Mode::Search && !f.list {
+                if let Some(t) = hint_box(ui, tr.left_bottom() + vec2(0.0, 4.0), &f.text, accent) {
+                    (f.text, f.enter, f.said) = (t, None, None);
+                    ui.data_mut(|d| d.insert_temp(egui::Id::unique("buscar-al-final"), ()));
+                }
+            }
+            // Lo completado por nosotros deja el cursor detras.
+            if ui.data_mut(|d| d.remove_temp::<()>(egui::Id::unique("buscar-al-final"))).is_some() {
+                let mut st = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(f.text.chars().count()))));
+                st.store(ui.ctx(), resp.id);
+                ui.ctx().request_repaint();
+            }
             // Siempre con el teclado: no hay otra cosa que hacer aqui.
             if f.list {
                 resp.surrender_focus();
@@ -495,7 +515,7 @@ impl App {
             if f.items.is_empty() {
                 let msg = match f.mode {
                     Mode::Search if f.place.is_some() && f.text.trim().is_empty() => "Escribe lo que buscas. Intro: ir a este sitio. Retroceso: elegir otro.",
-                    Mode::Search if f.text.trim().is_empty() => "Parte del nombre, en cualquier orden, o *.pdf. Con una barra al final, solo carpetas: informes/",
+                    Mode::Search if f.text.trim().is_empty() => "Parte del nombre, en cualquier orden, o *.pdf. Con una barra al final, solo carpetas: informes/. Por datos: >10mb, :hoy, :foto",
                     Mode::Search if f.state.busy || f.state.query != f.text.trim() => "Buscando…",
                     Mode::Jump if f.text.is_empty() => "Aquí irán apareciendo las carpetas y los archivos que más uses.",
                     _ => "Nada coincide",
@@ -534,11 +554,12 @@ impl App {
                                 let more = if disk.is_empty() { path.display().to_string() } else { "sin montar".into() };
                                 tail(p, pos2(rr.left() + 48.0 + nw, y), &more, g.left() - rr.left() - nw - 62.0);
                             }
-                            Item::Path { path, dir } => {
+                            Item::Path { path, dir, fact } => {
+                                let end = if fact.is_empty() { 0.0 } else { p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, fact, FontId::monospace(11.5), DIM).width() + 12.0 };
                                 icon(p, pos2(rr.left() + 20.0, y), *dir, accent);
-                                let (nw, _) = line(p, pos2(rr.left() + 36.0, y), &name_of(path), sans(13.0), TEXT, rr.width() * 0.6);
+                                let (nw, _) = line(p, pos2(rr.left() + 36.0, y), &name_of(path), sans(13.0), TEXT, (rr.width() - end) * if end > 0.0 { 0.75 } else { 0.6 });
                                 let up = path.parent().map_or(String::new(), |u| root.as_ref().and_then(|r| u.strip_prefix(r).ok()).unwrap_or(u).display().to_string());
-                                tail(p, pos2(rr.left() + 48.0 + nw, y), &up, rr.width() - nw - 62.0);
+                                tail(p, pos2(rr.left() + 48.0 + nw, y), &up, rr.width() - nw - 62.0 - end);
                                 if resp.hovered() {
                                     resp.clone().on_hover_text(path.display().to_string());
                                 }
@@ -614,6 +635,39 @@ impl App {
             self.choose(i, show);
         }
     }
+}
+
+/// Lo que se puede poner tras «:», «>» o «<», debajo de donde se escribe. Devuelve el texto completado con lo que se pulse.
+pub fn hint_box(ui: &egui::Ui, at: egui::Pos2, text: &str, accent: egui::Color32) -> Option<String> {
+    const H: f32 = 23.0;
+    let v = core_search::hints(text);
+    if v.is_empty() {
+        return None;
+    }
+    let screen = ui.ctx().content_rect();
+    let n = v.len().min(((screen.bottom() - at.y - 40.0) / H).max(3.0) as usize);
+    let r = Rect::from_min_size(at, vec2(330.0, n as f32 * H + 24.0));
+    let mut out = None;
+    egui::Area::new(egui::Id::unique("datos")).order(egui::Order::Tooltip).fixed_pos(r.min).show(ui.ctx(), |ui| {
+        ui.set_clip_rect(r.expand(1.0));
+        ui.allocate_rect(r, Sense::click());
+        let p = ui.painter().clone();
+        p.rect(r, 0.0, BG2, Stroke::new(1.0, LINE), StrokeKind::Outside);
+        for (i, (f, what)) in v.iter().take(n).enumerate() {
+            let rr = Rect::from_min_size(r.min + vec2(0.0, i as f32 * H), vec2(r.width(), H));
+            let resp = ui.interact(rr, ui.scope_id().with(i), Sense::click());
+            if i == 0 || resp.hovered() {
+                p.rect_filled(rr, 0.0, if i == 0 { accent.gamma_multiply(0.3) } else { HOVER });
+            }
+            p.text(pos2(rr.left() + 12.0, rr.center().y), Align2::LEFT_CENTER, f, sans(13.0), TEXT);
+            line(&p, pos2(rr.left() + 96.0, rr.center().y), what, sans(12.5), DIM, rr.width() - 104.0);
+            if resp.clicked() {
+                out = Some(core_search::complete(text, f));
+            }
+        }
+        line(&p, pos2(r.left() + 12.0, r.bottom() - 12.0), "Tab: poner el primero   Se pueden juntar varios", sans(11.5), DIM, r.width() - 20.0);
+    });
+    out
 }
 
 /// Una ruta que, si no cabe, pierde el principio: lo que distingue una de otra suele estar al final.

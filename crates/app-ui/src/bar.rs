@@ -23,7 +23,7 @@ const THIN: f32 = 13.0;
 pub fn tool(a: Action) -> Tool {
     use Action::*;
     match a {
-        NewTab | CloneTab | InTab => Tool::Tab,
+        NewTab | CloneTab | InTab | NewWindow => Tool::Tab,
         CloseTab | Delete => Tool::Delete,
         NextTab | Forward => Tool::Forward,
         PrevTab | Back => Tool::Back,

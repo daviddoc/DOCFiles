@@ -1,6 +1,9 @@
 //! El arranque: con que se dibuja y que hacer si no se puede. Un programa sin consola que falla en silencio no hay quien lo arregle.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+
+use platform::one::{Call, Ear, First};
 
 /// Ya se ha dibujado algo: desde aqui, un fallo no es del arranque.
 pub static STARTED: AtomicBool = AtomicBool::new(false);
@@ -33,6 +36,63 @@ pub fn memory() {
             mallopt(ARENAS, 2);
         }
     }
+}
+
+/// Con esto se abre otra ventana aunque ya haya una.
+pub const NEW: &str = "--nueva";
+
+/// Lo que se ha pedido al arrancar.
+#[derive(Default)]
+pub struct Begin {
+    pub call: Call,
+    /// Por donde llega lo que se abra despues.
+    pub ear: Option<Ear>,
+    /// Una ventana de mas: empieza con una sola pestaña, y las suyas no se recuerdan.
+    pub extra: bool,
+}
+
+/// `None`: ya lo enseña la ventana que habia.
+pub fn begin(own: bool) -> Option<Begin> {
+    if !own {
+        return Some(Begin::default());
+    }
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let extra = args.first().is_some_and(|a| a == NEW);
+    if extra {
+        args.remove(0);
+    }
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
+    let odd = args.len();
+    let open: Vec<PathBuf> = args.iter().filter_map(|a| place(a)).collect();
+    // Solo se pedia algo que no es nuestro, y ya lo ha abierto otro.
+    if odd > 0 && open.is_empty() {
+        return None;
+    }
+    let call = Call { open, show: Vec::new(), token };
+    if extra {
+        return Some(Begin { call, ear: None, extra });
+    }
+    match platform::one::first(crate::config::place().0.as_deref(), &call) {
+        First::Sent => None,
+        First::Alone(ear) => Some(Begin { call, ear, extra }),
+    }
+}
+
+/// Una ruta o una direccion, como la escriba una persona o el escritorio.
+fn place(a: &std::ffi::OsStr) -> Option<PathBuf> {
+    if let Some(s) = a.to_str() {
+        if let Some((c, _)) = core_remote::clean(s) {
+            return Some(c);
+        }
+        if s.starts_with("file://") {
+            return platform::dnd::parse_uris(s.as_bytes()).0.pop();
+        }
+        #[cfg(target_os = "linux")]
+        if s.split_once(":/").is_some_and(|(k, _)| k.len() > 1 && k.chars().all(|c| c.is_ascii_alphanumeric())) && !Path::new(s).exists() && platform::manager::elsewhere(Path::new(s)) {
+            return None;
+        }
+    }
+    Some(crate::app::tidy(Path::new(a)))
 }
 
 pub fn choose() -> Draw {

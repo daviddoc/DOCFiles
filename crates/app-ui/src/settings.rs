@@ -52,6 +52,8 @@ enum Set {
     File,
     #[cfg(target_os = "linux")]
     Portal,
+    #[cfg(target_os = "linux")]
+    Manager,
 }
 
 enum Val {
@@ -112,6 +114,7 @@ impl App {
         r.extend([(Set::MenuItems, "Menú y teclado", "Elementos del menú contextual".into(), Val::Open(String::new())), (Set::Scripts, "Menú y teclado", "Tus scripts: añadir órdenes propias al menú".into(), Val::Open(match self.scripts.len() { 0 => String::new(), n => n.to_string() })), (Set::Keys, "Menú y teclado", "Atajos de teclado".into(), Val::Open(String::new()))]);
         #[cfg(target_os = "linux")]
         if !self.picking() {
+            r.push(yes(Set::Manager, "Otros programas", "Gestor de archivos predeterminado", self.manager));
             r.push(yes(Set::Portal, "Otros programas", "Abrir y guardar con la ventana de DOCFiles", self.portal));
         }
         r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new())), (Set::Licences, "Lo demás", "Licencias de lo que lleva dentro el programa".into(), Val::Open(String::new()))]);
@@ -189,6 +192,16 @@ impl App {
             Set::Keys => self.tune = Some(Tune::keys()),
             #[cfg(target_os = "linux")]
             Set::Dolphin => self.import_places(),
+            #[cfg(target_os = "linux")]
+            Set::Manager => {
+                let on = !self.manager;
+                self.note(if on { "Poniéndolo…" } else { "Quitándolo…" });
+                let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.send(Msg::Manager(on, platform::manager::switch(on)));
+                    ctx.request_repaint();
+                });
+            }
             #[cfg(target_os = "linux")]
             Set::Portal => {
                 let (on, dir) = (!self.portal, self.cfg.dir.clone());
@@ -313,6 +326,11 @@ impl App {
                             resp.on_hover_text("El cuadro para abrir y guardar de los programas que usan el del escritorio (navegadores, Flatpak…). Los de KDE llevan el suyo. Deja una copia de DOCFiles y tres archivos de configuración en tu carpeta personal; al quitarlo se borran");
                             continue;
                         }
+                        #[cfg(target_os = "linux")]
+                        if rows[i].0 == Set::Manager {
+                            resp.on_hover_text("Las carpetas que abran los demás programas, y su «Mostrar en la carpeta», irán a DOCFiles. Solo escribe en tu carpeta personal; al quitarlo, vuelve el que hubiera");
+                            continue;
+                        }
                         if rows[i].0 == Set::Home {
                             resp.on_hover_text("Espacio: poner la carpeta en la que estás. Otra vez: volver a la personal");
                         }
@@ -430,6 +448,7 @@ impl App {
         #[cfg(target_os = "linux")]
         {
             self.portal = platform::portal::Setup::new().is_some_and(|s| s.on());
+            self.manager = platform::manager::Setup::new().is_some_and(|s| s.on());
         }
         self.settings = if self.settings.is_some() { None } else { Some(0) };
         self.fonts = None;

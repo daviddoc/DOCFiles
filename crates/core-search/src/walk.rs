@@ -1,12 +1,12 @@
 //! Busqueda en una carpeta y todo lo que cuelga de ella. El arbol se lee una sola vez, en varios hilos; los nombres se quedan en
 //! memoria y cambiar el texto solo los vuelve a comparar.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use core_vfs::plain;
 
@@ -31,6 +31,8 @@ impl Dir {
 pub struct Hit {
     pub path: PathBuf,
     pub dir: bool,
+    /// Lo que ocupa y cuando cambio, si se ha preguntado.
+    pub facts: Option<(u64, Option<SystemTime>)>,
     rank: (bool, u8, usize, usize),
 }
 
@@ -216,15 +218,14 @@ impl Shared {
                     }
                     t = self.news.wait(t).unwrap();
                 }
-                let to = t.dirs.len().min(next + 2_000);
+                // Preguntando por cada archivo se va mas despacio: en tandas mas cortas, para poder cambiar de idea.
+                let to = t.dirs.len().min(next + if filter.1.sized() || filter.1.dated() { 400 } else { 2_000 });
                 let b: Vec<Arc<Dir>> = t.dirs[next..to].to_vec();
                 next = to;
                 (b, t.done && to == t.dirs.len())
             };
             if only || !filter.is_empty() {
-                for d in &batch {
-                    self.scan(d, &filter, only, &mut hits, &mut found);
-                }
+                self.scan_all(&batch, &filter, only, &mut hits, &mut found);
             }
             if hits.len() > MAX {
                 best(&mut hits);
@@ -245,12 +246,46 @@ impl Shared {
         }
     }
 
+    /// Lo que hay que preguntar al disco se pregunta desde varios hilos: con el disco en frio, casi todo es esperar.
+    fn scan_all(&self, batch: &[Arc<Dir>], f: &Filter, only: bool, hits: &mut Vec<Hit>, found: &mut usize) {
+        if !f.1.sized() && !f.1.dated() || batch.len() < 8 {
+            return batch.iter().for_each(|d| self.scan(d, f, only, hits, found));
+        }
+        let next = AtomicUsize::new(0);
+        let parts: Vec<(Vec<Hit>, usize)> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..8).map(|_| s.spawn(|| {
+                let (mut hits, mut found) = (Vec::new(), 0);
+                while let Some(d) = batch.get(next.fetch_add(1, Relaxed)).filter(|_| !self.stop.load(Relaxed)) {
+                    self.scan(d, f, only, &mut hits, &mut found);
+                }
+                (hits, found)
+            })).collect();
+            all.into_iter().filter_map(|t| t.join().ok()).collect()
+        });
+        for (h, n) in parts {
+            hits.extend(h);
+            *found += n;
+        }
+    }
+
     fn scan(&self, d: &Dir, f: &Filter, only: bool, hits: &mut Vec<Hit>, found: &mut usize) {
         let rel = d.path.strip_prefix(&self.root).unwrap_or(&d.path);
         let (depth, mut dir) = (rel.components().count(), plain(&rel.to_string_lossy()));
         if cfg!(windows) {
             dir = dir.replace('\\', "/");
         }
+        let ask = f.1.sized() || f.1.dated();
+        // En Windows y en un servidor los datos vienen con la lista: se vuelve a leer la carpeta, y no archivo por archivo.
+        let mut list: Option<HashMap<OsString, (u64, Option<SystemTime>)>> = None;
+        let mut know = |name: &OsStr| -> Option<(u64, Option<SystemTime>)> {
+            if core_remote::is_remote(&d.path) {
+                return list.get_or_insert_with(|| core_remote::list(&d.path).unwrap_or_default().into_iter().map(|i| (i.name.into(), (i.size, i.modified))).collect()).get(name).copied();
+            }
+            if cfg!(windows) {
+                return list.get_or_insert_with(|| std::fs::read_dir(&d.path).into_iter().flatten().flatten().filter_map(|e| Some((e.file_name(), e.metadata().ok().map(|m| (m.len(), m.modified().ok()))?))).collect()).get(name).copied();
+            }
+            std::fs::metadata(d.path.join(name)).ok().map(|m| (m.len(), m.modified().ok()))
+        };
         for (kind, name) in d.each() {
             let mut is = kind == b'd';
             if only && kind == b'f' {
@@ -258,7 +293,7 @@ impl Shared {
             }
             let folded = plain(&name.to_string_lossy());
             // Una barra sola: todas las carpetas.
-            if let Some(r) = if f.is_empty() { Some(0) } else { f.rank(&dir, &folded) } {
+            if let Some(r) = if f.bare() { Some(0) } else { f.rank(&dir, &folded) } {
                 // Un enlace a una carpeta tambien es una carpeta. Se mira solo si el nombre casa.
                 if only && !is {
                     is = std::fs::metadata(d.path.join(name)).is_ok_and(|m| m.is_dir());
@@ -266,8 +301,25 @@ impl Shared {
                         continue;
                     }
                 }
+                // De un enlace no se sabe si es a una carpeta hasta que se pregunta.
+                if kind == b'l' && !f.1.is_empty() && !is {
+                    is = std::fs::metadata(d.path.join(name)).is_ok_and(|m| m.is_dir());
+                }
+                if !f.1.kind(&folded, is) {
+                    continue;
+                }
+                let facts = if ask { know(name) } else { None };
+                if ask && !facts.is_some_and(|(n, t)| f.1.fits(n, t)) {
+                    continue;
+                }
                 *found += 1;
-                hits.push(Hit { path: d.path.join(name), dir: is, rank: (self.dirs_first && !is, r, depth, folded.len()) });
+                // Solo con datos no hay nombres que se parezcan mas: delante lo mas grande o lo mas nuevo.
+                let far = match facts.filter(|_| f.bare()) {
+                    Some((n, _)) if f.1.sized() => usize::MAX - n as usize,
+                    Some((_, t)) => usize::MAX - t.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as usize),
+                    None => depth,
+                };
+                hits.push(Hit { path: d.path.join(name), dir: is, facts, rank: (self.dirs_first && !is, r, far, folded.len()) });
                 if hits.len() > MAX * 8 {
                     best(hits);
                 }
@@ -346,6 +398,13 @@ mod tests {
         assert!(wait(&s, "reunion/").hits.is_empty() && wait(&s, "/").hits.iter().all(|h| h.dir) && rel(&wait(&s, "/")).contains(&"CFIE/2026/enero".to_string()));
         #[cfg(unix)]
         assert_eq!(rel(&wait(&s, "bucle/")), ["vacia/bucle"]);
+        // Por datos. Solo con ellos, lo mas grande delante.
+        std::fs::write(d.join("CFIE/2026/enero/acta.md"), vec![b'x'; 5000]).unwrap();
+        std::fs::write(d.join("acta final.md"), vec![b'x'; 3000]).unwrap();
+        assert_eq!(rel(&wait(&s, ">2kb")), ["CFIE/2026/enero/acta.md", "acta final.md"]);
+        assert_eq!(rel(&wait(&s, "acta :hoy >2kb <4kb")), ["acta final.md"]);
+        assert!(wait(&s, "acta :2001").hits.is_empty() && wait(&s, "acta :foto").hits.is_empty() && wait(&s, "2026 :carpeta").hits.len() == 1);
+        assert_eq!(wait(&s, "acta :doc").found, want.len());
         assert!(rel(&wait(&Search::new(&d, true, false, || {}), "acta")).contains(&".oculta/acta.md".to_string()));
         std::fs::remove_dir_all(d).unwrap();
     }

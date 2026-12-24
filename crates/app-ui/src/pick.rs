@@ -287,7 +287,7 @@ fn free(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// Lo que no pinta nada en este cuadro.
 pub fn blocked(a: Action) -> bool {
     use Action::*;
-    matches!(a, NewTab | CloseTab | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Bar | Dolphin)
+    matches!(a, NewTab | NewWindow | CloseTab | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Bar | Dolphin)
 }
 /// Los elementos del menu contextual que tampoco.
 const NOT: [&str; 12] = ["pestana", "otro_panel", "sistema", "ejecutar", "terminal", "bandeja", "bloque", "dos_paneles", "comparar", "ajustes", "ensenar", "con"];
@@ -547,11 +547,12 @@ impl App {
         let open = &p.was.1;
         (now.vista, now.vista_previa_lado, now.barra_lateral, now.barra_botones) = (open.vista, open.vista_previa_lado, open.barra_lateral, open.barra_botones);
         if now != *open {
-            let mut s = self.cfg.session();
+            let was = self.cfg.session();
+            let mut s = was.clone();
             let own = &p.was.0.ajustes;
             (now.vista, now.vista_previa_lado, now.barra_lateral, now.barra_botones) = (own.vista, own.vista_previa_lado, own.barra_lateral, own.barra_botones);
             s.ajustes = now;
-            let _ = self.cfg.save_session(&s);
+            let _ = self.cfg.save_session(&was, &s, true);
         }
     }
 

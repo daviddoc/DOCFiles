@@ -1,6 +1,8 @@
 //! Comparar textos sin fijarse en mayusculas ni tildes.
 
-use core_vfs::plain;
+use core_vfs::{plain, Entry};
+
+use crate::Facts;
 
 enum Word {
     Part(String),
@@ -15,15 +17,25 @@ pub fn folders(text: &str) -> (bool, &str) {
     (bare.len() < t.len(), bare.trim_end())
 }
 
-/// Palabras separadas por espacios: han de estar todas, en cualquier orden.
-pub struct Filter(Vec<Word>);
+/// Palabras separadas por espacios: han de estar todas, en cualquier orden. Y los datos: tamaño, fecha y tipo.
+pub struct Filter(Vec<Word>, pub Facts);
 
 impl Filter {
     pub fn new(text: &str) -> Self {
-        Self(plain(text).split_whitespace().map(|w| if w.contains(['*', '?']) { Word::Glob(w.chars().collect()) } else { Word::Part(w.into()) }).collect())
+        let (facts, words) = Facts::split(text);
+        Self(words.into_iter().map(|w| if w.contains(['*', '?']) { Word::Glob(w.chars().collect()) } else { Word::Part(w) }).collect(), facts)
     }
     pub fn is_empty(&self) -> bool {
+        self.0.is_empty() && self.1.is_empty()
+    }
+    /// Solo hay datos, y ninguna palabra del nombre.
+    pub fn bare(&self) -> bool {
         self.0.is_empty()
+    }
+    /// Si un elemento de una carpeta ya leida se queda.
+    pub fn takes(&self, e: &Entry) -> bool {
+        let n = e.label();
+        self.matches(&plain(&n)) && self.1.kind(&n, e.dir) && self.1.fits(e.size, e.modified)
     }
     /// `name` ya tiene que venir de `plain`.
     pub fn matches(&self, name: &str) -> bool {

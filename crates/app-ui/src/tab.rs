@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use core_search::Filter;
-use core_vfs::{plain, Changed, Entry, View};
+use core_vfs::{Changed, Entry, View};
 use serde::{Deserialize, Serialize};
 
 /// Como se ve una carpeta.
@@ -332,7 +332,7 @@ impl Column {
         let mut up = 0;
         let mut keep: Vec<bool> = out.iter().rev().map(|e| {
             let d = depth(&e.name);
-            let ok = d < up || f.matches(&plain(&e.label()));
+            let ok = d < up || f.takes(e);
             if ok {
                 up = d;
             }
@@ -461,7 +461,7 @@ impl Column {
         self.change(None, |c, _| c.filter = text);
         if self.cursor.is_none() && !self.filter.is_empty() {
             let f = Filter::new(&self.filter);
-            self.cursor = self.entries.iter().position(|e| f.matches(&plain(&e.label())));
+            self.cursor = self.entries.iter().position(|e| f.takes(e));
         }
         self.sel = self.cursor.into_iter().collect();
         self.anchor = self.cursor.unwrap_or(0);
@@ -508,7 +508,7 @@ impl Column {
 
 fn pass(all: &[Entry], filter: &str) -> Vec<Entry> {
     let f = Filter::new(filter);
-    all.iter().filter(|e| f.matches(&plain(&e.label()))).cloned().collect()
+    all.iter().filter(|e| f.takes(e)).cloned().collect()
 }
 
 pub struct Tab {
