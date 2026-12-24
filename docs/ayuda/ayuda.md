@@ -63,6 +63,14 @@ Las flechas dependen de la vista (mira «Las cuatro vistas»). [[AvPág]] y [[Re
 - Arrástralas para ordenarlas o para pasarlas al otro panel.
 - El botón derecho sobre una pestaña da «Fijar pestaña», «Duplicar pestaña» y «Cerrar».
 - Al cerrar el programa se recuerdan todas.
+- Si abres una carpeta desde otro programa, o DOCFiles otra vez, va a una pestaña de la ventana que ya hay. Si esa carpeta ya estaba abierta, pasa a su pestaña.
+
+## Otra ventana
+@ ventana_nueva
+{{ordenes}} y «Ventana nueva». Empieza con una sola pestaña: la carpeta en la que estás.
+
+- Las pestañas que se recuerdan son las de la primera ventana. Las de las demás se pierden al cerrarlas.
+- Los ajustes que cambies en cualquiera se guardan.
 
 ## Pestañas fijadas
 @ fijar_pestana
@@ -136,6 +144,22 @@ Empieza a escribir y se queda solo lo que coincide.
 - También valen `*` y `?`, y entonces tiene que coincidir el nombre entero: `*.pdf`, `img_????.jpg`.
 - [[Intro]] abre lo primero, una flecha o [[Tab]] pasan a la lista, y [[Esc]] quita el filtro.
 - Para elegir por tipo: escribe `*.jpg`, pulsa una flecha y {{seleccionar_todo}}.
+
+## Filtrar por tamaño, fecha y tipo
+Escribe `:` y sale la lista de lo que se puede poner. [[Tab]] completa. Vale igual en el filtro de la carpeta y en {{buscar}}.
+
+| Escribe | Se quedan |
+| --- | --- |
+| `>10mb`, `<500kb`, `>1gb` | Los de más o menos de ese tamaño. Sin unidad, son MB |
+| `:hoy`, `:ayer`, `:semana`, `:mes`, `:año` | Los cambiados en ese tiempo. La semana empieza el lunes |
+| `:7d` | Los de los últimos 7 días, o los que pongas |
+| `:2026`, `:2026-11`, `:2026-11-03` | Los de ese año, ese mes o ese día |
+| `:foto`, `:vídeo`, `:audio`, `:doc`, `:código`, `:zip`, `:programa` | Los de ese tipo |
+| `:carpeta` | Solo carpetas |
+
+- Se juntan con el nombre y entre sí: `acta :doc :2026 >1mb`.
+- Dos tipos suman: `:foto :vídeo` enseña los dos.
+- En {{buscar}}, si solo pones datos, salen primero los más grandes, o los más nuevos si has puesto una fecha.
 
 # Buscar y saltar
 
@@ -529,6 +553,29 @@ En los ajustes, «Abrir y guardar con la ventana de DOCFiles». Es la que saldr�
 
 En el nombre se puede escribir una ruta entera. Para abrir sirven los servidores, que traen una copia. Para guardar, no.
 
+## Ir a una carpeta desde el cuadro de Windows
+@ ir_desde_cuadro
+Con el cuadro de abrir o guardar de otro programa delante, pulsa {{ir_desde_cuadro}}. Debajo sale un buscador pequeño.
+
+1. La primera es la carpeta que tienes en DOCFiles. Debajo están las de las demás pestañas, tus lugares, las que más usas y los discos.
+2. Escribe para buscar otra.
+3. [[Intro]] lleva el cuadro a esa carpeta. [[Esc]] cierra el buscador.
+
+- El nombre que ya tuvieras escrito se queda.
+- DOCFiles tiene que estar abierto, aunque sea minimizado.
+- En un cuadro de elegir carpeta, la ruta queda escrita y la aceptas tú.
+- No sale en los programas que se ejecutan como administrador, ni en los que llevan un cuadro propio. No ofrece carpetas de un FTP.
+- Si un cuadro no se deja, DOCFiles lo dice y copia la ruta, para pegarla en el nombre.
+- La combinación solo se la quita al otro programa mientras hay un cuadro delante. Se cambia, o se quita, en «Atajos de teclado».
+
+## Gestor de archivos predeterminado (Linux)
+En los ajustes, «Gestor de archivos predeterminado». Desde entonces, las carpetas que abran otros programas y «Mostrar en la carpeta» de los navegadores salen en DOCFiles.
+
+- Solo cambia archivos de tu carpeta personal. Al quitarlo, todo vuelve a como estaba, con el gestor que tenías antes.
+- La papelera de KDE y las direcciones que DOCFiles no entiende siguen abriéndose con el gestor de antes.
+- Los programas que estén abiertos quizá haya que cerrarlos y volver a abrirlos.
+- Si mueves DOCFiles de sitio, ábrelo una vez y se pone al día.
+
 # Ajustes y personalizar
 
 ## Los ajustes
@@ -580,6 +627,7 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 
 | Lo demás | |
 | --- | --- |
+| Gestor de archivos predeterminado | Solo en Linux. Mira «Gestor de archivos predeterminado (Linux)» |
 | Abrir y guardar con la ventana de DOCFiles | Solo en Linux. Mira «Usar la ventana de DOCFiles (Linux)» |
 | Comprobar cada copia leyéndola de nuevo (tarda más) | Mira «Comprobar las copias» |
 | Color de realce y otras cosas: abrir config.toml | Mira «Color y otras cosas» |

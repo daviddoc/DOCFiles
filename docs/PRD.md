@@ -235,6 +235,15 @@ En Linux, DOCFiles puede sustituir al cuadro de abrir y guardar de otros program
 * **Servidores:** para abrir se trae una copia. Para guardar no se ofrecen.
 * **Alcance:** los programas que usan el portal. Los de KDE llevan su propio cuadro. Hace falta `xdg-desktop-portal` 1.20.1, la primera que mira en la carpeta personal.
 
+### 5.2. Los cuadros de abrir y guardar de Windows (en la 0.12.0)
+
+Windows no deja sustituir su cuadro. Con uno delante, `Ctrl+G` abre debajo un buscador pequeño con las carpetas de DOCFiles; al elegir, el cuadro va a esa carpeta.
+
+* **Cómo:** escribe la carpeta en la casilla del nombre, acepta y devuelve el nombre que había. No entra nada en el otro programa.
+* **Cuándo:** solo si reconoce el cuadro, por sus controles. La combinación se reserva mientras hay uno delante y se suelta después.
+* **Si no va:** lo comprueba mirando la casilla. Si el cuadro no ha cambiado, deja todo como estaba y copia la ruta.
+* **Alcance:** no llega a los programas de administrador ni a los que tienen un cuadro propio, y no ofrece carpetas remotas de FTP.
+
 ---
 
 ## 6. Hoja de Ruta de Implementación
@@ -372,6 +381,16 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | 32 hilos en lugar de 4 | No mejora en frío (409 s) y empeora después (15,5 s) |
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
+
+### Versión 0.12.0 (filtro por datos, una ventana, predeterminado y cuadros de Windows)
+
+| Prueba | Resultado |
+| --- | --- |
+| Filtrar por tamaño, fecha y tipo, en la carpeta y con `Ctrl+F` | Correcto en KDE y en Windows |
+| Abrir DOCFiles otra vez con una carpeta | Un solo proceso y una pestaña más, en KDE y en Windows |
+| «Ventana nueva» | Otro proceso con una pestaña, que no toca las que se recuerdan |
+| Gestor predeterminado en KDE: abrir carpetas, «Mostrar en la carpeta», y quitarlo | Correcto con D-Bus y GIO; `mimeapps.list` y el lanzador quedan idénticos. Falta en un Plasma completo |
+@@CUADROS@@
 
 ### Versión 0.11.0 (barra y texto elegible)
 
@@ -540,6 +559,10 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Filtro por tamaño, fecha y tipo con `:`, `<` y `>` | Elegido por el usuario entre varias propuestas |
+| Una sola ventana; «Ventana nueva» empieza con una pestaña | Petición del usuario. Dos ventanas con la misma sesión se pisaban las pestañas |
+| Gestor predeterminado en KDE, desde los ajustes | Petición del usuario, con la condición de que se pueda deshacer |
+| `Ctrl+G` en los cuadros de Windows | Petición del usuario, como hace Listary. Se descartó dejar un buscador pegado a todos los cuadros |
 | La barra de botones se configura, y tiene uno para buscar en otro sitio (`Ctrl+Mayús+F`) | Petición del usuario |
 | Se puede elegir el texto de las vistas previas. En Windows, el de los PDF lo lee DOCFiles con `pdf-extract` | Petición del usuario. Windows dibuja los PDF, pero no da su texto a los programas |
 | Una barra al final busca solo carpetas (`informes/`), en `Ctrl+F` y en `Ctrl+P` | Elección del usuario, entre eso, repetir `Ctrl+F` y un `!f`. Es lo mismo que ya hace al crear |

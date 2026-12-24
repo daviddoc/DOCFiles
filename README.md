@@ -2,12 +2,14 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.11.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.12.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
 - Cuatro vistas, con el ratón o con el teclado: detallada (con las carpetas desplegables), lista, iconos con miniaturas y columnas. Cada carpeta recuerda la suya y cada panel puede tener una distinta.
-- Pestañas normales y fijadas, que se recuerdan al cerrar.
+- Pestañas normales y fijadas, que se recuerdan al cerrar. Lo que se abre después va a una pestaña de la ventana que ya hay; «Ventana nueva», en `Ctrl+K`, abre otra.
+- En KDE puede ser el gestor de archivos predeterminado: se pone y se quita en los ajustes.
+- En Windows, `Ctrl+G` sobre el cuadro de abrir o guardar de otro programa lo lleva a una de tus carpetas.
 - Uno o dos paneles: arrastra una pestaña al borde izquierdo o derecho.
 - Arrastrar archivos entre paneles, y hacia y desde otros programas (Windows y Linux con Wayland).
 - Las carpetas se actualizan solas cuando algo cambia en el disco.
@@ -21,6 +23,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 
 - Vista previa de lo elegido en la última columna, y visor rápido con `Espacio`. Con una carpeta, dice cuánto ocupa.
 - Filtrar: escribe en cualquier lista y se queda lo que coincide. `Intro` abre lo primero y `Esc` quita el filtro.
+- Filtrar por tamaño, fecha y tipo, también al buscar: `>10mb`, `:semana`, `:foto`. Con `:` sale la lista.
 - Buscar en las subcarpetas, ir a las carpetas y archivos que más usas, y dar órdenes por su nombre.
 - Cortar, copiar y pegar, también con Dolphin y el Explorador. Un texto o una imagen del portapapeles se pega como archivo.
 - Crear carpetas y archivos de una vez: `docs/2026/notas.md`. Si termina en `/`, solo carpetas.
