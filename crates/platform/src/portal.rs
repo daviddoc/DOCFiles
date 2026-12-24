@@ -275,13 +275,16 @@ pub fn serve(config: Option<OsString>) -> io::Result<()> {
             if open.lock().unwrap().is_empty() {
                 // Lo que llegue antes de soltar el nombre aun es para este.
                 bus.dbus("ReleaseName", vec![Value::Str(NAME.into())])?;
-                match bus.next(Some(Duration::ZERO))? {
-                    None => return Ok(()),
-                    Some(m) => {
-                        own(&mut bus)?;
-                        got(m, &bus.out, &open, &passed, &config)?;
+                let call = loop {
+                    match bus.next(Some(Duration::ZERO))? {
+                        None => return Ok(()),
+                        Some(m) if m.kind == CALL => break m,
+                        // Los avisos de haber soltado el nombre.
+                        Some(_) => {}
                     }
-                }
+                };
+                own(&mut bus)?;
+                got(call, &bus.out, &open, &passed, &config)?;
             }
             continue;
         };
