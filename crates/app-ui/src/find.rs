@@ -486,7 +486,7 @@ impl App {
             if f.items.is_empty() {
                 let msg = match f.mode {
                     Mode::Search if f.place.is_some() && f.text.trim().is_empty() => "Escribe lo que buscas. Intro: ir a este sitio. Retroceso: elegir otro.",
-                    Mode::Search if f.text.trim().is_empty() => "Escribe parte del nombre. Vale *.pdf, y varias palabras en cualquier orden. Con una barra al final, solo carpetas: informes/",
+                    Mode::Search if f.text.trim().is_empty() => "Parte del nombre, en cualquier orden, o *.pdf. Con una barra al final, solo carpetas: informes/",
                     Mode::Search if f.state.busy || f.state.query != f.text.trim() => "Buscando…",
                     Mode::Jump if f.text.is_empty() => "Aquí irán apareciendo las carpetas y los archivos que más uses.",
                     _ => "Nada coincide",
