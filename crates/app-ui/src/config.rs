@@ -75,9 +75,27 @@ pub enum Action {
     Compare,
     Terminal,
     Menu,
+    SearchIn,
+    CloneTab,
+    InTab,
+    InPane,
+    Mark,
+    ByName,
+    BySize,
+    ByDate,
+    ByType,
+    ShelfCopy,
+    ShelfMove,
+    ShelfClear,
+    Keys,
+    MenuItems,
+    Forget,
+    #[cfg(target_os = "linux")]
+    Dolphin,
 }
 
-pub const ACTIONS: [(Action, &str, &str, &str); 46] = [
+/// La accion, como se llama en `config.toml`, sus atajos de fabrica (puede no tener) y lo que hace.
+pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
@@ -124,6 +142,23 @@ pub const ACTIONS: [(Action, &str, &str, &str); 46] = [
     (Action::Compare, "comparar", "Ctrl+D", "Comparar los dos paneles y sincronizarlos"),
     (Action::Terminal, "terminal", "Ctrl+Shift+T", "Abrir una terminal en esta carpeta"),
     (Action::Menu, "menu", "Shift+F10", "Menú de lo elegido (también, la tecla Menú)"),
+    (Action::SearchIn, "buscar_en", "Ctrl+Shift+F", "Elegir un lugar, un remoto o un disco y buscar dentro"),
+    (Action::CloneTab, "duplicar_pestana", "", "Duplicar la pestaña"),
+    (Action::InTab, "abrir_en_pestana", "", "Abrir la carpeta elegida en otra pestaña"),
+    (Action::InPane, "abrir_en_otro_panel", "", "Abrir la carpeta elegida en el otro panel"),
+    (Action::Mark, "a_lugares", "", "Añadir la carpeta a Lugares"),
+    (Action::ByName, "ordenar_nombre", "", "Ordenar por nombre"),
+    (Action::BySize, "ordenar_tamano", "", "Ordenar por tamaño"),
+    (Action::ByDate, "ordenar_fecha", "", "Ordenar por fecha"),
+    (Action::ByType, "ordenar_tipo", "", "Ordenar por tipo"),
+    (Action::ShelfCopy, "bandeja_copiar", "", "Copiar aquí lo de la bandeja"),
+    (Action::ShelfMove, "bandeja_mover", "", "Mover aquí lo de la bandeja"),
+    (Action::ShelfClear, "bandeja_vaciar", "", "Vaciar la bandeja"),
+    (Action::Keys, "atajos", "", "Atajos de teclado"),
+    (Action::MenuItems, "elementos_menu", "", "Elementos del menú contextual"),
+    (Action::Forget, "olvidar_frecuentes", "", "Olvidar las carpetas y los archivos frecuentes"),
+    #[cfg(target_os = "linux")]
+    (Action::Dolphin, "lugares_dolphin", "", "Importar los lugares de Dolphin"),
 ];
 
 pub type Shortcut = (Modifiers, Key);
@@ -434,11 +469,13 @@ pub struct Prefs {
     pub iconos_tema: Option<String>,
     /// Los elementos del menu que no estan como vienen: quitados o puestos.
     pub menu_cambiado: Vec<String>,
+    /// En la vista detallada, una fila mas clara y otra mas oscura.
+    pub filas_alternas: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new() }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), filas_alternas: true }
     }
 }
 
@@ -534,7 +571,7 @@ mod tests {
         let d = dir("a");
         let c = Config::from_dir(Some(d.clone()), true);
         assert_eq!(c.notices, Vec::<String>::new());
-        assert_eq!(c.keys.len(), ACTIONS.len() + 1);
+        assert_eq!(c.keys.len(), ACTIONS.iter().filter(|a| !a.2.is_empty()).count() + 1);
         assert_eq!(c.action(Modifiers::CTRL | Modifiers::COMMAND, Key::T), Some(Action::NewTab));
         assert_eq!(c.action(Modifiers::NONE, Key::T), None);
         // La plantilla que se acaba de crear es valida.

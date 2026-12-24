@@ -7,6 +7,7 @@ mod addr;
 pub mod arch;
 mod cache;
 mod ftp;
+pub mod near;
 mod pool;
 mod secret;
 #[cfg(target_os = "linux")]

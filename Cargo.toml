@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["prototipos"]
 
 [workspace.package]
-version = "0.8.2"
+version = "0.8.3"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/daviddoc/DOCFiles"
@@ -19,6 +19,8 @@ strip = true
 
 # Lo que cifra, firma, descomprime y comprueba: compilado para ocupar poco, iba a una quinta parte de la velocidad.
 [profile.release.package.jpeg-decoder]
+opt-level = 3
+[profile.release.package.core-solid]
 opt-level = 3
 [profile.release.package.core-video]
 opt-level = 3

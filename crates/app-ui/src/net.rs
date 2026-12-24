@@ -4,13 +4,15 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use core_ops::{Conflict, Kind};
+use core_remote::near::{self, Near};
 use core_remote::{arch, is_remote, is_unc, Addr, Cert, Scheme};
-use eframe::egui::{self, vec2, Align2, Button, Key, Rect, RichText, Stroke, TextEdit};
+use eframe::egui::{self, pos2, vec2, Align2, Button, Key, Rect, RichText, Sense, Stroke, TextEdit};
 
 use crate::app::{App, Msg};
 use crate::panels::{Clash, Meta, RED};
 use crate::tab::{name_of, Ask, Tab};
-use crate::view::{BG2, DIM, TEXT};
+use crate::icons::Icon;
+use crate::view::{line, sans, BG2, DIM, HOVER, TEXT};
 
 /// El cuadro para conectarse.
 #[derive(Default)]
@@ -28,6 +30,12 @@ pub struct Connect {
     zip: bool,
     /// Es para una carpeta concreta que no se ha podido leer: la direccion no se toca.
     fixed: bool,
+    /// Los equipos que han contestado, el señalado con el teclado y si se sigue buscando.
+    near: Vec<Near>,
+    pick: Option<usize>,
+    /// Que busqueda es: las respuestas de una anterior no valen. Cero: ninguna.
+    look: u64,
+    looking: bool,
 }
 
 impl Connect {
@@ -124,6 +132,38 @@ impl App {
         c.pass = pass;
         c.show(a);
         self.connect = Some(c);
+    }
+
+    /// Pregunta que equipos hay en la red mientras el cuadro este abierto.
+    fn look_near(&mut self) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let Some(c) = self.connect.as_mut().filter(|c| !c.fixed && !c.zip && !c.looking) else { return };
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        (c.look, c.looking, c.pick) = (id, true, None);
+        c.near.clear();
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            near::find(&mut |n| {
+                let ok = tx.send(Msg::Near(id, Some(n))).is_ok();
+                ctx.request_repaint();
+                ok
+            });
+            let _ = tx.send(Msg::Near(id, None));
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn near(&mut self, id: u64, n: Option<Near>) {
+        let Some(c) = self.connect.as_mut().filter(|c| c.look == id) else { return };
+        match n {
+            Some(n) => {
+                let was = c.pick.map(|i| c.near[i].clone());
+                c.near.push(n);
+                c.near.sort_by_key(|n| (n.name.to_lowercase(), n.scheme as u8));
+                c.pick = was.and_then(|w| c.near.iter().position(|n| *n == w));
+            }
+            None => c.looking = false,
+        }
     }
 
     fn send_login(&mut self) {
@@ -246,6 +286,10 @@ impl App {
 
     pub fn connect_box(&mut self, ui: &mut egui::Ui, main: Rect) {
         let accent = self.cfg.accent;
+        if self.connect.as_ref().is_some_and(|c| c.look == 0) {
+            self.look_near();
+        }
+        let (mut chosen, mut again) = (None, false);
         let Some(c) = &mut self.connect else { return };
         let w = (main.width() - 40.0).min(440.0);
         let (mut go, mut close) = (false, false);
@@ -255,8 +299,54 @@ impl App {
             egui::Frame::NONE.fill(BG2).stroke(Stroke::new(1.0, accent)).inner_margin(16).show(ui, |ui| {
                 ui.set_width(w - 32.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(RichText::new(if c.zip { format!("Contraseña de «{}»", title(&root(Path::new(&c.addr)))) } else if c.fixed { "Identificarse en el servidor".into() } else { "Conectar con un servidor".into() }).size(14.0).color(TEXT));
+                ui.label(RichText::new(if c.zip { format!("Contraseña de «{}»", title(&root(Path::new(&c.addr)))) } else if c.fixed { "Identificarse en el servidor".into() } else { "Conectar con un equipo".into() }).size(14.0).color(TEXT));
                 ui.add_space(4.0);
+                if !c.zip && !c.fixed {
+                    // Con las flechas se pasa de la direccion a la lista.
+                    let n = c.near.len();
+                    ui.input(|i| {
+                        if i.key_pressed(Key::ArrowDown) && n > 0 {
+                            c.pick = Some(c.pick.map_or(0, |p| (p + 1).min(n - 1)));
+                        } else if i.key_pressed(Key::ArrowUp) {
+                            c.pick = c.pick.and_then(|p| p.checked_sub(1));
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(if c.looking { "En tu red: buscando…" } else if n == 0 { "En tu red: ninguno se anuncia. Escribe su dirección" } else { "En tu red" }).size(12.0).color(DIM));
+                        if !c.looking {
+                            again = ui.small_button("Buscar otra vez").clicked();
+                        }
+                    });
+                    let icons = self.icons.clone();
+                    egui::ScrollArea::vertical().max_height(6.0 * 26.0).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for (i, n) in c.near.iter().enumerate() {
+                            let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+                            let p = ui.painter();
+                            if c.pick == Some(i) {
+                                p.rect_filled(rr, 0.0, accent.gamma_multiply(0.45));
+                            } else if resp.hovered() {
+                                p.rect_filled(rr, 0.0, HOVER);
+                            }
+                            let y = rr.center().y;
+                            icons.draw(p, pos2(rr.left() + 16.0, y), 16.0, Icon::Server, false);
+                            let kind = match n.scheme {
+                                Scheme::Smb => "carpetas compartidas",
+                                Scheme::Ftp => "FTP",
+                                Scheme::Ftps => "FTPS",
+                            };
+                            let g = p.text(pos2(rr.right() - 8.0, y), Align2::RIGHT_CENTER, format!("{kind}   {}", n.ip), sans(12.0), DIM);
+                            line(p, pos2(rr.left() + 32.0, y), &n.name, sans(13.0), TEXT, g.left() - rr.left() - 44.0);
+                            if resp.clicked() {
+                                chosen = Some(i);
+                            }
+                            if c.pick == Some(i) && ui.input(|i| i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowUp)) {
+                                ui.scroll_to_rect(rr, None);
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                }
                 let field = |ui: &mut egui::Ui, name: &str, text: &mut String, hint: &str, secret: bool, on: bool| {
                     ui.label(RichText::new(name).size(12.0).color(DIM));
                     ui.add_enabled(on, TextEdit::singleline(text).hint_text(hint).password(secret).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(6, 5)))
@@ -265,6 +355,9 @@ impl App {
                 let a = (!c.zip).then(|| field(ui, "Dirección", &mut c.addr, "smb://nas, ftp://nas o ftps://nas", false, !c.fixed && !busy));
                 let u = (!c.zip).then(|| field(ui, "Usuario", &mut c.user, "En blanco, como invitado", false, !busy));
                 let p = field(ui, "Contraseña", &mut c.pass, "", true, !busy);
+                if a.as_ref().is_some_and(|a| a.changed()) {
+                    c.pick = None;
+                }
                 if fresh {
                     let next = if c.zip || !c.user.is_empty() && (c.fixed || !c.error.is_empty()) {
                         // Tras un fallo, lo siguiente es escribir otra vez la contraseña.
@@ -306,6 +399,21 @@ impl App {
             go |= i.key_pressed(Key::Enter) && !busy(&self.connect) && !fresh;
             close |= i.key_pressed(Key::Escape);
         });
+        if again {
+            return self.look_near();
+        }
+        if go && chosen.is_none() {
+            chosen = self.connect.as_ref().and_then(|c| c.pick);
+        }
+        if let (Some(i), false) = (chosen, close) {
+            // Como al escribirla en la barra: con la cuenta guardada si la hay, y si no, la pide.
+            let root = self.connect.as_ref().and_then(|c| core_remote::clean(&c.near.get(i)?.root()));
+            self.connect = None;
+            if let Some((p, _)) = root {
+                self.go_server(self.focus, p, None);
+            }
+            return;
+        }
         if close {
             self.connect = None;
         } else if go {

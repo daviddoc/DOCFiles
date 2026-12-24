@@ -4,12 +4,13 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use core_search::{fuzzy, Results, Search};
-use core_vfs::{plain, SortBy};
+use core_vfs::plain;
 use eframe::egui::scroll_area::ScrollSource;
 use eframe::egui::{self, pos2, vec2, Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
 
 use crate::app::{plural, view_act, App, Cmd};
 use crate::config::{Action, ACTIONS};
+use crate::icons::Icon;
 use crate::preview::Look;
 use crate::tab::name_of;
 use crate::view::{icon, line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
@@ -19,23 +20,33 @@ pub enum Mode {
     Jump,
     Search,
     Commands,
+    /// Elegir donde se va a buscar.
+    Places,
 }
 
 pub enum Item {
     Path { path: PathBuf, dir: bool },
+    /// Un sitio de la barra lateral. Con `disk`, una particion sin montar.
+    Place { path: PathBuf, name: String, icon: Icon, section: &'static str, disk: String },
     Do { act: Order, text: String, key: String },
 }
 
 #[derive(Clone, Copy)]
 pub enum Order {
     Act(Action),
-    Sort(SortBy),
-    Forget,
+    /// Su puesto entre los discos.
+    #[cfg(target_os = "linux")]
+    Disk(usize, crate::app::Disk),
 }
 
 pub struct Finder {
     pub mode: Mode,
     pub text: String,
+    /// Se busca en un sitio elegido antes, que se llama asi.
+    place: Option<String>,
+    /// Lo que se va leyendo del sitio señalado, por si es el que se elige, y desde cuando lo esta.
+    ahead: Option<Search>,
+    still: (PathBuf, std::time::Instant),
     items: Vec<Item>,
     /// Con que texto se hizo `items`.
     made: Option<String>,
@@ -78,15 +89,61 @@ impl App {
             return;
         }
         let text = self.finder.take().map_or(String::new(), |f| f.text);
-        let search = (mode == Mode::Search).then(|| {
-            let ctx = self.ctx.clone();
-            let dir = self.tab().dir().to_path_buf();
-            Search::new(&dir, self.loader.view.hidden, self.found_dirs_first, move || ctx.request_repaint())
-        });
+        // Elegir otro sitio empieza de cero.
+        let text = if mode == Mode::Places { String::new() } else { text };
+        let search = (mode == Mode::Search).then(|| self.search(self.layout_dir()));
         self.edit = None;
         self.input = None;
         self.quick = false;
-        self.finder = Some(Finder { mode, text, items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, stale: false, since: Some(std::time::Instant::now()), said: None, list: false, state: Results::default() });
+        self.finder = Some(Finder { mode, text, place: None, ahead: None, still: (PathBuf::new(), std::time::Instant::now()), items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, stale: false, since: Some(std::time::Instant::now()), said: None, list: false, state: Results::default() });
+    }
+
+    fn layout_dir(&self) -> PathBuf {
+        let g = self.layout.groups();
+        let g = g[self.focus.min(g.len() - 1)];
+        g.tabs[g.active].dir().to_path_buf()
+    }
+
+    fn search(&self, dir: PathBuf) -> Search {
+        let ctx = self.ctx.clone();
+        Search::new(&dir, self.loader.view.hidden, self.found_dirs_first, move || ctx.request_repaint())
+    }
+
+    /// Buscar en un sitio que no es donde se esta.
+    pub fn find_in(&mut self, dir: PathBuf, name: String) {
+        let ahead = self.finder.take().and_then(|f| f.ahead).filter(|s| s.root() == dir);
+        self.find(Mode::Search);
+        let s = ahead.unwrap_or_else(|| self.search(dir));
+        if let Some(f) = &mut self.finder {
+            (f.search, f.place, f.text) = (Some(s), Some(name), String::new());
+        }
+    }
+
+    /// Los sitios de la barra lateral que casan con lo escrito, los mas usados delante, y despues las carpetas frecuentes.
+    fn places(&self, text: &str) -> Vec<Item> {
+        let q = plain(text);
+        let mut v: Vec<(i32, usize, Item)> = Vec::new();
+        let used: Vec<PathBuf> = self.frequent.find("", &[]).into_iter().filter(|v| v.dir).map(|v| v.path).collect();
+        for (id, section) in crate::side::SECTIONS.iter().filter(|s| s.0 != "recientes") {
+            for e in self.entries(id) {
+                if crate::side::is_trash(&e.path) {
+                    continue;
+                }
+                let Some(score) = fuzzy(&q, &plain(&e.name)) else { continue };
+                let rank = used.iter().position(|u| *u == e.path).unwrap_or(usize::MAX);
+                // Al mismo sitio por dos caminos, el primero.
+                if !e.path.as_os_str().is_empty() && v.iter().any(|x| matches!(&x.2, Item::Place { path, .. } if *path == e.path)) {
+                    continue;
+                }
+                let disk = if e.path.as_os_str().is_empty() { e.disk.0 } else { String::new() };
+                v.push((-score, rank, Item::Place { path: e.path, name: e.name, icon: e.icon, section, disk }));
+            }
+        }
+        v.sort_by_key(|x| (x.0, x.1));
+        let mut out: Vec<Item> = v.into_iter().map(|x| x.2).collect();
+        let more: Vec<Item> = self.frequent.find(text, &[]).into_iter().filter(|v| v.dir && !out.iter().any(|i| matches!(i, Item::Place { path, .. } if *path == v.path))).take(30).map(|v| Item::Path { path: v.path, dir: true }).collect();
+        out.extend(more);
+        out
     }
 
     /// Lo elegido en el buscador, si la lista responde a lo escrito.
@@ -97,7 +154,7 @@ impl App {
 
     /// Lo que hay que enseñar, si se esta enseñando.
     pub fn found_look(&self) -> Option<PathBuf> {
-        let f = self.finder.as_ref().filter(|f| self.preview && f.mode != Mode::Commands)?;
+        let f = self.finder.as_ref().filter(|f| self.preview && !matches!(f.mode, Mode::Commands | Mode::Places))?;
         if let Item::Path { path, .. } = f.items.get(f.sel)? { Some(path.clone()) } else { None }
     }
 
@@ -157,7 +214,28 @@ impl App {
             f.state = Results { hits: Vec::new(), ..r };
             return;
         }
+        if f.mode == Mode::Places {
+            // Mientras se decide, se va leyendo el sitio señalado. En otros equipos no: cada uno es una conexion.
+            if let Some(Item::Place { path, .. }) = f.items.get(f.sel) {
+                const STILL: std::time::Duration = std::time::Duration::from_millis(250);
+                if f.still.0 != *path {
+                    f.still = (path.clone(), std::time::Instant::now());
+                    self.ctx.request_repaint_after(STILL);
+                } else if f.still.1.elapsed() >= STILL && !path.as_os_str().is_empty() && !core_remote::on_net(path) && f.ahead.as_ref().is_none_or(|s| s.root() != path) {
+                    let ctx = self.ctx.clone();
+                    f.ahead = Some(Search::new(path, self.loader.view.hidden, self.found_dirs_first, move || ctx.request_repaint()));
+                }
+            }
+        }
         if f.made.as_ref() == Some(&f.text) {
+            return;
+        }
+        if f.mode == Mode::Places {
+            let text = f.text.clone();
+            let items = self.places(&text);
+            let Some(f) = &mut self.finder else { return };
+            (f.items, f.made) = (items, Some(text));
+            (f.sel, f.reveal, f.moved) = (0, true, false);
             return;
         }
         f.items = if f.mode == Mode::Jump {
@@ -166,10 +244,18 @@ impl App {
             self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir }).collect::<Vec<_>>()
         } else {
             let q = plain(&f.text);
-            let sorts = [(SortBy::Name, "Ordenar por nombre"), (SortBy::Size, "Ordenar por tamaño"), (SortBy::Date, "Ordenar por fecha"), (SortBy::Type, "Ordenar por tipo")];
-            let all = ACTIONS.iter().filter(|a| a.0 != Action::Commands).map(|a| (Order::Act(a.0), a.3, self.cfg.key_text(a.0)));
-            let all = all.chain(sorts.map(|(by, t)| (Order::Sort(by), t, String::new()))).chain([(Order::Forget, "Olvidar las carpetas y los archivos frecuentes", String::new())]);
-            let mut v: Vec<(i32, Item)> = all.filter_map(|(act, t, key)| Some((fuzzy(&q, &plain(t))?, Item::Do { act, text: t.into(), key }))).collect();
+            let all = ACTIONS.iter().filter(|a| a.0 != Action::Commands).map(|a| (Order::Act(a.0), a.3.to_string(), self.cfg.key_text(a.0)));
+            #[cfg(target_os = "linux")]
+            let all = {
+                use crate::app::Disk;
+                let disks = self.drives.iter().enumerate().filter(|d| !d.1.device.is_empty()).flat_map(|(i, d)| {
+                    let on = !d.path.as_os_str().is_empty();
+                    let v = [(!on, Disk::Mount, "Montar"), (on && d.path.as_os_str() != "/", Disk::Unmount, "Desmontar"), (d.eject, Disk::Eject, "Expulsar")];
+                    v.into_iter().filter(|x| x.0).map(move |(_, what, t)| (Order::Disk(i, what), format!("{t} «{}»", d.name), String::new()))
+                });
+                all.chain(disks)
+            };
+            let mut v: Vec<(i32, Item)> = all.filter_map(|(act, text, key)| Some((fuzzy(&q, &plain(&text))?, Item::Do { act, text, key }))).collect();
             v.sort_by_key(|x| -x.0);
             v.into_iter().map(|x| x.1).collect()
         };
@@ -206,6 +292,7 @@ impl App {
             Some(Action::Jump) => return self.find(Mode::Jump),
             Some(Action::Search) => return self.find(Mode::Search),
             Some(Action::Commands) => return self.find(Mode::Commands),
+            Some(Action::SearchIn) => return self.find(Mode::Places),
             Some(Action::Play) => {
                 // Sin la vista previa abierta se abre: es donde se ve y se para.
                 if self.preview {
@@ -258,19 +345,21 @@ impl App {
                 self.finder = None;
                 return;
             }
+            // Sin nada escrito, vuelve a elegir donde.
+            Key::Backspace => return self.find(Mode::Places),
             Key::Tab => {
-                f.list = !f.list && f.mode != Mode::Commands && !f.items.is_empty();
+                f.list = !f.list && !matches!(f.mode, Mode::Commands | Mode::Places) && !f.items.is_empty();
                 return;
             }
             _ => return,
         };
         (f.moved, f.reveal) = (true, true);
-        f.list = f.mode != Mode::Commands && !f.items.is_empty();
+        f.list = !matches!(f.mode, Mode::Commands | Mode::Places) && !f.items.is_empty();
     }
 
     /// Si una tecla es de la lista, o cambia de modo, y no del texto que se escribe.
     pub fn finder_wants(&self, m: Modifiers, k: Key, list: bool, empty: bool) -> bool {
-        let files = self.finder.as_ref().is_some_and(|f| f.mode != Mode::Commands);
+        let files = self.finder.as_ref().is_some_and(|f| !matches!(f.mode, Mode::Commands | Mode::Places));
         let marked = || egui::TextEdit::load_state(&self.ctx, egui::Id::unique("buscar")).and_then(|s| s.cursor.char_range()).is_some_and(|r| !r.is_empty());
         match self.cfg.action(m, k) {
             // Con texto marcado, copiar y cortar son del texto.
@@ -280,27 +369,50 @@ impl App {
             Some(Action::Look) => return files && (list || empty || k != Key::Space),
             _ => {}
         }
+        // Sin nada que borrar, el retroceso es para volver a elegir donde se busca.
+        if k == Key::Backspace && empty && m.is_none() && self.finder.as_ref().is_some_and(|f| f.place.is_some() && f.text.is_empty()) {
+            return true;
+        }
         if files && self.preview && view_act(m, k, false).is_some() {
             return true;
         }
         matches!(k, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Enter | Key::Escape | Key::Tab)
-            || matches!(self.cfg.action(m, k), Some(Action::Jump | Action::Search | Action::Commands))
+            || matches!(self.cfg.action(m, k), Some(Action::Jump | Action::Search | Action::Commands | Action::SearchIn))
     }
 
     /// `show`: en lugar de abrirlo, enseñarlo en su carpeta.
     fn choose(&mut self, i: usize, show: bool) {
         let Some(f) = &self.finder else { return };
         // Aun no ha llegado lo del texto escrito: abrir lo de antes seria abrir otra cosa.
-        if !f.answered() {
+        if !f.answered() && !(f.place.is_some() && f.text.trim().is_empty()) {
             return;
         }
-        let Some(item) = f.items.get(i) else { return };
         let side = self.focus;
+        if f.place.is_some() && f.text.trim().is_empty() {
+            // Nada escrito: el sitio mismo.
+            let Some(path) = f.search.as_ref().map(|s| s.root().to_path_buf()) else { return };
+            self.finder = None;
+            return self.cmds.push(Cmd::Visit { side, path, dir: true, show: false });
+        }
+        let Some(item) = f.items.get(i) else { return };
         let cmd = match item {
+            #[cfg(target_os = "linux")]
+            Item::Place { disk, .. } if !disk.is_empty() => {
+                self.search_there = !show;
+                Cmd::Disk(crate::app::Disk::Mount, disk.clone())
+            }
+            Item::Place { path, name, .. } if !show => {
+                let (path, name) = (path.clone(), name.clone());
+                return self.find_in(path, name);
+            }
+            Item::Place { path, .. } => Cmd::Visit { side, path: path.clone(), dir: true, show: false },
             Item::Path { path, dir } => Cmd::Visit { side, path: path.clone(), dir: *dir, show },
             Item::Do { act: Order::Act(a), .. } => Cmd::Do(*a),
-            Item::Do { act: Order::Sort(by), .. } => Cmd::Sort(*by),
-            Item::Do { act: Order::Forget, .. } => Cmd::Forget,
+            #[cfg(target_os = "linux")]
+            Item::Do { act: Order::Disk(i, what), .. } => match self.drives.get(*i) {
+                Some(d) => Cmd::Disk(*what, d.device.clone()),
+                None => return,
+            },
         };
         self.finder = None;
         self.cmds.push(cmd);
@@ -310,7 +422,8 @@ impl App {
         self.fill_finder();
         let Some(mut f) = self.finder.take() else { return };
         let accent = self.cfg.accent;
-        let show = self.preview && f.mode != Mode::Commands;
+        let short = matches!(f.mode, Mode::Commands | Mode::Places);
+        let show = self.preview && !short;
         let w = (main.width() - 40.0).min(if show { 1080.0 } else { 680.0 });
         let rows = if show { 18 } else { f.items.len().min(ROWS) }.min(((main.height() - 130.0) / ROW) as usize).max(1);
         let r = Rect::from_min_size(pos2((main.center().x - w / 2.0).round(), main.top() + 40.0), vec2(w, 38.0 + rows as f32 * ROW + 27.0));
@@ -324,7 +437,8 @@ impl App {
             p.rect_filled(r, 0.0, BG2);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
             let hint = match (f.mode, &f.search) {
-                (Mode::Search, Some(s)) => format!("Buscar en {} y sus subcarpetas", name_of(s.root())),
+                (Mode::Search, Some(s)) => format!("Buscar en {} y sus subcarpetas", f.place.clone().unwrap_or_else(|| name_of(s.root()))),
+                (Mode::Places, _) => "¿Dónde quieres buscar?".into(),
                 (Mode::Commands, _) => "¿Qué quieres hacer?".into(),
                 _ => "Ir a una carpeta o abrir un archivo frecuente".into(),
             };
@@ -357,6 +471,7 @@ impl App {
             }
             if f.items.is_empty() {
                 let msg = match f.mode {
+                    Mode::Search if f.place.is_some() && f.text.trim().is_empty() => "Escribe lo que buscas. Intro: ir a este sitio. Retroceso: elegir otro.",
                     Mode::Search if f.text.trim().is_empty() => "Escribe parte del nombre. Vale *.pdf, y varias palabras en cualquier orden.",
                     Mode::Search if f.state.busy || f.state.query != f.text.trim() => "Buscando…",
                     Mode::Jump if f.text.is_empty() => "Aquí irán apareciendo las carpetas y los archivos que más uses.",
@@ -383,12 +498,19 @@ impl App {
                         let p = ui.painter();
                         if i == f.sel {
                             self.menu_at = Some(rr.left_bottom() + vec2(36.0, 2.0));
-                            p.rect_filled(rr, 0.0, accent.gamma_multiply(if f.list || f.mode == Mode::Commands { 0.5 } else { 0.28 }));
+                            p.rect_filled(rr, 0.0, accent.gamma_multiply(if f.list || short { 0.5 } else { 0.28 }));
                         } else if resp.hovered() {
                             p.rect_filled(rr, 0.0, HOVER);
                         }
                         let y = rr.center().y;
                         match &f.items[i] {
+                            Item::Place { path, name, icon, section, disk } => {
+                                self.icons.draw(p, pos2(rr.left() + 20.0, y), 16.0, icon.clone(), !disk.is_empty());
+                                let g = p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, *section, sans(12.0), DIM);
+                                let (nw, _) = line(p, pos2(rr.left() + 36.0, y), name, sans(13.0), TEXT, rr.width() * 0.5);
+                                let more = if disk.is_empty() { path.display().to_string() } else { "sin montar".into() };
+                                tail(p, pos2(rr.left() + 48.0 + nw, y), &more, g.left() - rr.left() - nw - 62.0);
+                            }
                             Item::Path { path, dir } => {
                                 icon(p, pos2(rr.left() + 20.0, y), *dir, accent);
                                 let (nw, _) = line(p, pos2(rr.left() + 36.0, y), &name_of(path), sans(13.0), TEXT, rr.width() * 0.6);
@@ -404,7 +526,7 @@ impl App {
                             }
                         }
                         // Una orden se da con un toque; un archivo se elige con uno y se abre con dos.
-                        let orders = f.mode == Mode::Commands;
+                        let orders = short;
                         if resp.double_clicked() || orders && resp.clicked() {
                             chosen = Some((i, ui.input(|i| i.modifiers.command)));
                         } else if resp.clicked() {
@@ -433,7 +555,7 @@ impl App {
                 }
                 right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), DIM).left() - 14.0;
             }
-            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else { if f.list || f.text.is_empty() {
+            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Places { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { if f.list || f.text.is_empty() {
                 "Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
             } else {
                 "Tab: a la lista   Intro: abrir   Ctrl+Intro: en su carpeta"
@@ -458,7 +580,8 @@ impl App {
         }
         if let Some((show, f)) = self.finder.as_ref().and_then(|f| Some((f.enter?, f))) {
             // Lo que ya se veia se abre al momento. Si no, se espera al mejor resultado, no al primero que aparezca.
-            if f.answered() && (!f.state.busy || !waited && !f.items.is_empty()) {
+            let here = f.place.is_some() && f.text.trim().is_empty();
+            if here || f.answered() && (!f.state.busy || !waited && !f.items.is_empty()) {
                 let i = f.sel;
                 self.finder.as_mut().unwrap().enter = None;
                 self.choose(i, show);

@@ -38,7 +38,7 @@ const FAR: u64 = 20 << 20;
 pub fn has(p: &Path) -> bool {
     let e = ext(p);
     let e = e.as_str();
-    PICTURES.contains(&e) || VIDEOS.contains(&e) || e == "pdf" || cfg!(windows) && ["heic", "avif", "tif", "tiff", "docx", "pptx", "xlsx", "psd"].contains(&e)
+    PICTURES.contains(&e) || VIDEOS.contains(&e) || e == "pdf" || e == "stl" || cfg!(windows) && ["heic", "avif", "tif", "tiff", "docx", "pptx", "xlsx", "psd"].contains(&e)
 }
 
 #[derive(Default)]
@@ -118,7 +118,7 @@ impl Shared {
         let mut file = w.path.clone();
         if core_remote::is_remote(&file) {
             // De un servidor, solo lo que se puede traer en un momento.
-            if w.size > FAR || !PICTURES.contains(&e.as_str()) {
+            if w.size > FAR || !PICTURES.contains(&e.as_str()) && e != "stl" {
                 return None;
             }
             let i = core_remote::stat(&file).ok()?;
@@ -144,6 +144,14 @@ impl Shared {
         if VIDEOS.contains(&e.as_str()) {
             let exe = tools::find("ffmpeg", &self.dirs)?;
             return ["3", "0"].iter().find_map(|at| png(video_at(&exe, &file, at, w.px, old).ok()?.0));
+        }
+        if e == "stl" {
+            // Una pieza muy pesada se deja para la vista previa.
+            let n = std::fs::metadata(&file).ok()?.len();
+            let _one = (n > 5 << 20).then(|| self.big.lock());
+            let m = core_solid::stl(File::open(&file).ok().filter(|_| n < 100 << 20)?, n).ok()?;
+            let px = w.px as usize;
+            return Some(([px, px], core_solid::draw(&m, &core_solid::Eye::new([px, px]))));
         }
         if e == "pdf" {
             return png(raster::first(&file, w.px, &self.dirs, old)?);

@@ -10,6 +10,7 @@ core-remote = { path = "../core-remote" }
 core-docs = { path = "../core-docs" }
 core-audio = { path = "../core-audio" }
 core-video = { path = "../core-video" }
+core-solid = { path = "../core-solid" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 resvg = "0.51"
 # Lee los JPEG ya reducidos, para las miniaturas.

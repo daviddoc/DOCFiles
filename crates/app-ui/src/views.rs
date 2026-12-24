@@ -402,6 +402,9 @@ impl App {
                 let sel = col.sel.contains(&i);
                 let p = ui.painter().with_clip_rect(clip);
                 let back = if mode == Mode::Icons { rr.shrink(2.0) } else { rr };
+                if mode == Mode::Detail && self.prefs.filas_alternas && i % 2 == 1 {
+                    p.rect_filled(rr, 0.0, crate::view::ODD);
+                }
                 if sel {
                     p.rect_filled(back, 0.0, if focused { accent.gamma_multiply(0.45) } else { TRAIL });
                 } else if resp.hovered() && !busy {

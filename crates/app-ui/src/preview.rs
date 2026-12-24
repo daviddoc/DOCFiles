@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use core_preview::{How, Names, Player, Preview, Previewer, Raster, Rasters, Sheet, Source, Sum, Tint, Video, What, KINDS};
+use core_preview::{Eye, How, Names, Player, Preview, Previewer, Raster, Rasters, Sheet, Source, Stage, Sum, Tint, Video, What, KINDS};
 use core_vfs::{Changed, View};
 use eframe::egui::scroll_area::ScrollSource;
 use eframe::egui::text::{LayoutJob, LayoutSection, TextFormat};
@@ -43,6 +43,9 @@ struct State {
     go: Option<usize>,
     by: f32,
     sheet: usize,
+    /// De una pieza: cuanto se ha girado, y desde cuando se mueve.
+    turn: Vec2,
+    moved: Option<Instant>,
 }
 
 impl State {
@@ -76,6 +79,9 @@ pub struct Kit {
     pics: HashMap<usize, usize>,
     /// Lineas de cada trozo de texto.
     lines: Vec<u32>,
+    stage: Option<Stage>,
+    /// La pieza dibujada, y desde donde.
+    solid: Option<(Eye, TextureHandle)>,
 }
 
 impl Kit {
@@ -259,7 +265,22 @@ impl Look {
     pub fn act(&mut self, place: &'static str, a: Act) {
         let sheets = self.kit.of.as_ref().map_or(0, |v| if let What::Sheets(s) = &v.what { s.len() } else { 0 });
         let pages = self.kit.of.as_ref().is_some_and(|v| matches!(v.what, What::Pages { .. }));
+        let solid = self.kit.of.as_ref().is_some_and(|v| matches!(v.what, What::Solid(_)));
         let s = self.states.entry(place).or_default();
+        if solid {
+            s.moved = Some(Instant::now());
+            // En lugar de paginas, un octavo de vuelta; y de principio y final, desde arriba y de frente.
+            match a {
+                Act::In => s.set_zoom(s.zoom() * 1.2, Vec2::ZERO),
+                Act::Out => s.set_zoom(s.zoom() / 1.2, Vec2::ZERO),
+                Act::Fit => *s = State::default(),
+                Act::Page(n) => s.turn.x += n as f32 * std::f32::consts::FRAC_PI_4,
+                Act::Top => s.turn = vec2(-Eye::TURN, std::f32::consts::FRAC_PI_2 - Eye::TILT),
+                Act::End => s.turn = vec2(-Eye::TURN, -Eye::TILT),
+            }
+            self.ctx.request_repaint();
+            return;
+        }
         match a {
 
             Act::In => s.set_zoom(s.zoom() * 1.2, Vec2::ZERO),
@@ -352,6 +373,7 @@ impl Look {
             }
             What::Audio { cover: Some((rgba, size)), .. } => k.base = Some(texture(&self.ctx, *size, rgba)),
             What::Pages { .. } => k.big = Some(Rasters::new(Source::Pdf { path: v.file.clone(), dirs: self.dirs.clone() }, wake)),
+            What::Solid(m) => k.stage = Some(Stage::new(m.clone(), wake)),
             What::Doc(d) => {
                 crate::paper::bold(&self.ctx);
                 k.pics = core_preview::images(d).into_iter().enumerate().map(|(i, p)| (std::ptr::from_ref(p) as usize, i)).collect();
@@ -474,6 +496,7 @@ impl Look {
                 s.sheet = s.sheet.min(v.len() - 1);
                 grid(ui, r, id, s, &v[s.sheet]);
             }
+            What::Solid(_) => self.solid(ui, r, s, id),
             What::Audio { secs, title, artist, album, .. } => self.audio(ui, r, *secs, title, artist, album, accent),
             What::Folder { names, sum, archive } => folder(ui, r, id, names, sum.as_ref(), *archive, accent),
             What::Nothing(why) => {
@@ -511,6 +534,11 @@ impl Look {
                 facts.push(format!("{}{}", if h.cut { "más de " } else { "" }, plural(h.rows.len(), "fila", "filas")));
             }
             What::Doc(_) => zoom = true,
+            What::Solid(m) => {
+                zoom = true;
+                facts.push(m.size.map(|x| short(x)).join(" × "));
+                facts.push(plural(m.tris.len(), "triángulo", "triángulos"));
+            }
             What::Text { parts, .. } => {
                 zoom = true;
                 let n: u32 = self.kit.lines.iter().take(parts.len()).sum();
@@ -604,6 +632,65 @@ impl Look {
         let by = [artist, album].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         mid(y + 30.0, &by, sans(12.5), DIM);
         self.controls(ui, r.center().x, y + 62.0, w, secs, accent);
+    }
+
+    /// Una pieza: el raton la gira, con el boton derecho o Mayus se mueve, y la rueda la acerca.
+    fn solid(&mut self, ui: &mut egui::Ui, r: Rect, s: &mut State, id: impl std::hash::Hash + std::fmt::Debug) {
+        let resp = ui.interact(r, ui.scope_id().with(id), Sense::click_and_drag());
+        let d = resp.drag_delta();
+        if d != Vec2::ZERO {
+            if resp.dragged_by(egui::PointerButton::Primary) && !ui.input(|i| i.modifiers.shift) {
+                s.turn.x += d.x * 0.01;
+                s.turn.y = (s.turn.y + d.y * 0.01).clamp(-std::f32::consts::FRAC_PI_2 - Eye::TILT, std::f32::consts::FRAC_PI_2 - Eye::TILT);
+            } else {
+                s.off += d;
+            }
+            s.moved = Some(Instant::now());
+        }
+        if resp.contains_pointer() {
+            let y = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta).y);
+            if y != 0.0 {
+                // Hacia donde esta el raton.
+                let at = ui.input(|i| i.pointer.hover_pos()).map_or(Vec2::ZERO, |p| p - r.center());
+                let was = s.zoom();
+                let z = (was * (y * 0.004).exp()).clamp(0.2, 40.0);
+                (s.zoom, s.off) = (z, at - (at - s.off) * (z / was));
+                s.moved = Some(Instant::now());
+            }
+        }
+        if resp.double_clicked() {
+            (s.zoom, s.off, s.turn, s.moved) = (0.0, Vec2::ZERO, Vec2::ZERO, Some(Instant::now()));
+        }
+        const REST: Duration = Duration::from_millis(180);
+        let fast = s.moved.is_some_and(|m| m.elapsed() < REST) || resp.is_pointer_button_down_on() && s.moved.is_some();
+        if fast {
+            ui.ctx().request_repaint_after(REST);
+        }
+        let ppp = ui.ctx().pixels_per_point();
+        let size = [(r.width() * ppp) as usize, (r.height() * ppp) as usize];
+        let eye = Eye { turn: Eye::TURN + s.turn.x, tilt: Eye::TILT + s.turn.y, zoom: s.zoom(), shift: [s.off.x * ppp, s.off.y * ppp], size, fast };
+        let k = &mut self.kit;
+        if let Some(st) = &mut k.stage {
+            st.want(eye);
+            if let Some((e, b)) = st.take() {
+                let img = egui::ColorImage::from_rgba_unmultiplied(e.size, &b);
+                match &mut k.solid {
+                    Some((old, t)) if old.size == e.size => {
+                        t.set(img, egui::TextureOptions::LINEAR);
+                        *old = e;
+                    }
+                    x => *x = Some((e, ui.ctx().load_texture("pieza", img, egui::TextureOptions::LINEAR))),
+                }
+            }
+        }
+        if let Some((e, t)) = &k.solid {
+            let s = vec2(e.size[0] as f32, e.size[1] as f32) / ppp;
+            ui.painter().image(t.id(), Rect::from_min_size(r.min, s), UV, Color32::WHITE);
+        }
+        if s.moved.is_none() {
+            let t = if r.width() > 560.0 { "Arrastra para girar   Rueda: acercar   Botón derecho: mover   Doble clic: como al principio" } else { "Arrastra para girar   Rueda: acercar" };
+            ui.painter().text(r.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_BOTTOM, t, sans(11.5), DIM);
+        }
     }
 
     /// La imagen, lo mas grande que quepa, y los mandos debajo.
@@ -793,6 +880,13 @@ fn job(text: &str, tint: impl Iterator<Item = (std::ops::Range<usize>, Tint)>, f
     }
     put(at..text.len(), TEXT);
     j
+}
+
+/// Una medida con los decimales que hagan falta, y con coma.
+fn short(x: f32) -> String {
+    let s = if x >= 100.0 { format!("{x:.0}") } else if x >= 1.0 { format!("{x:.1}") } else { format!("{x:.3}") };
+    let s = if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.') } else { &s };
+    s.replace('.', ",")
 }
 
 fn letters(mut n: usize) -> String {

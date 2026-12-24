@@ -29,6 +29,8 @@ use crate::tab::{both, join, Ask, Loader, PaneLayout, Mode as Show, Tab, TabGrou
 
 /// Lo que llega de los hilos de trabajo.
 pub enum Msg {
+    /// Un equipo de la red, o que ya no se busca mas.
+    Near(u64, Option<core_remote::near::Near>),
     Changed(PathBuf, Changed),
     Done(Done, Vec<Clash>),
     Note(String),
@@ -190,6 +192,8 @@ pub struct App {
     pub icons: std::rc::Rc<Icons>,
     pub fonts: Option<crate::settings::Fonts>,
     pub tune: Option<crate::tune::Tune>,
+    /// Al terminar de montar un disco, buscar en el.
+    pub search_there: bool,
     /// Las letras del sistema, cuando se han pedido.
     pub families: Vec<(String, bool)>,
     pub settings_moved: bool,
@@ -414,7 +418,7 @@ impl App {
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, families: Vec::new(), settings_moved: false,
+            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, search_there: false, families: Vec::new(), settings_moved: false,
             drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
@@ -507,6 +511,7 @@ impl App {
                 }
                 Msg::Done(d, c) => self.finished(d, c),
                 Msg::Ask(p, a, w) => self.asked(p, a, w),
+                Msg::Near(id, n) => self.near(id, n),
                 Msg::Entered(p, r) => self.entered(p, r),
                 #[cfg(target_os = "linux")]
                 Msg::Played(p, true) => {
@@ -522,13 +527,21 @@ impl App {
                 Msg::Placed(dirs, at, odd) => self.placed(dirs, at, odd),
                 #[cfg(target_os = "linux")]
                 Msg::Mounted(side, r, said) => match r {
-                    Err(e) => self.note(format!("No se pudo: {e}")),
+                    Err(e) => {
+                        self.search_there = false;
+                        self.note(format!("No se pudo: {e}"));
+                    }
                     Ok(p) => {
                         self.note(said);
                         self.drives = platform::drives();
                         if let (Some(side), Some(p)) = (side, p) {
                             let side = side.min(self.layout.count() - 1);
-                            self.cmds.push(Cmd::Go(side, p));
+                            if std::mem::take(&mut self.search_there) {
+                                let name = crate::tab::name_of(&p);
+                                self.find_in(p, name);
+                            } else {
+                                self.cmds.push(Cmd::Go(side, p));
+                            }
                         }
                     }
                 },
@@ -1487,6 +1500,40 @@ impl App {
                 }
             }
             Action::Source => self.eye().code(),
+            Action::SearchIn => self.find(Mode::Places),
+            Action::CloneTab => {
+                let d = self.tab().dir().to_path_buf();
+                self.run(Cmd::NewTab(f, d));
+            }
+            Action::InTab | Action::InPane => {
+                // Un comprimido tambien es una carpeta. Sin ninguna elegida, en la que se esta.
+                let c = self.tab().col();
+                let one = c.sel.first().filter(|_| c.sel.len() == 1).and_then(|i| Some((c.path(*i)?, c.entries[*i].dir)));
+                let d = one.and_then(|(p, dir)| if dir { Some(p) } else { core_remote::arch::enter(&p) }).unwrap_or_else(|| self.tab().dir().to_path_buf());
+                self.run(if a == Action::InTab { Cmd::NewTab(f, d) } else { Cmd::GoOther(f, d) });
+            }
+            Action::Mark => {
+                let c = self.tab().col();
+                let one = c.sel.first().filter(|i| c.sel.len() == 1 && c.entries[**i].dir).and_then(|i| c.path(*i));
+                let d = one.unwrap_or_else(|| self.tab().dir().to_path_buf());
+                self.note(if self.marks.iter().any(|m| m.ruta == d) { format!("«{}» ya está en Lugares", crate::tab::name_of(&d)) } else { format!("En Lugares: «{}»", crate::tab::name_of(&d)) });
+                self.run(Cmd::Favorite(d));
+            }
+            Action::ByName | Action::BySize | Action::ByDate | Action::ByType => self.run(Cmd::Sort(match a {
+                Action::ByName => SortBy::Name,
+                Action::BySize => SortBy::Size,
+                Action::ByDate => SortBy::Date,
+                _ => SortBy::Type,
+            })),
+            Action::ShelfCopy | Action::ShelfMove if self.shelf.is_empty() => self.note("La bandeja está vacía"),
+            Action::ShelfCopy => self.run(Cmd::Unload(Kind::Copy)),
+            Action::ShelfMove => self.run(Cmd::Unload(Kind::Move)),
+            Action::ShelfClear => self.run(Cmd::Unshelve(None)),
+            Action::Keys => self.tune = Some(crate::tune::Tune::keys()),
+            Action::MenuItems => self.tune = Some(crate::tune::Tune::items()),
+            Action::Forget => self.run(Cmd::Forget),
+            #[cfg(target_os = "linux")]
+            Action::Dolphin => self.import_places(),
             Action::Connect => self.connect = if self.connect.is_some() { None } else { Some(Connect::new()) },
             Action::Settings => self.open_settings(),
             Action::Shelf => self.shelf_open ^= true,
@@ -2033,7 +2080,7 @@ impl eframe::App for App {
                             // Tambien vale si el espacio llega en este mismo fotograma.
                             list |= matches!(key, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Tab);
                             // Estas cierran o cambian el cuadro: lo que venga detras, para el fotograma siguiente.
-                            later = matches!(key, Key::Enter | Key::Escape) || matches!(self.cfg.action(modifiers, key), Some(Action::Jump | Action::Search | Action::Commands));
+                            later = matches!(key, Key::Enter | Key::Escape) || matches!(self.cfg.action(modifiers, key), Some(Action::Jump | Action::Search | Action::Commands | Action::SearchIn));
                             self.keys.push(Press::Key(modifiers, key));
                         }
                     }

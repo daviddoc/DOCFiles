@@ -42,6 +42,7 @@ fn state<T>(f: impl FnOnce(&mut State) -> T) -> T {
 /// Donde apuntar los certificados aceptados.
 pub fn init(dir: Option<&Path>) {
     state(|s| s.dir = dir.map(Path::to_path_buf));
+    crate::near::init(dir);
 }
 
 fn account(a: &Addr) -> Option<(String, String)> {

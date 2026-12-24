@@ -37,6 +37,7 @@ impl Entry {
         let n = self.label();
         let ext = n.rsplit_once('.').filter(|(a, e)| !a.is_empty() && !e.is_empty() && e.len() <= 12).map(|e| e.1.to_uppercase());
         let k = ["Imagen", "Vídeo", "Audio", "Documento", "Código", "Comprimido", "Programa", "Archivo"][kind(&n)];
+        let k = if matches!(ext.as_deref(), Some("STL" | "3MF" | "OBJ")) { "Pieza 3D" } else { k };
         ext.map_or(k.to_string(), |e| format!("{k} {e}"))
     }
 }

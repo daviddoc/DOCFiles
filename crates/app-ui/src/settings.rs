@@ -28,6 +28,7 @@ enum Set {
     Dim,
     DirsFirst,
     DirsAz,
+    Stripes,
     #[cfg(target_os = "linux")]
     Theme,
     MenuItems,
@@ -85,6 +86,7 @@ impl App {
             (Set::Mode, "Listas", "Vista de las carpetas en las que no has elegido otra".into(), Val::Pick(MODES[MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0)].1.into())),
             yes(Set::DirsFirst, "Listas", "Carpetas primero en las listas", v.dirs_first),
             yes(Set::DirsAz, "Listas", "Carpetas siempre por orden alfabético, delante de los archivos", v.dirs_az),
+            yes(Set::Stripes, "Listas", "Filas de dos tonos en la vista detallada", p.filas_alternas),
             yes(Set::FoundDirs, "Listas", "Carpetas primero en el buscador (Ctrl+F y Ctrl+P)", self.found_dirs_first),
             yes(Set::Hidden, "Listas", "Mostrar archivos ocultos", v.hidden),
             yes(Set::LastCol, "Listas", "Vista previa en la última columna", self.last_col),
@@ -135,6 +137,7 @@ impl App {
                 self.loader.view.dirs_az = p.carpetas_az;
                 self.reload_all();
             }
+            Set::Stripes => p.filas_alternas ^= true,
             Set::FoundDirs => self.found_dirs_first ^= true,
             Set::Hidden => {
                 self.loader.view.hidden ^= true;

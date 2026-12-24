@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.8.2 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.8.3 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -58,6 +58,8 @@ Nunca sobrescribe por su cuenta. Los nombres repetidos se apartan, el resto sigu
 | `ftps://nas` | FTP cifrado. La primera vez enseña la huella del certificado y pregunta; si un día cambia, avisa |
 | `ftp://nas` | FTP sin cifrar: la contraseña y los archivos se pueden leer desde la misma red |
 
+Al abrir ese cuadro salen los equipos de la red que se anuncian, los NAS y los Windows entre ellos. Se eligen con el ratón o con `↓` e `Intro`. Los que no se anuncian, como muchos servidores FTP, no salen: hay que escribir su dirección. Para esto DOCFiles pregunta a la red cada vez que se abre el cuadro; nunca prueba direcciones una a una. Si el sistema no sabe encontrar un equipo por su nombre, recuerda dónde estaba en `equipos.txt`, junto a la configuración.
+
 Se pueden añadir el usuario y el puerto: `ftp://ana@nas:2121/fotos`. Una vez dentro se trabaja igual que en el disco: columnas, pestañas, filtro, búsqueda, vista previa, arrastrar, copiar y pegar, también de un servidor a otro.
 
 - La contraseña se guarda en la cartera del sistema (KWallet o el llavero de GNOME; en Windows, el Administrador de credenciales). Si no hay cartera, dura hasta cerrar el programa. Nunca se escribe en un archivo de DOCFiles.
@@ -98,6 +100,7 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 | MP3, M4A, AAC, FLAC, WAV, OGG, AIFF | Reproductor | Nada |
 | ZIP, 7Z, RAR, TAR (y GZ, BZ2, XZ, ZST) | Lo que hay dentro | Nada |
 | Vídeo | Se reproduce, con sonido, barra de tiempo y volumen | FFmpeg en Linux. En Windows nada, salvo para los formatos que no conoce: ahí también usa FFmpeg si está |
+| STL | La pieza en 3D: se gira arrastrando, se acerca con la rueda y se mueve con el botón derecho. Sus medidas y cuántos triángulos tiene | Nada |
 | Opus (notas de voz de WhatsApp), WMA, AMR | Se reproduce | Lo mismo que el vídeo |
 | Carpetas | Cuánto ocupan, por tipos, los archivos más grandes y el más reciente | Nada |
 
@@ -140,6 +143,8 @@ El tamaño de los iconos se cambia con `Ctrl` y la rueda, con `Ctrl` y `+` o `-`
 
 Las miniaturas se guardan solo en la memoria, y solo las de lo que se ve y poco más. En Linux se aprovechan las que ya hayan hecho Dolphin u otros programas, y en Windows, las del Explorador. En los servidores vienen quitadas, porque para hacerlas hay que traer cada foto entera; se activan en los ajustes, y nunca se hacen de los vídeos.
 
+La vista detallada alterna dos tonos de fondo para seguir mejor cada fila; se quita en los ajustes.
+
 En los ajustes se puede pedir que las carpetas vayan siempre delante y de la A a la Z, aunque los archivos se ordenen por fecha, tamaño o tipo.
 
 ## Barra lateral y dispositivos
@@ -169,6 +174,7 @@ En Linux, un programa se ejecuta al abrirlo, desde su carpeta. Si no tiene permi
 | `Intro` | Entrar en la carpeta o abrir el archivo |
 | Escribir, o `/` | Filtrar la carpeta |
 | `Ctrl+F` | Buscar en las subcarpetas |
+| `Ctrl+Mayús+F` | Elegir un lugar, un remoto o un disco, y buscar dentro |
 | `Ctrl+P` | Ir a una carpeta o archivo frecuente |
 | `Ctrl+K` | Buscar una orden por su nombre |
 | `Espacio` | Visor rápido |
@@ -206,6 +212,10 @@ En Linux, un programa se ejecuta al abrirlo, desde su carpeta. Si no tiene permi
 | `F5` | Actualizar |
 | `F12` | Medidas de rendimiento e informe |
 | `Ctrl+,` | Ajustes: letras, vistas, miniaturas, barra lateral, qué se abre al empezar… |
+
+Con `Ctrl+Mayús+F` se escribe parte del nombre del sitio e `Intro`; después, lo que se busca. Debajo de los sitios salen también las carpetas frecuentes que casen: con ellas, `Intro` entra directamente. Ya dentro de un sitio y sin nada escrito, `Intro` va a él y `Retroceso` deja elegir otro.
+
+Otras acciones no tienen atajo de fábrica, pero se dan con `Ctrl+K` y se les puede poner uno: duplicar la pestaña, abrir en otra pestaña o en el otro panel, añadir a Lugares, ordenar, y copiar, mover o vaciar la bandeja. Montar, desmontar y expulsar discos está solo en `Ctrl+K`.
 
 En `Ctrl+F` y `Ctrl+P`, con lo elegido:
 

@@ -219,6 +219,11 @@ Comprobar 'Deshacer la sincronizacion' ((Get-Content "$a\s\destino\cambia.txt") 
 New-Item -ItemType Directory "$a\menu" -Force | Out-Null; Set-Content "$a\menu\quita.txt" 'q'; Set-Content "$a\menu\zeta.txt" 'z'
 Teclas '{F3}'; Teclas '^l'; Teclas "$a\menu{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas '+{F10}'; Foto '9-menu'; Teclas 'a'; Teclas '{RIGHT}'; Foto '9-abrir-con'; Teclas '{ESC}'; Teclas 'l'; Teclas '{ENTER}'; Start-Sleep 2
 Comprobar 'Menu con el teclado' (-not (Test-Path "$a\menu\quita.txt") -and (Test-Path "$a\menu\zeta.txt"))
+# Elegir un sitio y buscar dentro.
+$esc = [Environment]::GetFolderPath('Desktop'); New-Item -ItemType Directory "$esc\zz sitio de prueba" -Force | Out-Null
+Teclas '^+f'; Teclas 'escritorio'; Foto '9-sitios'; Teclas '{ENTER}'; Teclas 'zz prueba'; Start-Sleep 1; Teclas '{ENTER}'; Start-Sleep 1; Teclas '^n'; Teclas 'aqui.txt{ENTER}'; Start-Sleep 1
+Comprobar 'Buscar en un sitio elegido' (Test-Path "$esc\zz sitio de prueba\aqui.txt")
+Copy-Item pruebas\muestras\pieza.stl "$esc\zz sitio de prueba"; Start-Sleep 1; Teclas '{HOME}'; Teclas '{DOWN}'; Teclas ' '; Start-Sleep 1; Foto '9-pieza'; Teclas ' '
 # Un atajo cambiado desde los ajustes queda apuntado y sirve en el momento.
 Teclas '^,'; Teclas '{END}'; Teclas '{UP}'; Teclas '{UP}'; Teclas '{ENTER}'; Teclas 'ocultos'; Teclas '{ENTER}'; Teclas '^j'; Foto '9-atajos'
 Comprobar 'Cambiar un atajo' ([bool](Select-String -Path "$dir\config.toml" -Pattern '^ocultos = "Ctrl\+J"' -Quiet))

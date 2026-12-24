@@ -18,7 +18,9 @@ use crate::tab::{name_of, Column, Mode, PaneLayout, TabGroup};
 pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
 pub const BG2: Color32 = Color32::from_rgb(0x18, 0x18, 0x1B);
 pub const LINE: Color32 = Color32::from_rgb(0x27, 0x27, 0x2A);
-pub const HOVER: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x22);
+/// Las filas pares de la vista detallada.
+pub const ODD: Color32 = Color32::from_rgb(0x1C, 0x1C, 0x1F);
+pub const HOVER: Color32 = Color32::from_rgb(0x26, 0x26, 0x2B);
 pub const TRAIL: Color32 = Color32::from_rgb(0x2C, 0x2C, 0x31);
 pub const TEXT: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
 pub const DIM: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
@@ -242,7 +244,7 @@ impl App {
                 if ui.button(if t.pinned { "Soltar pestaña" } else { "Fijar pestaña" }).clicked() {
                     self.cmds.push(Cmd::Pin(side, i));
                 }
-                if ui.button("Duplicar").clicked() {
+                if ui.button("Duplicar pestaña").clicked() {
                     self.cmds.push(Cmd::NewTab(side, t.dir().to_path_buf()));
                 }
                 if !t.pinned && ui.button("Cerrar").clicked() {

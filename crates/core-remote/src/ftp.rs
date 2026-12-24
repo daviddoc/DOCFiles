@@ -10,7 +10,7 @@ use rustls::crypto::{ring, verify_tls12_signature, verify_tls13_signature, Crypt
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned, SupportedProtocolVersion};
 
-use crate::{broken, need, pool, Addr, Cert, Feed, Item, Scheme, Server, Sink};
+use crate::{broken, near, need, pool, Addr, Cert, Feed, Item, Scheme, Server, Sink};
 
 const CONNECT: Duration = Duration::from_secs(8);
 const ANSWER: Duration = Duration::from_secs(30);
@@ -247,6 +247,7 @@ pub fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     let v = |h: &str| (h, port).to_socket_addrs().map(Vec::from_iter).ok().filter(|v| !v.is_empty());
     v(host)
         .or_else(|| (!host.contains(['.', ':'])).then(|| v(&format!("{host}.local"))).flatten())
+        .or_else(|| near::known(host).map(|i| vec![(i, port).into()]))
         .ok_or_else(|| io::Error::new(io::ErrorKind::HostUnreachable, format!("no se encuentra ningún equipo llamado «{host}»")))
 }
 
@@ -256,6 +257,13 @@ pub fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
         match TcpStream::connect_timeout(&a, CONNECT) {
             Ok(s) => return Ok(s),
             Err(e) => last = e,
+        }
+    }
+    // Un equipo que solo conocemos por haberlo buscado puede tener ya otra direccion.
+    let lost = last.kind() != io::ErrorKind::ConnectionRefused;
+    if let Some(i) = near::known(host).filter(|_| lost).and_then(|old| near::again(host).filter(|i| *i != old)) {
+        if let Ok(s) = TcpStream::connect_timeout(&(i, port).into(), CONNECT) {
+            return Ok(s);
         }
     }
     Err(silent(last, host))

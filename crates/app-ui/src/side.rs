@@ -51,15 +51,15 @@ pub fn far(p: &Path) -> bool {
     core_remote::is_remote(p) && !core_remote::arch::is_arch(p) || core_remote::is_unc(p)
 }
 
-struct Entry {
-    name: String,
-    path: PathBuf,
-    icon: Icon,
+pub struct Entry {
+    pub name: String,
+    pub path: PathBuf,
+    pub icon: Icon,
     /// Su puesto entre los lugares guardados.
     mark: Option<usize>,
     used: Option<(u64, u64)>,
     /// La particion, y si se puede sacar.
-    disk: (String, bool),
+    pub disk: (String, bool),
 }
 
 impl App {
@@ -99,7 +99,7 @@ impl App {
         right.into_iter().enumerate().for_each(|(i, b)| button(r.right() - 40.0 - i as f32 * 36.0, b));
     }
 
-    fn entries(&self, section: &str) -> Vec<Entry> {
+    pub fn entries(&self, section: &str) -> Vec<Entry> {
         let mark = |(i, m): (usize, &Mark)| Entry {
             name: m.title(),
             icon: if is_trash(&m.ruta) {

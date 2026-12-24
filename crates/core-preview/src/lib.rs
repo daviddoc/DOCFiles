@@ -22,6 +22,7 @@ use std::time::SystemTime;
 
 pub use color::Tint;
 pub use core_audio::Player;
+pub use core_solid::{Eye, Mesh, Stage};
 pub use core_video::Video;
 pub use core_docs::{Block, Document, Image, Span};
 use core_vfs::View;
@@ -76,6 +77,8 @@ pub enum What {
     Image { rgba: Vec<u8>, size: [usize; 2], real: (u32, u32), vector: bool },
     /// Un PDF, con las medidas de cada pagina.
     Pages { sizes: Vec<(f32, f32)> },
+    /// Una pieza en 3D.
+    Solid(Arc<Mesh>),
     Audio { secs: Option<f64>, title: String, artist: String, album: String, cover: Option<(Vec<u8>, [usize; 2])> },
     /// `archive`: lo que lleva dentro un archivo comprimido.
     Folder { names: Names, sum: Option<Sum>, archive: bool },
@@ -338,6 +341,12 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
             return Ok(picture(BufReader::new(open()?), k, Fit::Side(SIDE)).unwrap_or_else(|e| What::Nothing(format!("No se puede ver la imagen: {e}"))));
         }
         _ => {}
+    }
+    if ext == "stl" {
+        return Ok(match core_solid::stl(open()?, p.size) {
+            Ok(m) => What::Solid(Arc::new(m)),
+            Err(e) => What::Nothing(format!("No se puede ver la pieza: {e}")),
+        });
     }
     p.code = ext == "svg";
     if (p.code || ext == "svgz") && !how.code && p.size < 30 << 20 {
@@ -628,6 +637,16 @@ mod tests {
         d
     }
 
+    #[test]
+    fn piezas() {
+        let d = dir("stl");
+        let f = d.join("Pieza.STL");
+        std::fs::write(&f, "solid x\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 40 0 0\nvertex 0 20.5 3\nendloop\nendfacet\nendsolid\n").unwrap();
+        assert!(matches!(see(&f), What::Solid(m) if m.size == [40.0, 20.5, 3.0]));
+        std::fs::write(&f, "no es").unwrap();
+        assert!(matches!(see(&f), What::Nothing(s) if s.contains("pieza")));
+        std::fs::remove_dir_all(d).unwrap();
+    }
     #[test]
     fn textos_de_varios_tipos() {
         assert_eq!(text("año\r\n\tx".as_bytes()).unwrap(), "año\n    x");

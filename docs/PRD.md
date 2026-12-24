@@ -196,6 +196,7 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Ctrl+L` | Editar ruta en *breadcrumbs* |
 |  | `Ctrl+P` | Salto rápido por *frecency* (estilo `zoxide`) |
 |  | `Ctrl+F` | Búsqueda recursiva paralela en carpeta actual |
+|  | `Ctrl+Shift+F` | Elegir un lugar, un remoto o un disco y buscar dentro |
 |  | Escribir directo o `/` | Filtro en vivo en la carpeta actual (`Esc` lo borra) |
 |  | `Tab`, en el buscador o con un filtro | Pasar del texto a la lista |
 |  | `Ctrl+K` | Paleta de comandos |
@@ -219,6 +220,15 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Menú`, `Shift+F10` | Menú contextual, también en el buscador |
 
 Todos los atajos de acciones se pueden cambiar en los ajustes o en `config.toml`. Si dos puestos a mano coinciden, el programa lo avisa al arrancar.
+
+### 5.1. Selector de archivos del sistema (diseñado, para después de la 1.0)
+
+En Linux, DOCFiles podrá sustituir al cuadro de abrir y guardar de otros programas, con la interfaz `org.freedesktop.impl.portal.FileChooser` de XDG Desktop Portal. Es la misma ventana en otro modo, no un programa aparte.
+
+* **Aspecto:** como el cuadro de KDE, sin el botón de marcadores: atrás, adelante, subir y actualizar; las vistas y el zoom; vista previa; crear carpeta; ajustes; la barra lateral de DOCFiles; nombre, tipo de archivo y extensión automática; Guardar y Cancelar.
+* **Teclado:** los atajos que el usuario tenga en DOCFiles. `Ctrl+F` busca en la carpeta actual y `Ctrl+Shift+F` elige antes el sitio; al elegir una carpeta, el teclado vuelve al nombre, e `Intro` guarda. `Ctrl+L` escribe una dirección.
+* **Alcance:** los programas que usan el portal (Firefox, Flatpak, GTK 4, y hay que probar Chromium). Los de KDE llevan su propio cuadro.
+* **Por resolver:** guardar en `smb://` y `ftp://`, que los programas no entienden; unir el cuadro a la ventana que lo pide en Wayland; y no dejar nunca sin poder guardar si falla.
 
 ---
 
@@ -358,6 +368,16 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.8.3 (red, STL y buscar en un sitio), en el entorno de desarrollo
+
+| Prueba | Resultado |
+| --- | --- |
+| Encontrar un equipo que se anuncia por mDNS (Avahi) y otro por WS-Discovery (`wsdd`) | Menos de 0,1 s cada uno; falta probarlo en una red de verdad |
+| Conectar con un equipo de la lista | Correcto, con Samba |
+| Dibujar una pieza de 320.000 triángulos a 800 × 700 | 38 ms quieta y 12 ms girando |
+| Memoria privada con una pieza de 2.000.000 de triángulos (95 MB) a la vista | 107 MB; 71 MB al pasar a otro archivo |
+| Tamaño del ejecutable de Linux | 17,8 MB |
+
 ### Versión 0.8.2 (detalles), en el entorno de desarrollo
 
 | Prueba | Resultado |
@@ -493,6 +513,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | En Windows, al cerrar se termina el proceso en cuanto está todo guardado | Lo que Windows carga para las miniaturas y los PDF fallaba a veces al descargarse |
 | Los favoritos pasan a ser «Lugares», con nombre e icono propios | Así caben los de Dolphin, y todo se ordena junto |
 | Los iconos son los del sistema; donde no hay uno, se dibuja con trazo propio | Petición del usuario. No ocupan en el ejecutable |
+| Los equipos de la red se buscan preguntando, no probando direcciones | Probarlas todas encontraría también los FTP, pero en una red de trabajo parece un ataque |
+| Las piezas STL las dibuja el procesador | Así se ven igual con tarjeta gráfica y sin ella, en OpenGL y en DirectX |
+| `Ctrl+Shift+F` elige primero dónde buscar | Petición del usuario. Servirá igual en el selector de archivos |
 | Al cambiar algo en una carpeta solo se pregunta por lo que ha cambiado | En las particiones de Windows vistas desde Linux, preguntar por todos los archivos era casi todo lo que se tardaba |
 | Una acción puede tener varios atajos, y se cambian desde los ajustes | Petición del usuario. El programa pasa a escribir en `config.toml`, pero solo la línea de ese atajo |
 | Los programas y los guiones los ejecuta DOCFiles, no `xdg-open` | KDE se niega a ejecutar lo que le pasa otro programa |
