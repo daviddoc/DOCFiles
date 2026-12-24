@@ -70,6 +70,7 @@ impl App {
         let (back, next, up) = (t.can_back(), t.can_next(), core_vfs::up(t.dir()).is_some());
         let mode = t.mode;
         let split = self.layout.is_split();
+        let picking = self.picking();
         let views = [(Tool::Icons, Action::ViewIcons, Mode::Icons), (Tool::List, Action::ViewList, Mode::List), (Tool::Detail, Action::ViewDetail, Mode::Detail), (Tool::Columns, Action::ViewColumns, Mode::Columns)];
         let left = [(Tool::Back, Action::Back, back, false), (Tool::Forward, Action::Forward, next, false), (Tool::Up, Action::Up, up, false), (Tool::Home, Action::Home, true, false)];
         let right = [(Tool::Settings, Action::Settings, true, self.settings.is_some()), (Tool::Search, Action::Search, true, self.finder.is_some()), (Tool::Look, Action::LastCol, true, if mode == Mode::Columns { self.last_col } else { self.prefs.vista_previa_lado }), (Tool::Split, Action::Split, true, split)];
@@ -95,7 +96,8 @@ impl App {
             button(r.right() - 40.0 - 4.0 * 36.0, (Tool::Compare, Action::Compare, true, self.compare.is_some()));
         }
         views.into_iter().enumerate().for_each(|(i, (t, a, m))| button(r.left() + 166.0 + i as f32 * 36.0, (t, a, true, m == mode)));
-        right.into_iter().enumerate().for_each(|(i, b)| button(r.right() - 40.0 - i as f32 * 36.0, b));
+        let right = right.into_iter().filter(|b| b.0 != Tool::Split || !picking);
+        right.enumerate().for_each(|(i, b)| button(r.right() - 40.0 - i as f32 * 36.0, b));
     }
 
     pub fn entries(&self, section: &str) -> Vec<Entry> {
@@ -122,7 +124,7 @@ impl App {
                 v.extend(self.servers.iter().filter(|s| !self.marks.iter().any(|m| m.ruta == **s)).map(|s| Entry { name: crate::net::title(s), path: s.clone(), icon: Icon::Server, mark: None, used: None, disk: Default::default() }));
                 v
             }
-            "recientes" => self.frequent.recent(true, 6).into_iter().map(|p| Entry { name: name_of(p), path: p.into(), icon: if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None, disk: Default::default() }).collect(),
+            "recientes" => self.frequent.recent(true, 6).into_iter().filter(|p| !(self.pick_local() && far(p))).map(|p| Entry { name: name_of(p), path: p.into(), icon: if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None, disk: Default::default() }).collect(),
             _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(if d.device.is_empty() || cfg!(windows) { d.path.clone() } else { "/".into() }) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) }).collect(),
         }
     }
@@ -137,7 +139,7 @@ impl App {
         let is = self.prefs.iconos_lateral as f32;
         let sections: Vec<(&str, &str, bool, Vec<Entry>)> = SECTIONS
             .iter()
-            .filter(|s| !self.prefs.ocultas.iter().any(|o| o == s.0))
+            .filter(|s| !self.prefs.ocultas.iter().any(|o| o == s.0) && !(s.0 == "remotos" && self.pick_local()))
             .map(|(id, name)| {
                 let shut = self.prefs.plegadas.iter().any(|o| o == id);
                 (*id, *name, shut, if shut { Vec::new() } else { self.entries(id) })

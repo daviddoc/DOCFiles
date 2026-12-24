@@ -11,6 +11,11 @@ mod menu;
 mod net;
 mod panels;
 mod paper;
+#[cfg(target_os = "linux")]
+mod pick;
+#[cfg(not(target_os = "linux"))]
+#[path = "pick_none.rs"]
+mod pick;
 mod preview;
 mod scripts;
 mod settings;
@@ -32,6 +37,25 @@ fn main() {
     }
     let t0 = std::time::Instant::now();
     start::memory();
+    // El que atiende a los demas programas, sin ventana; y el que enseña la suya para uno.
+    #[cfg(target_os = "linux")]
+    let mut pick = {
+        use platform::portal;
+        let first = std::env::args_os().nth(1);
+        if first.as_deref() == Some(portal::SERVE.as_ref()) {
+            if let Err(e) = portal::serve(std::env::args_os().nth(2)) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        if first.as_deref() == Some(portal::PICK.as_ref()) {
+            let Some(p) = portal::Pick::read() else { std::process::exit(2) };
+            Some(p)
+        } else {
+            None
+        }
+    };
     let draw = start::choose();
     std::panic::set_hook(Box::new(move |p| {
         if std::thread::current().name() == Some(core_preview::THREAD) {
@@ -55,10 +79,20 @@ fn main() {
         opts.viewport.icon = Some(std::sync::Arc::new(egui::IconData { rgba, width: w as u32, height: h as u32 }));
     }
     #[cfg(target_os = "linux")]
-    platform::menu_entry(include_str!("../iconos/docfiles.svg"));
+    if pick.is_some() {
+        let size = pick::Picker::size(config::place().0.as_deref());
+        opts.viewport = std::mem::take(&mut opts.viewport).with_inner_size(size);
+    } else {
+        platform::menu_entry(include_str!("../iconos/docfiles.svg"));
+        std::thread::spawn(|| {
+            if let Some(s) = platform::portal::Setup::new() {
+                s.refresh(config::place().0.as_deref());
+            }
+        });
+    }
     #[cfg(windows)]
     start::options(&mut opts, draw);
-    if let Err(e) = eframe::run_native("DOCFiles", opts, Box::new(move |cc| Ok(Box::new(app::App::new(cc, t0))))) {
+    if let Err(e) = eframe::run_native("DOCFiles", opts, Box::new(move |cc| Ok(Box::new(app::App::new(cc, t0, #[cfg(target_os = "linux")] pick.take()))))) {
         start::failed(&e.to_string(), draw);
         std::process::exit(1);
     }

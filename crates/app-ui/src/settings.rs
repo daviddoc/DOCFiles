@@ -49,6 +49,8 @@ enum Set {
     Dolphin,
     Verify,
     File,
+    #[cfg(target_os = "linux")]
+    Portal,
 }
 
 enum Val {
@@ -106,6 +108,10 @@ impl App {
         #[cfg(target_os = "linux")]
         r.push((Set::Dolphin, "Barra lateral", "Importar los lugares de Dolphin".into(), Val::Open(String::new())));
         r.extend([(Set::MenuItems, "Menú y teclado", "Elementos del menú contextual".into(), Val::Open(String::new())), (Set::Scripts, "Menú y teclado", "Tus scripts: añadir órdenes propias al menú".into(), Val::Open(match self.scripts.len() { 0 => String::new(), n => n.to_string() })), (Set::Keys, "Menú y teclado", "Atajos de teclado".into(), Val::Open(String::new()))]);
+        #[cfg(target_os = "linux")]
+        if !self.picking() {
+            r.push(yes(Set::Portal, "Otros programas", "Abrir y guardar con la ventana de DOCFiles", self.portal));
+        }
         r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new())), (Set::Licences, "Lo demás", "Licencias de lo que lleva dentro el programa".into(), Val::Open(String::new()))]);
         r
     }
@@ -180,6 +186,16 @@ impl App {
             Set::Keys => self.tune = Some(Tune::keys()),
             #[cfg(target_os = "linux")]
             Set::Dolphin => self.import_places(),
+            #[cfg(target_os = "linux")]
+            Set::Portal => {
+                let (on, dir) = (!self.portal, self.cfg.dir.clone());
+                self.note(if on { "Poniéndolo…" } else { "Quitándolo…" });
+                let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.send(Msg::Portal(on, platform::portal::switch(on, dir.as_deref())));
+                    ctx.request_repaint();
+                });
+            }
             Set::File => {
                 self.settings = None;
                 match self.cfg.dir.as_ref().map(|d| d.join("config.toml")) {
@@ -288,6 +304,11 @@ impl App {
                         line(&p, pos2(x, y), t, sans(13.0), TEXT, room);
                         if resp.clicked() && by == 0 {
                             hit = Some((i, 0));
+                        }
+                        #[cfg(target_os = "linux")]
+                        if rows[i].0 == Set::Portal {
+                            resp.on_hover_text("El cuadro para abrir y guardar de los programas que usan el del escritorio (navegadores, Flatpak…). Los de KDE llevan el suyo. Deja una copia de DOCFiles y tres archivos de configuración en tu carpeta personal; al quitarlo se borran");
+                            continue;
                         }
                         if rows[i].0 == Set::Home {
                             resp.on_hover_text("Espacio: poner la carpeta en la que estás. Otra vez: volver a la personal");
@@ -403,6 +424,10 @@ impl App {
     }
 
     pub fn open_settings(&mut self) {
+        #[cfg(target_os = "linux")]
+        {
+            self.portal = platform::portal::Setup::new().is_some_and(|s| s.on());
+        }
         self.settings = if self.settings.is_some() { None } else { Some(0) };
         self.fonts = None;
         self.tune = None;

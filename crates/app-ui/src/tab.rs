@@ -47,12 +47,16 @@ impl Views {
     }
 }
 
+/// Que archivos se enseñan, por su nombre.
+pub type Only = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 struct Request {
     col: u64,
     /// Una carpeta desplegada: su ruta desde la de la columna.
     sub: Option<OsString>,
     dir: PathBuf,
     view: View,
+    only: Option<Only>,
     /// Lo que habia y lo que ha cambiado, para no preguntar por todo.
     had: Option<(Vec<Entry>, HashSet<OsString>)>,
     cancel: Arc<AtomicBool>,
@@ -72,6 +76,8 @@ pub struct Loader {
     pub rx: Receiver<Listing>,
     pub view: View,
     pub views: Views,
+    /// En el cuadro de abrir de otro programa, los del tipo que pide.
+    pub only: Option<Only>,
 }
 
 impl Loader {
@@ -87,16 +93,19 @@ impl Loader {
                 if r.cancel.load(Relaxed) {
                     continue;
                 }
-                let result = match r.had.take() {
+                let mut result = match r.had.take() {
                     Some((old, names)) => core_vfs::list_again(&r.dir, r.view, &r.cancel, old, &names),
                     None => core_vfs::list_dir(&r.dir, r.view, &r.cancel),
                 };
+                if let (Some(only), Ok(v)) = (&r.only, &mut result) {
+                    v.retain(|e| e.dir || only(&e.label()));
+                }
                 if !r.cancel.load(Relaxed) && done.send(Listing { col: r.col, sub: r.sub, result }).is_ok() {
                     wake();
                 }
             });
         }
-        Self { tx, far, rx, view, views: Views::default() }
+        Self { tx, far, rx, view, views: Views::default(), only: None }
     }
 }
 
@@ -244,7 +253,7 @@ impl Column {
         });
         let to = if core_remote::on_net(&self.dir) { &l.far } else { &l.tx };
         let dir = sub.as_ref().map_or_else(|| self.dir.clone(), |s| join(&self.dir, s));
-        let _ = to.send(Request { col: self.id, sub, dir, view: l.view, had, cancel: self.cancel.clone() });
+        let _ = to.send(Request { col: self.id, sub, dir, view: l.view, only: l.only.clone(), had, cancel: self.cancel.clone() });
     }
     fn read_sub(&mut self, d: &std::ffi::OsStr, c: Changed, l: &Loader) {
         let Some(b) = self.open.get_mut(d) else { return };

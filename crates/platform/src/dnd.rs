@@ -223,6 +223,13 @@ impl Dnd {
             _ => None,
         }
     }
+    /// Pone la ventana delante de la de otro programa, por el nombre que da el portal.
+    #[cfg(target_os = "linux")]
+    pub fn parent(&self, name: &str) {
+        if let (Back::Wayland(d), Some(n)) = (&self.0, name.strip_prefix("wayland:")) {
+            d.parent(n);
+        }
+    }
     pub fn pixels(&self) -> bool {
         cfg!(windows)
     }

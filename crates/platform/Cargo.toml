@@ -12,6 +12,7 @@ raw-window-handle = "0.6"
 libc = "0.2"
 roxmltree = "0.21"
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 wayland-backend = { version = "0.3", features = ["client_system"] }
 
 [target.'cfg(windows)'.dependencies]

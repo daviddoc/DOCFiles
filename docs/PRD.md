@@ -221,14 +221,17 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 
 Todos los atajos de acciones se pueden cambiar en los ajustes o en `config.toml`. Si dos puestos a mano coinciden, el programa lo avisa al arrancar.
 
-### 5.1. Selector de archivos del sistema (diseñado, para después de la 1.0)
+### 5.1. Selector de archivos del sistema (en la 0.10.0)
 
-En Linux, DOCFiles podrá sustituir al cuadro de abrir y guardar de otros programas, con la interfaz `org.freedesktop.impl.portal.FileChooser` de XDG Desktop Portal. Es la misma ventana en otro modo, no un programa aparte.
+En Linux, DOCFiles puede sustituir al cuadro de abrir y guardar de otros programas, con la interfaz `org.freedesktop.impl.portal.FileChooser` de XDG Desktop Portal. Es la misma ventana en otro modo, no un programa aparte.
 
-* **Aspecto:** como el cuadro de KDE, sin el botón de marcadores: atrás, adelante, subir y actualizar; las vistas y el zoom; vista previa; crear carpeta; ajustes; la barra lateral de DOCFiles; nombre, tipo de archivo y extensión automática; Guardar y Cancelar.
-* **Teclado:** los atajos que el usuario tenga en DOCFiles. `Ctrl+F` busca en la carpeta actual y `Ctrl+Shift+F` elige antes el sitio; al elegir una carpeta, el teclado vuelve al nombre, e `Intro` guarda. `Ctrl+L` escribe una dirección.
-* **Alcance:** los programas que usan el portal (Firefox, Flatpak, GTK 4, y hay que probar Chromium). Los de KDE llevan su propio cuadro.
-* **Por resolver:** guardar en `smb://` y `ftp://`, que los programas no entienden; unir el cuadro a la ventana que lo pide en Wayland; y no dejar nunca sin poder guardar si falla.
+* **Aspecto:** como el cuadro de KDE, sin el botón de marcadores: atrás, adelante, subir e inicio; las vistas y el zoom; vista previa; ajustes; la barra lateral de DOCFiles; nombre, tipo de archivo y extensión automática; Guardar y Cancelar.
+* **Teclado:** los atajos que el usuario tenga en DOCFiles. Al elegir una carpeta con un buscador, el teclado vuelve al nombre, e `Intro` guarda.
+* **Procesos:** D-Bus arranca `docfiles --portal`, sin ventana, que abre un `docfiles --elegir` por cada petición y se cierra a los dos minutos sin ninguna. El cliente de D-Bus es propio (`platform/src/bus.rs`).
+* **Que nadie se quede sin poder guardar:** el que atiende es una copia en `~/.local/share/docfiles`, y si la ventana falla se pasa la petición al cuadro de KDE, al de GTK o al de GNOME.
+* **La ventana que lo pide:** en Wayland, el cuadro queda unido a ella con `xdg-foreign`.
+* **Servidores:** para abrir se trae una copia. Para guardar no se ofrecen.
+* **Alcance:** los programas que usan el portal. Los de KDE llevan su propio cuadro. Hace falta `xdg-desktop-portal` 1.20.1, la primera que mira en la carpeta personal.
 
 ---
 
@@ -367,6 +370,19 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | 32 hilos en lugar de 4 | No mejora en frío (409 s) y empeora después (15,5 s) |
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
+
+### Versión 0.10.0 (selector de archivos), en el entorno de desarrollo
+
+Con `xdg-desktop-portal` 1.18.4, indicándole a mano la carpeta que las versiones nuevas miran solas.
+
+| Prueba | Resultado |
+| --- | --- |
+| Elegir y guardar desde Chrome 159 en Wayland | Correcto |
+| Abrir uno, varios, una carpeta o de un FTP; guardar, reemplazar y guardar varios | Correcto |
+| Matar la ventana a medias | Se abre el cuadro de KDE |
+| Desde que se pide hasta que se ve la ventana | 0,2 s |
+| Memoria privada de la ventana, y del proceso que atiende | 43 MB y 1 MB |
+| Tamaño del ejecutable de Linux | 18,2 MB |
 
 ### Versión 0.9.0 (menús de otros programas y scripts)
 
@@ -512,6 +528,8 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| El selector de archivos va antes que los espacios de trabajo | Petición del usuario |
+| Cliente de D-Bus propio | Son unas 400 líneas; las librerías que hay traen un motor asíncrono entero |
 | Los menús de otros programas y los scripts propios entran en el menú contextual | Petición del usuario, como en Dolphin; todos se pueden quitar |
 | Las opciones del Explorador las pide otro proceso, que es el mismo programa sin ventana | Son bibliotecas ajenas: si una falla, no se lleva DOCFiles por delante |
 | Fuera los indicadores de Git | Decisión del usuario |

@@ -228,6 +228,9 @@ impl App {
 
     /// Si ese elemento del menu esta puesto.
     pub fn item(&self, id: &str) -> bool {
+        if self.pick_hides(id) {
+            return false;
+        }
         let normal = ITEMS.iter().find(|i| i.0 == id).is_none_or(|i| i.3);
         normal != self.prefs.menu_cambiado.iter().any(|c| c == id)
     }
@@ -370,7 +373,7 @@ impl App {
 
     /// Los scripts del usuario y lo que añaden otros programas, con lo que comparte submenu junto.
     fn others(&self, files: &[(PathBuf, bool)], here: bool) -> Vec<Row> {
-        if files.is_empty() || files.iter().any(|f| core_remote::is_remote(&f.0)) {
+        if self.picking() || files.is_empty() || files.iter().any(|f| core_remote::is_remote(&f.0)) {
             return Vec::new();
         }
         let paths: Vec<PathBuf> = files.iter().map(|f| f.0.clone()).collect();

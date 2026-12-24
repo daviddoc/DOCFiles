@@ -92,6 +92,11 @@ impl Frecency {
         self.save();
     }
 
+    /// Lo que se visite desde ahora no se apunta.
+    pub fn read_only(&mut self) {
+        self.file = None;
+    }
+
     fn save(&self) {
         let Some(f) = &self.file else { return };
         let mut s = String::new();

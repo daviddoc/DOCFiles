@@ -114,7 +114,10 @@ impl App {
         self.slots.clear();
         self.mark_rects.clear();
         self.menu_at = None;
-        let status = full.with_min_y(full.bottom() - BAR_H);
+        let foot = full.with_min_y(full.bottom() - self.pick_height());
+        let status = foot.with_max_y(foot.top()).with_min_y(foot.top() - BAR_H);
+        // Con una sola pestaña posible no hace falta su barra.
+        let tab_h = if self.picking() { 0.0 } else { TAB_H };
         let top = self.panels(ui, full.with_max_y(status.top()));
         let mut body = full.with_max_y(top);
         if self.prefs.barra_botones {
@@ -130,14 +133,16 @@ impl App {
             Some(x) => vec![main.with_max_x(x), main.with_min_x(x + 1.0)],
             None => vec![main],
         };
-        let bars: Vec<Rect> = cols.iter().map(|c| Rect::from_min_size(c.min, vec2(c.width(), TAB_H))).collect();
-        self.panes = cols.iter().map(|c| c.with_min_y(c.top() + TAB_H)).collect();
+        let bars: Vec<Rect> = cols.iter().map(|c| Rect::from_min_size(c.min, vec2(c.width(), tab_h))).collect();
+        self.panes = cols.iter().map(|c| c.with_min_y(c.top() + tab_h)).collect();
         for s in 0..cols.len() {
             let pane = self.panes[s];
             self.path_bar(ui, s, Rect::from_min_size(pane.min, vec2(pane.width(), BAR_H)));
             let body = pane.with_min_y(pane.top() + BAR_H);
             if self.layout.group(s).tab().mode == Mode::Columns { self.columns(ui, s, body) } else { self.flat(ui, s, body) }
-            self.tab_bar(ui, s, bars[s]);
+            if !self.picking() {
+                self.tab_bar(ui, s, bars[s]);
+            }
             // El panel que no se usa, con menos fuerza.
             let spot = self.looks[s].spot.take();
             if split.is_some() && s != self.focus && self.prefs.apagar_panel {
@@ -162,7 +167,12 @@ impl App {
             self.sidebar(ui, side);
         }
         self.status_bar(ui, status);
-        self.tab_dragging(ui, main.with_min_y(main.top() + TAB_H), &bars);
+        if self.picking() {
+            let boxed = self.finder.is_some() || self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.settings.is_some() || self.tune.is_some() || self.mark_edit.is_some() || self.menu.is_some() || self.confirm.is_some() || self.quick || self.fonts.is_some();
+            self.pick_panel(ui, foot, boxed);
+        } else {
+            self.tab_dragging(ui, main.with_min_y(main.top() + TAB_H), &bars);
+        }
         // El destino del arrastre se marca encima de todo.
         if let Some((r, _)) = self.over.and_then(|o| self.slot(o)) {
             let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("destino")));

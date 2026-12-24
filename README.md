@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.9.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.10.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -179,6 +179,29 @@ Se añaden en los ajustes, «Tus scripts», o con `Ctrl+K`. De cada uno se dice:
 - **Cómo:** en un submenú o suelto, con un atajo, una vez con todo o una por archivo, y en una terminal o sin ella. Si falla, la barra de estado dice por qué.
 
 También salen en `Ctrl+K`. Se guardan en `scripts.toml`, que se puede copiar a otro equipo.
+
+## Abrir y guardar desde otros programas (Linux)
+
+DOCFiles puede ser la ventana que sale al abrir o guardar en otros programas. Se pone en los ajustes, en «Otros programas».
+
+- **Qué hace falta:** `xdg-desktop-portal` 1.20.1 o posterior.
+- **En qué programas sale:** en los que usan el cuadro del escritorio, como los de Flatpak y los navegadores basados en Chromium. En Firefox hay que poner `widget.use-xdg-desktop-portal.file-picker` a `1` en `about:config`. Los programas de KDE llevan el suyo, y no cambia.
+- **Qué se instala:** una copia del programa en `~/.local/share/docfiles`, para que siga funcionando aunque muevas o borres la tuya, y tres archivos de configuración del portal. Al quitarlo se borran, y vuelve lo que hubiera. La copia se actualiza sola al abrir una versión más nueva.
+- **Si fallara,** se abre el cuadro de KDE o el de GTK.
+
+La ventana tiene tus lugares, tus vistas, la vista previa y tus atajos. Al guardar, el teclado empieza en el nombre:
+
+| Tecla | Acción |
+| --- | --- |
+| `Intro` | En el nombre, guardar o abrir. En la lista, entrar en la carpeta o elegir el archivo |
+| `Ctrl+Intro` | Guardar, abrir o elegir la carpeta, estés donde estés |
+| `Tab` | Pasar del nombre a la lista, y al revés |
+| `Ctrl+↑` / `Ctrl+↓` | Cambiar el tipo de archivo |
+| `Ctrl+Mayús+F`, `Ctrl+P`, `Ctrl+L` | Ir a otro sitio. Al guardar, después se sigue por el nombre |
+| `Ctrl+N` | Crear una carpeta y entrar en ella |
+| `Esc` | Cancelar |
+
+En el nombre también se puede escribir una ruta. Para abrir sirven los servidores: se trae una copia, y lo que se cambie en ella no vuelve al servidor. Para guardar no, porque los demás programas no saben escribir en ellos.
 
 ## Teclado
 

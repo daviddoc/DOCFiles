@@ -116,6 +116,47 @@ fn mimes(p: &Path) -> Vec<String> {
     related(v, &read("aliases"), &read("subclasses"))
 }
 
+/// Los nombres que tienen los archivos de ese tipo y de los que son un caso suyo: `image/*` son todas las imagenes.
+pub fn globs(mime: &str) -> Vec<String> {
+    let dirs = data_dirs();
+    let read = |f: &str| dirs.iter().filter_map(|d| fs::read_to_string(d.join("mime").join(f)).ok()).collect::<Vec<_>>().join("\n");
+    kinds_of(mime, &read("globs2"), &read("aliases"), &read("subclasses"))
+}
+
+fn kinds_of(mime: &str, globs: &str, aliases: &str, subs: &str) -> Vec<String> {
+    if ["*/*", "*", "application/octet-stream"].contains(&mime) {
+        return vec!["*".into()];
+    }
+    let start = mime.strip_suffix('*').filter(|m| m.ends_with('/'));
+    let mut all: Vec<&str> = vec![mime];
+    all.extend(aliases.lines().filter_map(|l| l.split_once(' ')).filter(|x| x.0 == mime).map(|x| x.1));
+    // Los que son un caso de otro ya apuntado, hasta que no salgan mas.
+    let subs: Vec<(&str, &str)> = subs.lines().filter_map(|l| l.split_once(' ')).collect();
+    let mut i = 0;
+    while let Some(m) = all.get(i).copied() {
+        for s in subs.iter().filter(|s| s.1 == m) {
+            if !all.contains(&s.0) {
+                all.push(s.0);
+            }
+        }
+        i += 1;
+    }
+    let mut v: Vec<(usize, u32, &str)> = globs.lines().filter(|l| !l.starts_with('#')).filter_map(|l| {
+        let mut p = l.splitn(4, ':');
+        let (w, m, g) = (p.next()?, p.next()?, p.next()?);
+        let at = all.iter().position(|a| *a == m).or_else(|| start.filter(|s| m.starts_with(s)).map(|_| 0)).or((mime == "text/plain" && m.starts_with("text/")).then_some(9))?;
+        Some((at, 100u32.saturating_sub(w.parse().unwrap_or(50)), g))
+    }).collect();
+    v.sort_by_key(|x| (x.0, x.1));
+    let mut out: Vec<String> = Vec::new();
+    for (_, _, g) in v {
+        if !out.iter().any(|o| o == g) {
+            out.push(g.into());
+        }
+    }
+    out
+}
+
 /// Con los otros nombres de cada tipo y los tipos mas generales, de lo concreto a lo general.
 fn related(mut v: Vec<String>, aliases: &str, subs: &str) -> Vec<String> {
     let mut i = 0;

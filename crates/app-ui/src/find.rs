@@ -180,6 +180,7 @@ impl App {
 
     fn fill_finder(&mut self) {
         let here = self.tab().dir().to_path_buf();
+        let picking = self.picking();
         // Los scripts que valen para lo elegido, por si se van a listar las ordenes.
         let mine: Vec<_> = if self.finder.as_ref().is_some_and(|f| f.mode == Mode::Commands && f.made.as_ref() != Some(&f.text)) && !self.scripts.is_empty() {
             let now = self.chosen();
@@ -251,7 +252,7 @@ impl App {
             self.frequent.find(&f.text, &more).into_iter().filter(|v| v.path != here).take(100).map(|v| Item::Path { path: v.path, dir: v.dir }).collect::<Vec<_>>()
         } else {
             let q = plain(&f.text);
-            let all = ACTIONS.iter().filter(|a| a.0 != Action::Commands).map(|a| (Order::Act(a.0), a.3.to_string(), self.cfg.key_text(a.0)));
+            let all = ACTIONS.iter().filter(|a| a.0 != Action::Commands && !(picking && crate::pick::blocked(a.0))).map(|a| (Order::Act(a.0), a.3.to_string(), self.cfg.key_text(a.0)));
             let all = {
                 use crate::app::Disk;
                 let disks = self.drives.iter().enumerate().filter(|d| !d.1.device.is_empty()).flat_map(|(i, d)| {

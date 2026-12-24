@@ -19,6 +19,7 @@ use wayland_client::protocol::{
     wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{delegate_noop, event_created_child, Connection, Dispatch, Proxy, QueueHandle, WEnum};
+use wayland_protocols::xdg::foreign::zv2::client::{zxdg_imported_v2, zxdg_importer_v2};
 use wl_data_device_manager::DndAction;
 
 use crate::dnd::{choose, choose_paste, Clip, Ev, GNOME, KDE};
@@ -75,6 +76,8 @@ pub struct Dnd {
     compositor: wl_compositor::WlCompositor,
     shm: wl_shm::WlShm,
     surface: wl_surface::WlSurface,
+    /// Para ponerse delante de la ventana de otro programa.
+    importer: Option<zxdg_importer_v2::ZxdgImporterV2>,
     shared: Arc<Mutex<Shared>>,
     tx: Sender<Ev>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -103,6 +106,7 @@ impl Dnd {
         let compositor: wl_compositor::WlCompositor = globals.bind(&qh, 1..=4, ()).map_err(|e| e.to_string())?;
         let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).map_err(|e| e.to_string())?;
         let device = manager.get_data_device(&seat, &qh, ());
+        let importer = globals.bind(&qh, 1..=1, ()).ok();
 
         let (tx, rx) = std::sync::mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared { serial: 0, input: 0, selection: None }));
@@ -125,7 +129,15 @@ impl Dnd {
             .spawn(move || while queue.blocking_dispatch(&mut state).is_ok() {})
             .map_err(|e| e.to_string())?;
         let _ = conn.flush();
-        Ok(Self { conn, qh, manager, device, compositor, shm, surface, shared, tx, wake, rx })
+        Ok(Self { conn, qh, manager, device, compositor, shm, surface, importer, shared, tx, wake, rx })
+    }
+
+    /// Esta ventana es un cuadro de la que se llama asi.
+    pub fn parent(&self, name: &str) {
+        if let Some(i) = &self.importer {
+            i.import_toplevel(name.into(), &self.qh, ()).set_parent_of(&self.surface);
+            let _ = self.conn.flush();
+        }
     }
 
     /// Empieza a arrastrar `paths` desde la ventana. Hay que llamarlo con el boton del raton aun pulsado.
@@ -396,6 +408,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
 }
+delegate_noop!(State: ignore zxdg_importer_v2::ZxdgImporterV2);
+delegate_noop!(State: ignore zxdg_imported_v2::ZxdgImportedV2);
 delegate_noop!(State: ignore wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(State: ignore wl_compositor::WlCompositor);
 delegate_noop!(State: ignore wl_surface::WlSurface);

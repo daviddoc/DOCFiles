@@ -3,6 +3,8 @@
 #[cfg(target_os = "linux")]
 pub mod apps;
 #[cfg(target_os = "linux")]
+mod bus;
+#[cfg(target_os = "linux")]
 pub mod disks;
 #[cfg(windows)]
 #[path = "apps_win.rs"]
@@ -10,6 +12,8 @@ pub mod apps;
 pub mod dnd;
 #[cfg(windows)]
 pub mod gl;
+#[cfg(target_os = "linux")]
+pub mod portal;
 #[cfg(windows)]
 pub mod shell;
 #[cfg(windows)]

@@ -58,6 +58,9 @@ pub enum Msg {
     Mounted(Option<usize>, Result<Option<PathBuf>, String>, &'static str),
     /// Lo soltado en la barra lateral: las carpetas, en que puesto y si habia algo mas.
     Placed(Vec<PathBuf>, usize, bool),
+    /// Se ha puesto o quitado como cuadro de los demas programas.
+    #[cfg(target_os = "linux")]
+    Portal(bool, Result<(), String>),
     /// Un script que ha acabado, con lo que ha ido mal, y si iba en una terminal.
     Scripted(String, Option<String>, bool),
     /// Las opciones de otros programas del Explorador, para la pregunta que lleva ese numero.
@@ -214,6 +217,12 @@ pub struct App {
     /// Las letras del sistema, cuando se han pedido.
     pub families: Vec<(String, bool)>,
     pub settings_moved: bool,
+    /// Esta ventana es el cuadro de abrir o guardar de otro programa.
+    #[cfg(target_os = "linux")]
+    pub pick: Option<crate::pick::Picker>,
+    /// Los demas programas abren y guardan con DOCFiles.
+    #[cfg(target_os = "linux")]
+    pub portal: bool,
     pub drives: Vec<Drive>,
     pub menu: Option<crate::menu::Menu>,
     /// Donde esta lo elegido, para abrir ahi el menu.
@@ -312,9 +321,16 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, t0: Instant) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, t0: Instant, #[cfg(target_os = "linux")] pick: Option<platform::portal::Pick>) -> Self {
         let mut cfg = Config::load();
-        let s = cfg.session();
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut s = cfg.session();
+        #[cfg(target_os = "linux")]
+        let pick = pick.map(|p| crate::pick::Picker::new(p, cfg.dir.as_deref(), &mut s));
+        #[cfg(target_os = "linux")]
+        let own = pick.is_none();
+        #[cfg(not(target_os = "linux"))]
+        let own = true;
         crate::view::style(&cc.egui_ctx, cfg.accent);
         let mut prefs = s.ajustes.clone();
         prefs.iconos_lateral = prefs.iconos_lateral.clamp(12, 64);
@@ -347,10 +363,18 @@ impl App {
             cfg.notices.push(e);
             Vec::new()
         });
-        std::thread::spawn(core_remote::sweep);
-        let arg = std::env::args_os().nth(1).map(|a| a.to_str().and_then(core_remote::clean).map_or_else(|| tidy(Path::new(&a)), |c| c.0));
+        if own {
+            std::thread::spawn(core_remote::sweep);
+        }
+        let arg = std::env::args_os().nth(1).filter(|_| own).map(|a| a.to_str().and_then(core_remote::clean).map_or_else(|| tidy(Path::new(&a)), |c| c.0));
         let start = prefs.inicio.clone().unwrap_or_else(home);
-        if prefs.abrir_inicio {
+        #[cfg(target_os = "linux")]
+        if let Some(p) = &pick {
+            panes = vec![TabGroup::one(crate::pick::tab(p, start.clone(), &mut loader))];
+            focus = 0;
+            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Title(p.title()));
+        }
+        if prefs.abrir_inicio && own {
             // Las pestañas fijadas son para que esten siempre.
             panes.iter_mut().for_each(|p| p.tabs.retain(|t| t.pinned));
             if arg.is_none() || panes.iter().all(|p| p.tabs.is_empty()) {
@@ -380,7 +404,7 @@ impl App {
         let queue = {
             let (tx, w) = (tx.clone(), wake.clone());
             let dir = cfg.dir.clone();
-            if let Some(d) = dir.clone() {
+            if let Some(d) = dir.clone().filter(|_| own) {
                 let (tx, w) = (tx.clone(), wake.clone());
                 std::thread::spawn(move || {
                     for t in core_ops::orphans(&d) {
@@ -439,7 +463,7 @@ impl App {
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
-            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, #[cfg(windows)] shell: (0, None), search_there: false, families: Vec::new(), settings_moved: false,
+            dnd: Dnd::new(cc, wake), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, icons: Icons::new(&cc.egui_ctx, prefs.iconos_tema.clone()), prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, #[cfg(windows)] shell: (0, None), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false,
             drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
@@ -447,6 +471,11 @@ impl App {
             measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
         };
         a.put_fonts();
+        #[cfg(target_os = "linux")]
+        if let Some(p) = &a.pick {
+            a.dnd.parent(&p.p.parent);
+            a.frequent.read_only();
+        }
         for n in std::mem::take(&mut a.cfg.notices) {
             a.note(n);
         }
@@ -546,6 +575,16 @@ impl App {
                 }
                 Msg::Compared(id, r) => self.compared(id, r),
                 Msg::Placed(dirs, at, odd) => self.placed(dirs, at, odd),
+                #[cfg(target_os = "linux")]
+                Msg::Portal(on, r) => {
+                    self.portal = r.is_ok() == on;
+                    self.note(match (r, on) {
+                        (Err(e), true) => format!("No se pudo: {e}"),
+                        (Err(e), false) => format!("No se pudo quitar: {e}"),
+                        (Ok(()), true) => "Hecho. Los programas que estén abiertos hay que cerrarlos y volver a abrirlos".into(),
+                        (Ok(()), false) => "Hecho: vuelve el cuadro de siempre".into(),
+                    });
+                }
                 Msg::Scripted(name, None, console) => {
                     if !console {
                         self.note(format!("Terminado: «{name}»"));
@@ -856,7 +895,7 @@ impl App {
         }
         // Donde no hay avisos del sistema (red), se releen las carpetas tocadas.
         d.touched.iter().for_each(|d| self.touch(d.clone(), None));
-        if let Some((local, remote)) = &d.open {
+        if let Some((local, remote)) = d.open.as_ref().filter(|(l, r)| !self.pick_got(l, r)) {
             self.open_copy(local, remote);
         }
         for s in d.steps.iter().take(500) {
@@ -895,6 +934,10 @@ impl App {
         self.clashes.extend(clashes);
         if !d.steps.is_empty() || !d.touched.is_empty() {
             self.search_again();
+        }
+        // La carpeta que se crea para guardar es para guardar en ella.
+        if let Some(p) = d.select.clone().filter(|p| self.picking() && d.ok > 0 && d.title.starts_with("Crear") && p.is_dir()) {
+            return self.cmds.push(Cmd::Go(0, p));
         }
         if let Some((dir, name)) = d.select.as_ref().and_then(|p| Some((core_vfs::up(p)?, core_vfs::base(p)?))) {
             let l = &self.loader;
@@ -986,6 +1029,10 @@ impl App {
             if self.settings.is_some() && self.cfg.action(m, k) != Some(Action::Settings) {
                 self.settings_key(k);
                 // El espacio que abre la lista de letras no es ya parte de lo que se busca en ella.
+                used = true;
+                continue;
+            }
+            if self.confirm.is_none() && !self.quick && self.pick_key(m, k) {
                 used = true;
                 continue;
             }
@@ -1375,6 +1422,9 @@ impl App {
 
     fn act(&mut self, a: Action) {
         let f = self.focus;
+        if self.picking() && crate::pick::blocked(a) {
+            return self.note("Aquí no se puede: esta ventana es para elegir un archivo");
+        }
         match a {
             Action::NewTab => {
                 let d = self.tab().dir().to_path_buf();
@@ -1587,6 +1637,12 @@ impl App {
     }
 
     fn run(&mut self, c: Cmd) {
+        // En el cuadro de otro programa, abrir es elegir, y no hay mas que una pestaña.
+        let c = match c {
+            Cmd::Open(p) | Cmd::OpenOut(p) if self.picking() => return self.pick_file(p),
+            Cmd::NewTab(s, p) | Cmd::GoOther(s, p) if self.picking() => Cmd::Go(s, p),
+            c => c,
+        };
         let l = &self.loader;
         match c {
             Cmd::Click { side, col, row, toggle, range } => {
@@ -1954,6 +2010,9 @@ impl App {
     }
 
     fn save(&mut self, now: bool) {
+        if self.picking() {
+            return;
+        }
         let s = self.snapshot();
         if s == self.saved {
             self.changed_at = None;
@@ -2060,6 +2119,10 @@ fn tidy(p: &Path) -> PathBuf {
 
 impl App {
     /// Copiar, cortar y pegar dentro de un cuadro de texto.
+    pub fn press(&mut self, m: Modifiers, k: Key) {
+        self.keys.push(Press::Key(m, k));
+    }
+
     fn edit_keys(&mut self, raw: &mut egui::RawInput) {
         let mut paste = false;
         for e in &mut raw.events {
@@ -2111,6 +2174,10 @@ impl eframe::App for App {
                     self.ctx.request_repaint();
                 }
             }
+            self.edit_keys(raw);
+            return;
+        }
+        if self.finder.is_none() && self.pick_events(raw) {
             self.edit_keys(raw);
             return;
         }
@@ -2250,6 +2317,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.pick_end();
         self.save(true);
         self.queue.cancel_all();
         let t = Instant::now();

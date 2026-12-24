@@ -338,6 +338,10 @@ impl Config {
 
 /// La carpeta de la configuracion y si es la del propio programa.
 pub fn place() -> (Option<PathBuf>, bool) {
+    // Al que se arranca para otro programa se le dice donde esta.
+    if let Some(d) = std::env::var_os("DOCFILES_CONFIG").map(PathBuf::from).filter(|d| cfg!(target_os = "linux") && d.is_dir()) {
+        return (Some(d), true);
+    }
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let portable = exe.filter(|d| d.join("config.toml").exists() || d.join("portable.flag").exists());
     let is = portable.is_some();
