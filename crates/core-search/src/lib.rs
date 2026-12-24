@@ -5,5 +5,5 @@ mod text;
 mod walk;
 
 pub use frecency::{Frecency, Visit};
-pub use text::{fuzzy, Filter};
+pub use text::{folders, fuzzy, Filter};
 pub use walk::{give_back, Hit, Results, Search};

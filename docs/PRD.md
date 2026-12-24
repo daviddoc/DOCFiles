@@ -528,6 +528,7 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Una barra al final busca solo carpetas (`informes/`), en `Ctrl+F` y en `Ctrl+P` | Elección del usuario, entre eso, repetir `Ctrl+F` y un `!f`. Es lo mismo que ya hace al crear |
 | El selector de archivos va antes que los espacios de trabajo | Petición del usuario |
 | Cliente de D-Bus propio | Son unas 400 líneas; las librerías que hay traen un motor asíncrono entero |
 | Los menús de otros programas y los scripts propios entran en el menú contextual | Petición del usuario, como en Dolphin; todos se pueden quitar |

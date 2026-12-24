@@ -19,10 +19,10 @@ struct Dir {
 }
 
 impl Dir {
-    fn each(&self) -> impl Iterator<Item = (bool, &OsStr)> {
+    fn each(&self) -> impl Iterator<Item = (u8, &OsStr)> {
         self.names.split(|b| *b == 0).filter(|s| s.len() > 1).map(|s| {
             // SAFETY: los bytes salieron de `as_encoded_bytes` y se cortan junto a un caracter ASCII, que nunca forma parte de un nombre.
-            (s[0] == b'd', unsafe { OsStr::from_encoded_bytes_unchecked(&s[1..]) })
+            (s[0], unsafe { OsStr::from_encoded_bytes_unchecked(&s[1..]) })
         })
     }
 }
@@ -160,8 +160,9 @@ impl Shared {
 
     fn read(&self, dir: &Path) -> (Vec<u8>, usize, Vec<PathBuf>) {
         let (mut names, mut n, mut subs) = (Vec::new(), 0, Vec::new());
-        let mut add = |name: OsString, is: bool| {
-            names.push(if is { b'd' } else { b'f' });
+        let mut add = |name: OsString, kind: u8| {
+            let is = kind == b'd';
+            names.push(kind);
             names.extend_from_slice(name.as_encoded_bytes());
             names.push(0);
             n += 1;
@@ -175,7 +176,7 @@ impl Shared {
         };
         // Lo que no se puede leer se salta sin mas, y los enlaces no se siguen: podrian dar vueltas sin fin.
         if core_remote::is_remote(dir) {
-            core_remote::list(dir).unwrap_or_default().into_iter().filter(|i| self.hidden || !i.hidden).for_each(|i| add(i.name.into(), i.dir && !i.link));
+            core_remote::list(dir).unwrap_or_default().into_iter().filter(|i| self.hidden || !i.hidden).for_each(|i| add(i.name.into(), if i.dir && !i.link { b'd' } else { b'f' }));
             return (names, n, subs);
         }
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -183,7 +184,7 @@ impl Shared {
                 break;
             }
             if self.hidden || !core_vfs::hidden(&e) {
-                add(e.file_name(), e.file_type().is_ok_and(|t| t.is_dir()));
+                add(e.file_name(), e.file_type().map_or(b'f', |t| if t.is_dir() { b'd' } else if t.is_symlink() { b'l' } else { b'f' }));
             }
         }
         (names, n, subs)
@@ -192,6 +193,7 @@ impl Shared {
     fn compare(&self, wake: &dyn Fn()) {
         let mut query = String::new();
         let mut filter = Filter::new("");
+        let mut only = false;
         let (mut next, mut found, mut hits) = (0, 0, Vec::<Hit>::new());
         let mut told = Instant::now() - Duration::from_secs(1);
         loop {
@@ -203,7 +205,8 @@ impl Shared {
                     }
                     if t.query != query {
                         query = t.query.clone();
-                        filter = Filter::new(&query);
+                        let (dirs, text) = crate::folders(&query);
+                        (only, filter) = (dirs, Filter::new(text));
                         (next, found) = (0, 0);
                         hits.clear();
                         break;
@@ -218,9 +221,9 @@ impl Shared {
                 next = to;
                 (b, t.done && to == t.dirs.len())
             };
-            if !filter.is_empty() {
+            if only || !filter.is_empty() {
                 for d in &batch {
-                    self.scan(d, &filter, &mut hits, &mut found);
+                    self.scan(d, &filter, only, &mut hits, &mut found);
                 }
             }
             if hits.len() > MAX {
@@ -242,15 +245,27 @@ impl Shared {
         }
     }
 
-    fn scan(&self, d: &Dir, f: &Filter, hits: &mut Vec<Hit>, found: &mut usize) {
+    fn scan(&self, d: &Dir, f: &Filter, only: bool, hits: &mut Vec<Hit>, found: &mut usize) {
         let rel = d.path.strip_prefix(&self.root).unwrap_or(&d.path);
         let (depth, mut dir) = (rel.components().count(), plain(&rel.to_string_lossy()));
         if cfg!(windows) {
             dir = dir.replace('\\', "/");
         }
-        for (is, name) in d.each() {
+        for (kind, name) in d.each() {
+            let mut is = kind == b'd';
+            if only && kind == b'f' {
+                continue;
+            }
             let folded = plain(&name.to_string_lossy());
-            if let Some(r) = f.rank(&dir, &folded) {
+            // Una barra sola: todas las carpetas.
+            if let Some(r) = if f.is_empty() { Some(0) } else { f.rank(&dir, &folded) } {
+                // Un enlace a una carpeta tambien es una carpeta. Se mira solo si el nombre casa.
+                if only && !is {
+                    is = std::fs::metadata(d.path.join(name)).is_ok_and(|m| m.is_dir());
+                    if !is {
+                        continue;
+                    }
+                }
                 *found += 1;
                 hits.push(Hit { path: d.path.join(name), dir: is, rank: (self.dirs_first && !is, r, depth, folded.len()) });
                 if hits.len() > MAX * 8 {
@@ -325,6 +340,12 @@ mod tests {
         assert_eq!(rel(&wait(&Search::new(&d, false, true, || {}), "a"))[0], "vacia");
         assert!(wait(&s, "nada de nada").hits.is_empty());
         assert!(wait(&s, "").hits.is_empty());
+        // Con una barra al final, solo carpetas; un enlace a una tambien lo es.
+        assert_eq!(rel(&wait(&s, "a/")), if cfg!(windows) { vec!["vacia", ".oculta"] } else { vec!["vacia"] });
+        assert_eq!(rel(&wait(&s, "2026 cfie/")), ["CFIE/2026"]);
+        assert!(wait(&s, "reunion/").hits.is_empty() && wait(&s, "/").hits.iter().all(|h| h.dir) && rel(&wait(&s, "/")).contains(&"CFIE/2026/enero".to_string()));
+        #[cfg(unix)]
+        assert_eq!(rel(&wait(&s, "bucle/")), ["vacia/bucle"]);
         assert!(rel(&wait(&Search::new(&d, true, false, || {}), "acta")).contains(&".oculta/acta.md".to_string()));
         std::fs::remove_dir_all(d).unwrap();
     }

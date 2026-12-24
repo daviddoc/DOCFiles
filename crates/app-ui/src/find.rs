@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
-use core_search::{fuzzy, Results, Search};
+use core_search::{folders, fuzzy, Results, Search};
 use core_vfs::plain;
 use eframe::egui::scroll_area::ScrollSource;
 use eframe::egui::{self, pos2, vec2, Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
@@ -121,7 +121,8 @@ impl App {
 
     /// Los sitios de la barra lateral que casan con lo escrito, los mas usados delante, y despues las carpetas frecuentes.
     fn places(&self, text: &str) -> Vec<Item> {
-        let q = plain(text);
+        // Aqui todo son carpetas: la barra sobra.
+        let q = plain(folders(text).1);
         let mut v: Vec<(i32, usize, Item)> = Vec::new();
         let used: Vec<PathBuf> = self.frequent.find("", &[]).into_iter().filter(|v| v.dir).map(|v| v.path).collect();
         for (id, section) in crate::side::SECTIONS.iter().filter(|s| s.0 != "recientes") {
@@ -485,7 +486,7 @@ impl App {
             if f.items.is_empty() {
                 let msg = match f.mode {
                     Mode::Search if f.place.is_some() && f.text.trim().is_empty() => "Escribe lo que buscas. Intro: ir a este sitio. Retroceso: elegir otro.",
-                    Mode::Search if f.text.trim().is_empty() => "Escribe parte del nombre. Vale *.pdf, y varias palabras en cualquier orden.",
+                    Mode::Search if f.text.trim().is_empty() => "Escribe parte del nombre. Vale *.pdf, y varias palabras en cualquier orden. Con una barra al final, solo carpetas: informes/",
                     Mode::Search if f.state.busy || f.state.query != f.text.trim() => "Buscando…",
                     Mode::Jump if f.text.is_empty() => "Aquí irán apareciendo las carpetas y los archivos que más uses.",
                     _ => "Nada coincide",
@@ -559,7 +560,7 @@ impl App {
             let mut right = foot.right() - 14.0;
             if f.mode == Mode::Search && !f.state.query.is_empty() {
                 let s = &f.state;
-                let mut t = plural(s.found, "encontrado", "encontrados");
+                let mut t = if folders(&s.query).0 { plural(s.found, "carpeta", "carpetas") } else { plural(s.found, "encontrado", "encontrados") };
                 if s.found > f.items.len() {
                     t += &format!(", se ven {}", f.items.len());
                 }

@@ -8,6 +8,13 @@ enum Word {
     Glob(Vec<char>),
 }
 
+/// Con una barra al final se buscan solo carpetas: «informes/». Devuelve si la lleva y el texto sin ella.
+pub fn folders(text: &str) -> (bool, &str) {
+    let t = text.trim();
+    let bare = t.trim_end_matches(|c| c == '/' || cfg!(windows) && c == '\\');
+    (bare.len() < t.len(), bare.trim_end())
+}
+
 /// Palabras separadas por espacios: han de estar todas, en cualquier orden.
 pub struct Filter(Vec<Word>);
 
@@ -120,6 +127,14 @@ fn fuzzy_word(word: &str, t: &[char]) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn barra_al_final() {
+        assert_eq!(folders(" mis informes/ "), (true, "mis informes"));
+        assert_eq!(folders("mis informes /"), (true, "mis informes"));
+        assert_eq!((folders("a/b"), folders("/"), folders("")), ((false, "a/b"), (true, ""), (false, "")));
+        assert_eq!(folders("a\\").0, cfg!(windows));
+    }
 
     #[test]
     fn filtro_por_palabras_y_comodines() {

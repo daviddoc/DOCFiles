@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.10.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.10.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -213,7 +213,7 @@ En el nombre también se puede escribir una ruta. Para abrir sirven los servidor
 | `Mayús` + flechas, `Ctrl+A` | Elegir varios |
 | `Intro` | Entrar en la carpeta o abrir el archivo |
 | Escribir, o `/` | Filtrar la carpeta |
-| `Ctrl+F` | Buscar en las subcarpetas |
+| `Ctrl+F` | Buscar en las subcarpetas. Con una barra al final (`informes/`), solo carpetas; también en `Ctrl+P` |
 | `Ctrl+Mayús+F` | Elegir un lugar, un remoto o un disco, y buscar dentro |
 | `Ctrl+P` | Ir a una carpeta o archivo frecuente |
 | `Ctrl+K` | Buscar una orden por su nombre |

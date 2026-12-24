@@ -107,8 +107,9 @@ impl Frecency {
         let _ = std::fs::File::create(&tmp).and_then(|mut t| t.write_all(s.as_bytes())).and_then(|()| std::fs::rename(&tmp, f));
     }
 
-    /// Lo que mejor responde a `query`, con `more` (favoritos, lugares) entre lo visitado. Sin texto, lo mas frecuente.
+    /// Lo que mejor responde a `query` (con una barra al final, solo carpetas), con `more` (favoritos, lugares) entre lo visitado. Sin texto, lo mas frecuente.
     pub fn find(&self, query: &str, more: &[PathBuf]) -> Vec<Visit> {
+        let (only, query) = crate::folders(query);
         let (now, q) = (now(), plain(query));
         let extra = more.iter().filter(|p| !self.items.iter().any(|v| v.path == **p)).map(|p| Visit { path: p.clone(), dir: true, count: 0.0, last: 0 });
         let mut v: Vec<(f32, Visit)> = self
@@ -116,6 +117,7 @@ impl Frecency {
             .iter()
             .cloned()
             .chain(extra)
+            .filter(|v| v.dir || !only)
             .filter_map(|v| {
                 let mut s = v.weight(now);
                 if !q.trim().is_empty() {
