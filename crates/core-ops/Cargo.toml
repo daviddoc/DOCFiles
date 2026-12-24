@@ -6,6 +6,11 @@ license.workspace = true
 
 [dependencies]
 core-remote = { path = "../core-remote" }
+core-meta = { path = "../core-meta" }
+# Las sumas que dan las paginas de descargas.
+md-5 = { version = "0.11", default-features = false }
+sha1 = { version = "0.11", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 trash = "5.4"
 # «pure»: sin compilar ensamblador; usa igual las instrucciones del procesador.
 blake3 = { version = "1", default-features = false, features = ["std", "pure"] }

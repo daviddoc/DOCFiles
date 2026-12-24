@@ -8,6 +8,7 @@ license.workspace = true
 core-vfs = { path = "../core-vfs" }
 core-remote = { path = "../core-remote" }
 core-docs = { path = "../core-docs" }
+core-meta = { path = "../core-meta" }
 core-audio = { path = "../core-audio" }
 core-video = { path = "../core-video" }
 core-solid = { path = "../core-solid" }

@@ -17,7 +17,7 @@ const TEXT_Z: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ayuda"));
 macro_rules! shots {
     ($($n:literal),*) => { [$(($n, include_bytes!(concat!("../../../docs/ayuda/", $n, ".webp")) as &[u8])),*] };
 }
-const SHOTS: [(&str, &[u8]); 9] = shots!("barra", "bloque", "buscar", "comparar", "conectar", "guardar", "iconos", "script", "ventana");
+const SHOTS: [(&str, &[u8]); 10] = shots!("barra", "bloque", "buscar", "comparar", "conectar", "guardar", "iconos", "propiedades", "script", "ventana");
 
 /// Las acciones con atajo que solo hay en el otro sistema, y que la ayuda nombra igual.
 const OTHER: [(&str, &str); 1] = [("ir_desde_cuadro", "Ctrl+G")];
@@ -402,6 +402,8 @@ impl App {
             "Tus scripts"
         } else if self.bar_edit.is_some() {
             "La barra de botones"
+        } else if self.props.is_some() {
+            "Propiedades"
         } else if self.settings.is_some() {
             "Los ajustes"
         } else if let Some(f) = &self.finder {
@@ -548,7 +550,7 @@ mod tests {
             assert!(ACTIONS.iter().any(|a| a.1 == id) || OTHER.iter().any(|o| o.0 == id), "{id}");
         }
         // Lo que se abre segun lo que se este haciendo.
-        for t in ["Cómo funciona", "Comparar dos carpetas", "Conectar", "Tus scripts", "La barra de botones", "Los ajustes", "Buscar en las subcarpetas", "Buscar en otro sitio", "Ir a lo que más usas", "El visor rápido"] {
+        for t in ["Cómo funciona", "Comparar dos carpetas", "Conectar", "Tus scripts", "La barra de botones", "Los ajustes", "Buscar en las subcarpetas", "Buscar en otro sitio", "Ir a lo que más usas", "El visor rápido", "Propiedades"] {
             assert!(h.find(t).is_some(), "{t}");
         }
         h.query = "raton pestana".into();

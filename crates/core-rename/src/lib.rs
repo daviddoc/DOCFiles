@@ -1,6 +1,5 @@
 //! Renombrar en bloque: de una lista de archivos y unos pasos salen los nombres nuevos, y lo que impediria ponerlos. No toca el disco.
 
-mod exif;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -10,7 +9,7 @@ use chrono::{DateTime, Datelike, Local, NaiveDateTime, Timelike};
 use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 
-pub use exif::taken;
+pub use core_meta::exif::taken;
 
 #[derive(Clone, Debug)]
 pub struct File {

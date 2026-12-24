@@ -58,6 +58,7 @@ fn title(t: &Task) -> String {
         Task::Fetch(p) => format!("Traer «{}»", name(p)),
         Task::Out(v) => format!("Sacar {}", n(v)),
         Task::Sync { from, to, .. } => format!("Llevar los cambios de «{}» a {}", core_remote::base(from).map_or_else(|| from.display().to_string(), |n| n.to_string_lossy().into_owned()), to.display()),
+        Task::Props { items, .. } => format!("Cambiar las propiedades de {}", n(items)),
         Task::Undo { title, .. } => format!("Deshacer: {title}"),
     }
 }
@@ -178,6 +179,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
             d.undo = true;
             d.ok = cx.undo(steps);
         }
+        Task::Props { items, set } => (d.ok, d.select) = cx.props(&items, &set),
         Task::Rename { from, name } => {
             let to = from.with_file_name(&name);
             let r = valid_name(&name).map_err(io::Error::other).and_then(|()| if core_remote::is_remote(&from) { cx.rename_net(&from, &to) } else { sys::rename_new(&from, &to) });

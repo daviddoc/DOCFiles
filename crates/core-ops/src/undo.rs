@@ -19,6 +19,8 @@ pub enum Step {
     /// Una carpeta que se quedo vacia al mover su contenido.
     RemovedDir(PathBuf),
     Trashed { path: PathBuf, at: i64 },
+    /// Los permisos que tenia; en Windows, los atributos.
+    Mode { path: PathBuf, was: u32 },
 }
 
 fn now() -> i64 {
@@ -26,7 +28,7 @@ fn now() -> i64 {
 }
 
 /// Ni un disco, ni la carpeta personal, ni nada que la contenga.
-fn protected(p: &Path) -> bool {
+pub(crate) fn protected(p: &Path) -> bool {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let real = p.canonicalize().unwrap_or_else(|_| p.into());
     // Un enlace hacia esas carpetas si se puede quitar: se quita el enlace.
@@ -169,6 +171,15 @@ impl Cx<'_> {
     pub fn undo(&mut self, steps: Vec<Step>) -> usize {
         let mut ok = 0;
         let mut bin = find(&steps);
+        // A las carpetas a las que se les quito el paso hay que poder entrar para devolver lo de dentro.
+        #[cfg(unix)]
+        for s in &steps {
+            if let Step::Mode { path, was } = s {
+                if let Ok(m) = fs::metadata(path).map(|m| m.is_dir().then(|| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o7777)) {
+                    m.into_iter().for_each(|m| drop(crate::props::put(path, m | was)));
+                }
+            }
+        }
         for s in steps.into_iter().rev() {
             let (p, r) = match &s {
                 Step::Moved { from, to } => (to, self.back(from, to)),
@@ -179,6 +190,7 @@ impl Cx<'_> {
                     (p, Ok(()))
                 }
                 Step::RemovedDir(p) => (p, fs::create_dir(p).or_else(|e| if p.is_dir() { Ok(()) } else { Err(e) })),
+                Step::Mode { path, was } => (path, crate::props::put(path, *was)),
                 Step::Trashed { path, at } => (path, restore(path, bin.remove(&(path.clone(), *at)))),
             };
             match r {

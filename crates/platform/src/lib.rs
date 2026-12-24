@@ -15,6 +15,7 @@ pub mod dnd;
 #[cfg(target_os = "linux")]
 pub mod manager;
 pub mod one;
+pub mod stat;
 #[cfg(windows)]
 pub mod gl;
 #[cfg(target_os = "linux")]

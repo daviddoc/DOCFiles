@@ -103,6 +103,56 @@ pub fn info(path: &Path) -> R<Info> {
     }
 }
 
+/// Las clases van por sus cuatro letras; las de sonido, por numero.
+fn letters(g: &GUID) -> String {
+    let b = g.data1.to_le_bytes();
+    if b.iter().all(|c| c.is_ascii_alphanumeric()) {
+        return match &b {
+            b"H264" | b"avc1" => "H264".into(),
+            b"HEVC" | b"hvc1" => "HEVC".into(),
+            _ => String::from_utf8_lossy(&b).to_uppercase(),
+        };
+    }
+    match g.data1 {
+        0x1610 | 0x1600 | 0xFF => "AAC".into(),
+        0x55 => "MP3".into(),
+        0x1 | 0x3 => "PCM".into(),
+        0x161..=0x163 => "WMA".into(),
+        0xF1AC => "FLAC".into(),
+        0x704F => "OPUS".into(),
+        n => format!("{n:x}"),
+    }
+}
+
+pub fn facts(path: &Path) -> R<Vec<(&'static str, String)>> {
+    let on = On::new()?;
+    let r = reader(on.0, path)?;
+    let mut v = Vec::new();
+    // SAFETY: como en `info`.
+    unsafe {
+        if let Ok(t) = r.GetNativeMediaType(VIDEO, 0) {
+            if let Ok((w, h)) = t.GetUINT64(&MF_MT_FRAME_SIZE).map(pair) {
+                v.push(("Medidas", format!("{w} × {h}")));
+            }
+            v.extend(t.GetGUID(&MF_MT_SUBTYPE).ok().map(|g| ("Vídeo", letters(&g))));
+            if let Ok((a, b)) = t.GetUINT64(&MF_MT_FRAME_RATE).map(pair) {
+                if b > 0 {
+                    let n = format!("{:.2}", f64::from(a) / f64::from(b));
+                    v.push(("Imágenes por segundo", n.trim_end_matches('0').trim_end_matches('.').replace('.', ",")));
+                }
+            }
+        }
+        if let Ok(t) = r.GetNativeMediaType(AUDIO, 0) {
+            let mut q = vec![t.GetGUID(&MF_MT_SUBTYPE).map(|g| letters(&g)).unwrap_or_default()];
+            q.extend(t.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).ok().map(|n| format!("{n} Hz")));
+            q.extend(t.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).ok().map(|n| match n { 1 => "mono".into(), 2 => "estéreo".into(), n => format!("{n} canales") }));
+            v.push(("Sonido", q.join("   ")));
+        }
+    }
+    drop(r);
+    Ok(v)
+}
+
 pub struct Movie {
     r: IMFSourceReader,
     stream: u32,

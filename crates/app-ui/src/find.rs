@@ -291,6 +291,7 @@ impl App {
                 self.to_shelf(vec![p]);
             }
             Action::CopyPath => self.clip_paths(&[p]),
+            Action::Props => return self.open_props(vec![p]),
             _ => self.clip_files(vec![p], a == Action::Cut),
         }
         let s = self.status.clone();
@@ -330,7 +331,7 @@ impl App {
                 }
                 return;
             }
-            Some(a @ (Action::Copy | Action::Cut | Action::ToShelf | Action::CopyPath)) => return self.found_do(a),
+            Some(a @ (Action::Copy | Action::Cut | Action::ToShelf | Action::CopyPath | Action::Props)) => return self.found_do(a),
             Some(Action::Menu) => return self.open_menu(None),
             Some(Action::Terminal) => {
                 if let Some(d) = self.found_dir() {
@@ -392,7 +393,7 @@ impl App {
         match self.cfg.action(m, k) {
             // Con texto marcado, copiar y cortar son del texto.
             Some(Action::Copy | Action::Cut) => return files && !marked(),
-            Some(Action::ToShelf | Action::CopyPath | Action::Play | Action::Source | Action::Menu | Action::Terminal) => return files,
+            Some(Action::ToShelf | Action::CopyPath | Action::Props | Action::Play | Action::Source | Action::Menu | Action::Terminal) => return files,
             // Escribiendo, el espacio separa palabras. En la lista, o sin nada escrito, enseña.
             Some(Action::Look) => return files && (list || empty || k != Key::Space),
             _ => {}

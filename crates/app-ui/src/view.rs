@@ -201,6 +201,9 @@ impl App {
         self.minis.end(ui.ctx());
         if self.help.is_some() {
             self.help_box(ui);
+        } else if self.props.is_some() {
+            // Con otro cuadro debajo, los dos querrian el teclado.
+            self.props_box(ui);
         } else {
             self.quick_box(ui, main);
             self.drop_menu_box(ui);

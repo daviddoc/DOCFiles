@@ -6,6 +6,7 @@ mod color;
 pub mod pdftext;
 mod raster;
 mod sheet;
+mod facts;
 pub mod thumb;
 mod tools;
 mod weigh;
@@ -30,7 +31,8 @@ use core_vfs::View;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 pub use raster::{images, Raster, Rasters, Source};
 pub use sheet::Sheet;
-pub use weigh::{Sum, KINDS};
+pub use facts::{details, Details};
+pub use weigh::{weigh, Sum, KINDS};
 
 /// Una imagen de las que lleva el programa: ancho y alto, y sus puntos.
 pub fn decode(b: &[u8]) -> Option<([usize; 2], Vec<u8>)> {

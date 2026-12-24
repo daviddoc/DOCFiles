@@ -69,7 +69,7 @@ pub fn tool(a: Action) -> Tool {
         ByName | BySize | ByDate | ByType => Tool::Sort,
         Keys => Tool::Keys,
         Scripts => Tool::Code,
-        Licences | Help => Tool::Info,
+        Licences | Help | Props => Tool::Info,
         Bar => Tool::Bar,
         #[cfg(target_os = "linux")]
         Dolphin => Tool::Star,

@@ -123,7 +123,7 @@ fn it(id: &'static str, r: Row) -> Row {
     Row { id: id.into(), icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
 }
 /// Los elementos: el identificador, que es lo que se guarda; el nombre; el icono, y si estan puestos mientras no se diga otra cosa.
-pub const ITEMS: [(&str, &str, Tool, bool); 30] = [
+pub const ITEMS: [(&str, &str, Tool, bool); 31] = [
     ("abrir", "Abrir", Tool::Open, true),
     ("ejecutar", if cfg!(windows) { "Ejecutar (solo en Linux)" } else { "Ejecutar" }, Tool::Run, true),
     ("ensenar", "Enseñar en su carpeta (en el buscador)", Tool::Show, true),
@@ -145,6 +145,7 @@ pub const ITEMS: [(&str, &str, Tool, bool); 30] = [
     ("lugares", "Añadir a Lugares", Tool::Star, true),
     ("papelera", "Llevar a la papelera", Tool::Bin, true),
     ("borrar", "Borrar para siempre", Tool::Delete, false),
+    ("propiedades", "Propiedades", Tool::Info, true),
     ("todo", "Seleccionar todo", Tool::All, false),
     ("ordenar", "Ordenar por", Tool::Sort, true),
     ("ocultos", "Mostrar archivos ocultos", Tool::Eye, true),
@@ -325,6 +326,8 @@ impl App {
         v.extend(self.others(&self.chosen(), false));
         v.push(split());
         v.extend([("papelera", Action::Trash), ("borrar", Action::Delete)].map(|(t, a)| self.act_row(t, a)));
+        v.push(split());
+        v.push(self.act_row("propiedades", Action::Props));
         v.extend(self.extra());
         v
     }
@@ -345,6 +348,8 @@ impl App {
         v.push(it("ordenar", sub("Ordenar por", Sub::Sort)));
         v.push(Row { on: hidden, ..self.act_row("ocultos", Action::Hidden) });
         v.push(self.act_row("actualizar", Action::Reload));
+        v.push(split());
+        v.push(self.act_row("propiedades", Action::Props));
         v
     }
 
@@ -368,6 +373,8 @@ impl App {
         v.push(split());
         v.extend([("ruta", "Copiar la ruta", Action::CopyPath), ("bandeja", "Añadir a la bandeja", Action::ToShelf)].map(|(id, t, a)| it(id, Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) })));
         v.extend(more);
+        v.push(split());
+        v.push(it("propiedades", Row { key: key(Action::Props), ..row("Propiedades", vec![Cmd::FoundDo(Action::Props)]) }));
         v
     }
 

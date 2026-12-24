@@ -382,6 +382,17 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.13.0 (propiedades)
+
+| Prueba | Resultado |
+| --- | --- |
+| Quitar ubicación y datos de JPEG, PNG y WebP | Correcto, comprobado con otro programa (Pillow y piexif): sin rastro, con la misma imagen punto por punto y el mismo giro |
+| Cambiar y quitar datos de Word, Excel, PowerPoint y LibreOffice | Correcto: LibreOffice y las librerías de Python los abren. Los firmados no se tocan |
+| Fotos y documentos dañados a propósito, byte a byte | Ningún fallo del programa |
+| Permisos de una carpeta con todo lo de dentro, y deshacerlo | Correcto, también sin ser administrador. Los enlaces no se tocan |
+| Deshacer cambios de datos en varios archivos | Quedan idénticos a los de antes |
+| Tamaño del ejecutable de Linux | 18,2 MB |
+
 ### Versión 0.12.1 (ayuda con `F1`)
 
 | Prueba | Resultado |
@@ -569,6 +580,8 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 | Cambio | Motivo |
 | --- | --- |
+| Cuadro de propiedades completo, con edición de fotos y documentos | Petición del usuario. La de música se descarta: su librería suma 0,75 MB |
+| Los metadatos de los PDF y los vídeos solo se ven | Reescribir un PDF puede anular su firma |
 | Ayuda dentro del programa, con texto y capturas | Decisión del usuario. Sale del mismo archivo que `ayuda.html` |
 | Filtro por tamaño, fecha y tipo con `:`, `<` y `>` | Elegido por el usuario entre varias propuestas |
 | Una sola ventana; «Ventana nueva» empieza con una pestaña | Petición del usuario. Dos ventanas con la misma sesión se pisaban las pestañas |

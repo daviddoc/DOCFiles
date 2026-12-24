@@ -31,6 +31,8 @@ pub struct Info {
     pub album: String,
     /// La caratula, tal como viene en el archivo.
     pub cover: Vec<u8>,
+    /// Las etiquetas que van delante del sonido, como en los MP3.
+    more: Vec<MetadataRevision>,
 }
 
 struct Open {
@@ -57,6 +59,7 @@ fn open(p: &Path) -> Result<Open, String> {
     let mut info = Info::default();
     if let Some(m) = got.metadata.get().as_ref().and_then(|m| m.current()) {
         tags(m, &mut info);
+        info.more.push(m.clone());
     }
     let mut reader = got.format;
     if let Some(m) = reader.metadata().current() {
@@ -87,6 +90,46 @@ fn tags(m: &MetadataRevision, i: &mut Info) {
     if let (Some(v), true) = (m.visuals().first(), i.cover.is_empty()) {
         i.cover = v.data.to_vec();
     }
+}
+
+/// Lo que se sabe de una cancion, para leerlo: sus etiquetas y su calidad.
+pub fn facts(p: &Path) -> Result<Vec<(&'static str, String)>, String> {
+    let mut o = open(p)?;
+    let mut v: Vec<(&'static str, String)> = [("Título", &o.info.title), ("Artista", &o.info.artist), ("Álbum", &o.info.album)].into_iter().filter(|x| !x.1.is_empty()).map(|(n, t)| (n, t.clone())).collect();
+    let mut add = |m: &MetadataRevision| {
+        for t in m.tags() {
+            let name = match t.std_key {
+                Some(StandardTagKey::AlbumArtist) => "Artista del álbum",
+                Some(StandardTagKey::Date | StandardTagKey::ReleaseDate | StandardTagKey::OriginalDate) => "Año",
+                Some(StandardTagKey::TrackNumber) => "Pista",
+                Some(StandardTagKey::DiscNumber) => "Disco",
+                Some(StandardTagKey::Genre) => "Género",
+                Some(StandardTagKey::Composer) => "Compositor",
+                Some(StandardTagKey::Comment) => "Comentario",
+                _ => continue,
+            };
+            let s = t.value.to_string();
+            if !s.trim().is_empty() && !v.iter().any(|x| x.0 == name) {
+                v.push((name, s.trim().chars().take(200).collect()));
+            }
+        }
+    };
+    o.info.more.iter().for_each(&mut add);
+    if let Some(m) = o.reader.metadata().current() {
+        add(m);
+    }
+    let c = o.dec.codec_params().clone();
+    if let Some(d) = symphonia::default::get_codecs().get_codec(c.codec) {
+        v.push(("Formato", d.short_name.to_uppercase()));
+    }
+    let mut q = vec![format!("{} kHz", (f64::from(o.rate) / 1000.0).to_string().replace('.', ","))];
+    q.extend(c.channels.map(|c| match c.count() { 1 => "mono".into(), 2 => "estéreo".into(), n => format!("{n} canales") }));
+    q.extend(c.bits_per_sample.map(|b| format!("{b} bits")));
+    if let (Some(s), Ok(m)) = (o.secs.filter(|s| *s > 0.0), std::fs::metadata(p)) {
+        q.push(format!("{:.0} kb/s", (m.len().saturating_sub(o.info.cover.len() as u64)) as f64 * 8.0 / s / 1000.0));
+    }
+    v.push(("Calidad", q.join("   ")));
+    Ok(v)
 }
 
 pub fn info(p: &Path) -> Result<Info, String> {

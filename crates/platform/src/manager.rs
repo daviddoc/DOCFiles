@@ -33,28 +33,28 @@ fn gone(r: io::Result<()>) -> io::Result<()> {
     r.or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
 }
 
-/// Con que se abren las carpetas segun una de esas listas.
-fn chosen(t: &str) -> Option<&str> {
+/// Con que se abre algo de ese tipo segun una de esas listas.
+fn chosen<'t>(t: &'t str, key: &str) -> Option<&'t str> {
     let mut on = false;
     t.lines().map(str::trim).find_map(|l| {
         if l.starts_with('[') {
             on = l == HEAD;
         }
-        l.split_once('=').filter(|(k, _)| on && k.trim() == KEY).map(|x| x.1.trim())
+        l.split_once('=').filter(|(k, _)| on && k.trim() == key).map(|x| x.1.trim())
     })
 }
 
 /// Cambia esa linea. `None`: la quita.
-fn choose(t: &str, to: Option<&str>) -> String {
+fn choose(t: &str, key: &str, to: Option<&str>) -> String {
     let (mut out, mut on, mut put) = (String::new(), false, to.is_none());
     for l in t.lines() {
         let s = l.trim();
         if s.starts_with('[') {
             on = s == HEAD;
         }
-        if on && s.split_once('=').is_some_and(|(k, _)| k.trim() == KEY) {
+        if on && s.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
             if let Some(v) = to.filter(|_| !put) {
-                out += &format!("{KEY}={v}\n");
+                out += &format!("{key}={v}\n");
                 put = true;
             }
             continue;
@@ -64,9 +64,9 @@ fn choose(t: &str, to: Option<&str>) -> String {
     }
     if let Some(v) = to.filter(|_| !put) {
         if out.lines().any(|l| l.trim() == HEAD) {
-            out = out.replacen(HEAD, &format!("{HEAD}\n{KEY}={v}"), 1);
+            out = out.replacen(HEAD, &format!("{HEAD}\n{key}={v}"), 1);
         } else {
-            out += &format!("{}{HEAD}\n{KEY}={v}\n", if out.is_empty() { "" } else { "\n" });
+            out += &format!("{}{HEAD}\n{key}={v}\n", if out.is_empty() { "" } else { "\n" });
         }
     }
     out
@@ -114,10 +114,10 @@ impl Setup {
     /// La lista que manda: la primera que diga algo de las carpetas o, si ninguna, la comun.
     fn list(&self) -> PathBuf {
         let all: Vec<PathBuf> = self.desks.iter().map(|d| self.conf.join(format!("{d}-mimeapps.list"))).chain([self.conf.join("mimeapps.list")]).collect();
-        all.iter().find(|f| std::fs::read_to_string(f).is_ok_and(|t| chosen(&t).is_some())).or(all.last()).unwrap().clone()
+        all.iter().find(|f| std::fs::read_to_string(f).is_ok_and(|t| chosen(&t, KEY).is_some())).or(all.last()).unwrap().clone()
     }
     fn now(&self) -> Option<String> {
-        chosen(&std::fs::read_to_string(self.list()).ok()?).map(str::to_string)
+        chosen(&std::fs::read_to_string(self.list()).ok()?, KEY).map(str::to_string)
     }
     pub fn on(&self) -> bool {
         self.now().is_some_and(|v| v.split(';').next() == Some(ID)) && self.service().is_file()
@@ -134,7 +134,7 @@ impl Setup {
         let d = std::fs::read_to_string(self.desktop()).map_err(|_| io::Error::other("falta el acceso de DOCFiles en el menú de aplicaciones"))?;
         let list = self.list();
         let text = std::fs::read_to_string(&list).unwrap_or_default();
-        let old = chosen(&text).unwrap_or("").to_string();
+        let old = chosen(&text, KEY).unwrap_or("").to_string();
         // El de antes queda detras: si DOCFiles falta un dia, el escritorio usa el siguiente.
         let rest: Vec<&str> = old.split(';').chain(system).filter(|v| !v.is_empty() && *v != ID).collect();
         let run = crate::exec_line(exe).ok_or_else(|| io::Error::other("la ruta del programa tiene signos que no se pueden escribir"))?;
@@ -145,7 +145,7 @@ impl Setup {
         }
         write(&s, &Self::line(exe)?)?;
         write(&self.desktop(), &entry(&d, &format!("{run} %u"), true))?;
-        write(&list, &choose(&text, Some(&format!("{ID};{}", rest.iter().map(|r| format!("{r};")).collect::<String>()))))
+        write(&list, &choose(&text, KEY, Some(&format!("{ID};{}", rest.iter().map(|r| format!("{r};")).collect::<String>()))))
     }
 
     pub fn take(&self) -> io::Result<()> {
@@ -153,8 +153,8 @@ impl Setup {
         let list = self.list();
         if let Ok(t) = std::fs::read_to_string(&list) {
             // Si entretanto se ha elegido otro en el escritorio, ese se queda.
-            if chosen(&t).is_some_and(|v| v.split(';').next() == Some(ID)) {
-                let t = choose(&t, memo.lines().next().filter(|o| !o.is_empty()));
+            if chosen(&t, KEY).is_some_and(|v| v.split(';').next() == Some(ID)) {
+                let t = choose(&t, KEY, memo.lines().next().filter(|o| !o.is_empty()));
                 if t.trim().is_empty() { gone(std::fs::remove_file(&list))? } else { write(&list, &t)? }
             }
         }
@@ -217,6 +217,18 @@ pub fn switch(on: bool) -> Result<(), String> {
     quiet("update-desktop-database", &[s.data.join("applications").as_os_str()]);
     let _ = quiet("kbuildsycoca6", &[]) || quiet("kbuildsycoca5", &[]);
     Ok(())
+}
+
+/// El programa con el que se abriran desde ahora los archivos de ese tipo. Los que hubiera quedan detras.
+pub fn set_default(mime: &str, id: &str) -> io::Result<()> {
+    let conf = base("XDG_CONFIG_HOME", ".config").ok_or(io::ErrorKind::NotFound)?;
+    let desks = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let all: Vec<PathBuf> = desks.split(':').filter(|d| !d.is_empty()).map(|d| conf.join(format!("{}-mimeapps.list", d.to_lowercase()))).chain([conf.join("mimeapps.list")]).collect();
+    let read = |f: &PathBuf| std::fs::read_to_string(f).unwrap_or_default();
+    let list = all.iter().find(|f| chosen(&read(f), mime).is_some()).or(all.last()).unwrap();
+    let text = read(list);
+    let rest: String = chosen(&text, mime).unwrap_or("").split(';').filter(|v| !v.is_empty() && *v != id).map(|v| format!("{v};")).collect();
+    write(list, &choose(&text, mime, Some(&format!("{id};{rest}"))))
 }
 
 /// Abre con el gestor de antes algo que, por el camino normal, volveria aqui. `false`: que vaya por el camino normal.

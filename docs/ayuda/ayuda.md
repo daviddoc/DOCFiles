@@ -295,6 +295,52 @@ También puedes arrastrar desde ella uno solo o, tirando del título, todos. «R
 @ copiar_ruta
 Copia la ruta completa de lo elegido. Si son varios, una por línea.
 
+# Propiedades
+
+## Propiedades
+@ propiedades
+Con uno o varios elegidos. Sin ninguno, las de la carpeta en la que estás. También en el buscador.
+
+- Pasa de una pestaña a otra con [[Ctrl+Tab]] o [[Ctrl+AvPág]].
+- Nada cambia hasta que pulsas «Aplicar» ([[Ctrl+Intro]]). {{deshacer}} lo deshace, salvo el programa con el que se abre.
+- Cualquier valor se puede elegir con el ratón y copiar.
+- Con varios, lo que no es igual en todos sale como «varios valores», y solo cambia lo que toques.
+- En un servidor o dentro de un comprimido solo se puede mirar.
+
+![Los datos de una foto, y lo que se puede quitar](propiedades)
+
+## General
+El nombre, dónde está, cuánto ocupa, las fechas y el espacio libre del disco. De una carpeta, cuántos archivos tiene y de qué clase.
+
+- «Se abre con» cambia el programa para todos los archivos de ese tipo. En Windows se elige en el cuadro del sistema.
+- «Se puede ejecutar como programa» solo está en Linux.
+
+## Permisos
+- **Linux:** elige qué puede hacer el dueño, el grupo y los demás, o marca las casillas una a una. En una carpeta se puede aplicar a todo lo que hay dentro; los enlaces no se tocan. Los discos NTFS, FAT y exFAT no guardan estos permisos.
+- **Windows:** «Solo lectura» y «Oculto», y la lista de quién tiene acceso. Para cambiar la seguridad, «Propiedades de Windows…».
+
+## Datos de fotos y documentos
+| Archivo | Se ve | Se cambia |
+| --- | --- | --- |
+| JPEG, PNG y WebP | Medidas, cámara, exposición, fecha y ubicación | La fecha de la toma, si la lleva. En un JPEG sin datos se puede poner |
+| HEIC y AVIF | Lo mismo | La fecha. Se puede quitar la ubicación, pero no lo demás |
+| TIFF y RAW | Lo mismo | Nada |
+| Word, Excel, PowerPoint y LibreOffice | Título, autor, fechas, páginas y palabras | Título, autor, asunto y palabras clave |
+| Música, vídeo y PDF | Duración, etiquetas, calidad, medidas, páginas | Nada |
+
+## Quitar los datos personales
+En «Detalles», antes de publicar o enviar un archivo. Sirve para muchos a la vez: elígelos y abre las propiedades.
+
+- **Quitar la ubicación** borra dónde se hizo la foto y deja lo demás.
+- **Quitar todos los datos personales** deja solo la imagen, sus colores y cómo hay que girarla. En una foto con movimiento quita también el vídeo, y en las que tienen más brillo en pantallas HDR, ese añadido. En un documento quita el autor, quién lo modificó y la empresa.
+- La imagen no pierde calidad: se comprueba punto por punto antes de guardar.
+- El archivo de antes va a la papelera, **con sus datos**. Vacíala si no quieres que queden.
+- Los comentarios y los cambios anotados en un documento llevan el nombre de quien los hizo. Si los hay, se avisa: solo se quitan con su programa. Tampoco se miran las fotos que haya dentro.
+- Un documento firmado no se toca, porque se anularía la firma.
+
+## Comprobar una descarga
+«Comprobación» calcula las huellas MD5, SHA-1, SHA-256 y BLAKE3. Pega debajo la que dé la página de la descarga y dirá si coincide.
+
 # Renombrar en bloque
 
 ## Cómo funciona

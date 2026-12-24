@@ -60,6 +60,31 @@ pub fn info(exe: &Path, path: &Path) -> Result<Info, String> {
     parse(&String::from_utf8_lossy(&out.stderr)).ok_or_else(|| "No se puede reproducir: está dañado o no se conoce el formato".into())
 }
 
+/// Para leerlo: medidas, ritmo y formatos.
+pub fn facts(exe: &Path, path: &Path) -> Option<Vec<(&'static str, String)>> {
+    let out = command(exe).args(["-hide_banner", "-nostdin", "-protocol_whitelist", allowed(path), "-i"]).arg(name(path)).stdout(Stdio::null()).stderr(Stdio::piped()).output().ok()?;
+    Some(tell(&String::from_utf8_lossy(&out.stderr)))
+}
+
+pub fn tell(said: &str) -> Vec<(&'static str, String)> {
+    let mut v = Vec::new();
+    let codec = |s: &str| s.split([' ', ',']).next().unwrap_or("").to_uppercase();
+    for l in said.lines().map(str::trim) {
+        if let Some(b) = l.strip_prefix("Duration: ").and_then(|d| d.split_once("bitrate: ")).filter(|b| b.1 != "N/A") {
+            v.push(("Caudal", b.1.to_string()));
+        } else if let Some((_, s)) = l.split_once(" Video: ").filter(|_| l.starts_with("Stream #") && !l.contains("(attached pic)")) {
+            let size = s.split([' ', ',']).find(|w| w.split_once('x').is_some_and(|(a, b)| a.len() > 1 && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit())));
+            v.extend(size.map(|w| ("Medidas", w.replace('x', " × "))));
+            v.push(("Vídeo", codec(s)));
+            v.extend(s.split(", ").find_map(|p| p.strip_suffix(" fps")).map(|n| ("Imágenes por segundo", n.replace('.', ","))));
+        } else if let Some((_, s)) = l.split_once(" Audio: ").filter(|_| l.starts_with("Stream #")) {
+            let more: Vec<String> = s.split(", ").skip(1).take(2).map(|t| t.replace("stereo", "estéreo")).collect();
+            v.push(("Sonido", format!("{}   {}", codec(s), more.join("   "))));
+        }
+    }
+    v
+}
+
 fn parse(said: &str) -> Option<Info> {
     let mut i = Info::default();
     let mut any = false;

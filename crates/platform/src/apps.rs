@@ -189,6 +189,17 @@ pub fn programs(p: &Path) -> Vec<Program> {
     ids.iter().filter(|i| seen.insert(i.as_str())).filter_map(|i| load(i, &dirs)).filter(|a| !a.hidden || Some(&a.id) == first.as_ref()).filter(|a| a.id != "docfiles.desktop").collect()
 }
 
+/// De que tipo es, como lo llama el sistema.
+pub fn mime(p: &Path) -> String {
+    mimes(p).swap_remove(0)
+}
+
+/// Desde ahora, los archivos como ese se abren con ese programa.
+pub fn set_default(p: &Path, a: &Program) -> Result<(), String> {
+    crate::manager::set_default(&mime(p), &a.id).map_err(|e| e.to_string())?;
+    if programs(p).first().map(|x| &x.id) == Some(&a.id) { Ok(()) } else { Err("el escritorio sigue usando otro".into()) }
+}
+
 fn pick(mimes: &[String], lists: &[String], caches: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for m in mimes {

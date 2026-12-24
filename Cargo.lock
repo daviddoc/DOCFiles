@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "core-audio"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "libc",
  "symphonia",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "core-docs"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "image",
@@ -654,23 +654,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-meta"
+version = "0.13.0"
+dependencies = [
+ "chrono",
+ "image",
+ "miniz_oxide 0.8.9",
+ "roxmltree",
+]
+
+[[package]]
 name = "core-ops"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "blake3",
+ "core-meta",
  "core-remote",
  "libc",
+ "md-5 0.11.0",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
  "trash",
  "windows",
 ]
 
 [[package]]
 name = "core-preview"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "calamine",
  "core-audio",
  "core-docs",
+ "core-meta",
  "core-remote",
  "core-solid",
  "core-vfs",
@@ -687,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "core-remote"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "bzip2",
  "chrono",
@@ -705,9 +720,10 @@ dependencies = [
 
 [[package]]
 name = "core-rename"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "chrono",
+ "core-meta",
  "regex",
  "serde",
  "toml",
@@ -715,7 +731,7 @@ dependencies = [
 
 [[package]]
 name = "core-search"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "core-remote",
@@ -724,11 +740,11 @@ dependencies = [
 
 [[package]]
 name = "core-solid"
-version = "0.12.1"
+version = "0.13.0"
 
 [[package]]
 name = "core-vfs"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "core-remote",
  "notify",
@@ -736,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "core-video"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "core-audio",
  "windows",
@@ -915,10 +931,11 @@ dependencies = [
 
 [[package]]
 name = "docfiles"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "bytemuck",
  "chrono",
+ "core-meta",
  "core-ops",
  "core-preview",
  "core-remote",
@@ -2838,7 +2855,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "core-remote",
  "libc",

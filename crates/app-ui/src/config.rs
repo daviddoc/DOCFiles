@@ -93,6 +93,7 @@ pub enum Action {
     Scripts,
     Licences,
     Help,
+    Props,
     Bar,
     Forget,
     #[cfg(target_os = "linux")]
@@ -165,6 +166,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::Keys, "atajos", "", "Atajos de teclado"),
     (Action::MenuItems, "elementos_menu", "", "Elementos del menú contextual"),
     (Action::Scripts, "scripts", "", "Tus scripts del menú contextual"),
+    (Action::Props, "propiedades", "Alt+Enter", "Propiedades"),
     (Action::Help, "ayuda", "F1", "Ayuda"),
     (Action::Licences, "licencias", "", "Licencias de lo que lleva dentro el programa"),
     (Action::Bar, "botones", "", "Cambiar los botones de la barra"),

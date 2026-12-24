@@ -570,3 +570,74 @@ fn una_carpeta_ilegible_no_cuenta_como_vacia() {
     assert!(d.errors.is_empty(), "{d:?}");
     assert_eq!((fs::read_link(t.at("b/enlace")).unwrap(), fs::read_link(t.at("b/a carpeta")).unwrap()), ("igual".into(), "com".into()));
 }
+
+#[test]
+fn las_huellas_y_la_que_se_pega() {
+    let t = T::new();
+    let f = t.put("a", "abc");
+    let s = sums(&f, &Progress::default()).unwrap();
+    assert_eq!((s.md5.as_str(), s.sha1.as_str()), ("900150983cd24fb0d6963f7d28e17f72", "a9993e364706816aba3e25717850c26c9cd0d89d"));
+    assert_eq!((s.sha256.as_str(), s.blake3.as_str()), ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"));
+    for x in ["900150983CD24FB0 D6963F7D28E17F72", "sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad ", "a9993e364706816aba3e25717850c26c9cd0d89d  *archivo.iso"] {
+        assert!(s.matches(x).is_some(), "{x}");
+    }
+    assert!(s.matches("").is_none() && s.matches("900150983cd24fb0").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn permisos_por_dentro_y_deshacer() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = T::new();
+    let mode = |p: &str| fs::metadata(t.at(p)).unwrap().permissions().mode() & 0o777;
+    let set = |p: &str, m| fs::set_permissions(t.at(p), fs::Permissions::from_mode(m)).unwrap();
+    t.put("d/s/uno.txt", "1");
+    t.put("d/guion.sh", "2");
+    t.put("fuera.txt", "3");
+    std::os::unix::fs::symlink(t.at("fuera.txt"), t.at("d/enlace")).unwrap();
+    for (p, m) in [("d", 0o755), ("d/s", 0o755), ("d/s/uno.txt", 0o644), ("d/guion.sh", 0o755), ("fuera.txt", 0o644)] {
+        set(p, m);
+    }
+    // Los demas, nada. El dueño, solo ver: el guion sigue siendo un programa.
+    let d = t.run(Task::Props { items: vec![t.at("d")], set: Set { bits: Bits { on: 0, off: 0o227 }, deep: true, ..Default::default() } });
+    clean(&d);
+    assert_eq!(["d", "d/s", "d/s/uno.txt", "d/guion.sh", "fuera.txt"].map(mode), [0o550, 0o550, 0o440, 0o551, 0o644]);
+    clean(&t.undo(&d));
+    assert_eq!(["d", "d/s", "d/s/uno.txt", "d/guion.sh"].map(mode), [0o755, 0o755, 0o644, 0o755]);
+    // Lo mismo sin poder entrar al acabar.
+    let d = t.run(Task::Props { items: vec![t.at("d")], set: Set { bits: Bits { on: 0, off: 0o700 }, deep: true, ..Default::default() } });
+    clean(&d);
+    assert_eq!(mode("d"), 0o055);
+    clean(&t.undo(&d));
+    assert_eq!((mode("d"), mode("d/s/uno.txt")), (0o755, 0o644));
+    // La carpeta personal entera, no.
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    let d = t.run(Task::Props { items: vec![home], set: Set { bits: Bits { on: 0, off: 0o007 }, deep: true, ..Default::default() } });
+    assert_eq!((d.ok, d.errors.len(), d.steps.len()), (0, 1, 0));
+}
+
+#[test]
+fn cambiar_los_datos_y_el_nombre_y_deshacer() {
+    use core_meta::{Change, Field};
+    let t = T::new();
+    // Un JPEG sin nada dentro: basta con que tenga principio y fin.
+    let b: Vec<u8> = [&b"\xFF\xD8\xFF\xDB\0\x04\0\x01"[..], b"\xFF\xDA\0\x02\x01\x02\xFF\xD9"].concat();
+    let f = t.at("foto.jpg");
+    fs::write(&f, &b).unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&f, std::os::unix::fs::PermissionsExt::from_mode(0o640)).unwrap();
+    let set = Set { meta: vec![(f.clone(), Change { fields: vec![(Field::Taken, "01/02/2025 09:00".into())], clean: None })], name: Some("otra.jpg".into()), ..Default::default() };
+    let d = t.run(Task::Props { items: vec![f.clone()], set });
+    clean(&d);
+    assert_eq!(d.select, Some(t.at("otra.jpg")));
+    assert_eq!(core_meta::read(&t.at("otra.jpg")).unwrap().unwrap().fields[0].1, "01/02/2025 09:00:00");
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(t.at("otra.jpg")).unwrap().permissions()) & 0o777, 0o640);
+    clean(&t.undo(&d));
+    assert_eq!(fs::read(&f).unwrap(), b);
+    assert!(!t.has("otra.jpg"));
+    // Lo que no se puede, se dice y se deja igual.
+    let g = t.put("nota.txt", "hola");
+    let d = t.run(Task::Props { items: vec![g.clone()], set: Set { meta: vec![(g, Change { fields: vec![(Field::Title, "x".into())], clean: None })], ..Default::default() } });
+    assert_eq!((d.ok, d.errors.len(), d.steps.len(), t.read("nota.txt").as_str()), (0, 1, 0, "hola"));
+}

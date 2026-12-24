@@ -10,6 +10,7 @@ mod compare;
 mod journal;
 mod mirror;
 mod net;
+mod props;
 mod queue;
 mod rename;
 mod sys;
@@ -24,6 +25,7 @@ use std::time::Duration;
 pub use compare::{compare, Act, Diff, Report, Side, State};
 pub use journal::orphans;
 pub use mirror::Op;
+pub use props::{sums, Bits, Set, Sums};
 pub use queue::{Info, Queue};
 pub use transfer::clean_name;
 pub use undo::Step;
@@ -69,6 +71,8 @@ pub enum Task {
     Out(Vec<PathBuf>),
     /// Lo elegido al comparar dos carpetas. `to`: la que cambia.
     Sync { from: PathBuf, to: PathBuf, ops: Vec<Op> },
+    /// Permisos, datos y nombre, desde el cuadro de propiedades.
+    Props { items: Vec<PathBuf>, set: Set },
     Undo { title: String, steps: Vec<Step> },
 }
 

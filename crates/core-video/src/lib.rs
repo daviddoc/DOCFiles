@@ -84,6 +84,15 @@ pub fn info(path: &Path, ffmpeg: Option<&Path>) -> Result<Info, String> {
     Opener { path: path.into(), ffmpeg: ffmpeg.map(Path::to_path_buf) }.info()
 }
 
+/// Lo que se sabe de un video, para leerlo.
+pub fn facts(path: &Path, ffmpeg: Option<&Path>) -> Vec<(&'static str, String)> {
+    #[cfg(windows)]
+    if let Ok(v) = mf::facts(path) {
+        return v;
+    }
+    ffmpeg.and_then(|f| ff::facts(f, path)).unwrap_or_default()
+}
+
 struct State {
     playing: bool,
     /// Cambia con cada salto: lo que se estuviera haciendo ya no vale.

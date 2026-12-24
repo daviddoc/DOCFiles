@@ -22,6 +22,7 @@ mod pick;
 #[path = "pick_none.rs"]
 mod pick;
 mod preview;
+mod props;
 mod scripts;
 mod settings;
 mod side;

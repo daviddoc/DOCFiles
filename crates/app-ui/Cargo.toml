@@ -9,6 +9,7 @@ bytemuck = "1"
 core-vfs = { path = "../core-vfs" }
 core-remote = { path = "../core-remote" }
 core-ops = { path = "../core-ops" }
+core-meta = { path = "../core-meta" }
 core-preview = { path = "../core-preview" }
 core-rename = { path = "../core-rename" }
 core-search = { path = "../core-search" }

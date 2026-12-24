@@ -264,6 +264,19 @@ diskpart /s "$env:TEMP\disco.txt" | Select-Object -Last 3; Start-Sleep 6
 Comprobar 'Disco de prueba puesto' (Test-Path Q:\)
 Teclas '^l'; Teclas 'Q:\{ENTER}'; Start-Sleep 1; Teclas '^k'; Teclas 'expulsar'; Foto '9-expulsar'; Teclas '{ENTER}'; Start-Sleep 8; Foto '9-expulsado'
 Comprobar 'Expulsar un disco' (-not (Test-Path Q:\))
+# Las propiedades: quitar la ubicacion de una foto, y deshacerlo.
+$f2 = New-Item -ItemType Directory -Force "C:\datos-$modo\propias"; Copy-Item pruebas\muestras\con-sitio.jpg $f2
+function Sitio { $i = [System.Drawing.Image]::FromFile("$f2\con-sitio.jpg"); $r = $i.PropertyIdList; $i.Dispose(); $r -contains 2 }
+Teclas '^l'; Teclas "$f2{ENTER}"; Start-Sleep 2; Teclas '{HOME}'; Teclas '%{ENTER}'; Start-Sleep 2; Foto '9-propias-1'; if ($modo -eq 'dx') { Contar -solo }
+Teclas '^{PGDN}'; Start-Sleep 1; Foto '9-propias-2'; if ($modo -eq 'dx') { Contar -solo }
+Teclas '^{PGDN}'; Start-Sleep 1; Foto '9-propias-3'
+$z = New-Object U+Q; [U]::GetClientRect($h, [ref]$z) | Out-Null; $izq = [int](($z.W - [math]::Min($z.W - 24, 640)) / 2); $arr = [int](($z.H - [math]::Min($z.H - 24, 620)) / 2)
+$habia = Sitio; [U]::Click((X ($izq + 26)), (Y ($arr + 348))); if ($modo -eq 'dx') { Contar -solo }
+Teclas '^{ENTER}'; Start-Sleep 3
+Comprobar 'Quitar la ubicacion de una foto' ($habia -and -not (Sitio))
+Teclas '^z'; Start-Sleep 3; Comprobar 'Deshacerlo' (Sitio)
+Teclas '{HOME}'; Teclas '%{ENTER}'; Start-Sleep 1; Teclas '^a'; Teclas 'con otro nombre.jpg'; Teclas '^{ENTER}'; Start-Sleep 2
+Comprobar 'Cambiar el nombre en las propiedades' (Test-Path "$f2\con otro nombre.jpg")
 # La ayuda: se abre, se busca, se elige todo el texto de una linea y se copia.
 [System.Windows.Forms.Clipboard]::Clear(); Teclas '{F1}'; Teclas 'bandeja'; Foto '9-ayuda'; if ($modo -eq 'dx') { Contar -solo }
 $z = New-Object U+Q; [U]::GetClientRect($h, [ref]$z) | Out-Null; $lado = [int][math]::Min(($z.W - 32) * 0.34, 270)

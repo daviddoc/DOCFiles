@@ -11,6 +11,8 @@ const TOP: usize = 5;
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Sum {
     pub bytes: u64,
+    /// Lo que ocupa de verdad, si se sabe.
+    pub disk: u64,
     pub files: usize,
     pub dirs: usize,
     /// Carpetas que no tienen nada.
@@ -26,6 +28,16 @@ pub struct Sum {
     pub busy: bool,
 }
 
+#[cfg(unix)]
+fn blocks(m: &std::fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::blocks(m) * 512
+}
+/// En Windows habria que preguntarlo archivo por archivo.
+#[cfg(not(unix))]
+fn blocks(_: &std::fs::Metadata) -> u64 {
+    0
+}
+
 /// Suma lo que hay en una carpeta y va contando como lleva.
 pub fn weigh(root: &Path, old: &dyn Fn() -> bool, tell: &mut dyn FnMut(Sum)) {
     let mut s = Sum { busy: true, ..Default::default() };
@@ -34,10 +46,11 @@ pub fn weigh(root: &Path, old: &dyn Fn() -> bool, tell: &mut dyn FnMut(Sum)) {
     while let Some(d) = todo.pop() {
         let mut any = false;
         // Nombre, si es carpeta, tamaño, fecha y si esta oculto. De los enlaces cuenta el enlace, no aquello a lo que apuntan.
-        let mut add = |name: std::ffi::OsString, dir: bool, len: u64, modified: Option<SystemTime>, hidden: bool| {
+        let mut add = |name: std::ffi::OsString, dir: bool, (len, disk): (u64, u64), modified: Option<SystemTime>, hidden: bool| {
             any = true;
             let p = d.join(&name);
             s.hidden += usize::from(hidden);
+            s.disk += disk;
             if dir {
                 s.dirs += 1;
                 // Los archivos inventados por el nucleo de Linux dicen medir terabytes.
@@ -74,7 +87,7 @@ pub fn weigh(root: &Path, old: &dyn Fn() -> bool, tell: &mut dyn FnMut(Sum)) {
                 return;
             }
             for i in core_remote::list(&d).unwrap_or_default() {
-                add(i.name.into(), i.dir && !i.link, i.size, i.modified, i.hidden);
+                add(i.name.into(), i.dir && !i.link, (i.size, 0), i.modified, i.hidden);
             }
         } else {
             let Ok(list) = std::fs::read_dir(&d) else { continue };
@@ -83,7 +96,7 @@ pub fn weigh(root: &Path, old: &dyn Fn() -> bool, tell: &mut dyn FnMut(Sum)) {
                     return;
                 }
                 let Ok(m) = e.metadata() else { continue };
-                add(e.file_name(), m.is_dir(), m.len(), m.modified().ok(), core_vfs::hidden(&e));
+                add(e.file_name(), m.is_dir(), (m.len(), blocks(&m)), m.modified().ok(), core_vfs::hidden(&e));
             }
         }
         s.empty += usize::from(!any && d != root);
