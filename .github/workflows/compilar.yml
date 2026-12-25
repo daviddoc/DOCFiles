@@ -49,6 +49,18 @@ jobs:
           DOCFILES_FTP: 'ftp://ana:clave@127.0.0.1:2123'
           DOCFILES_FTPS: 'ftps://ana:clave@127.0.0.1:2124'
           DOCFILES_UNC: '\\localhost\docfiles|probador|Clave-1234'
+      - name: Teléfono de mentira
+        # Contesta con las interfaces de Windows: ver crates/core-remote/src/phone/wpd/pega.rs.
+        shell: bash
+        run: |
+          mkdir -p "/c/movil/Almacenamiento interno/Download" "/c/movil/Tarjeta SD"
+          env -u DOCFILES_USB cargo test --locked -p core-remote -- --nocapture de_windows
+          cargo test --locked -p core-remote -- --nocapture de_pega
+          cargo test --locked -p core-ops -- --nocapture servidores
+        env:
+          DOCFILES_USB: 'C:\movil'
+          DOCFILES_TELEFONO_DIR: 'C:\movil'
+          DOCFILES_TELEFONO: 'mtp:/Galaxy de David/Almacenamiento interno/Download'
       - name: Registro de los servidores
         if: always()
         shell: bash
@@ -66,6 +78,11 @@ jobs:
       - name: Prueba en el escritorio
         shell: pwsh
         run: ./pruebas/windows.ps1
+      - name: El teléfono de mentira en la ventana
+        shell: pwsh
+        run: |
+          cargo build --locked -p docfiles --features core-remote/pega
+          ./pruebas/telefono.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

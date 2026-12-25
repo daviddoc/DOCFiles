@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.14.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.14.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -11,7 +11,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Propiedades (`Alt+Intro`) de uno o varios archivos: permisos, dueño, programas con los que se abren y en qué orden, datos de fotos, música, vídeos, PDF y documentos, y huellas para comprobar descargas.
 - Quitar la ubicación y los datos personales de fotos y documentos, muchos a la vez, sin perder calidad.
 - Ayuda dentro del programa con `F1`, con buscador, capturas y tus propios atajos. Se abre por lo que estés haciendo.
-- El móvil por USB, en Linux con KDE: sale en Dispositivos, y se mira y se copia como una carpeta más. En Windows llegará en la siguiente versión.
+- El móvil por USB, en Windows y en Linux con KDE: sale en Dispositivos, y se mira y se copia como una carpeta más.
 - En KDE puede ser el gestor de archivos predeterminado: se pone y se quita en los ajustes.
 - En Windows, `Ctrl+G` sobre el cuadro de abrir o guardar de otro programa lo lleva a una de tus carpetas.
 - Uno o dos paneles: arrastra una pestaña al borde izquierdo o derecho.
@@ -87,13 +87,13 @@ Se pueden añadir el usuario y el puerto: `ftp://ana@nas:2121/fotos`. Una vez de
 - Los cambios que haga otra persona se ven al actualizar con `F5`.
 - En Windows, SMB lo lleva el propio sistema, y lo que está en un FTP no se puede arrastrar directamente a otro programa.
 
-### El teléfono (Linux)
+### El teléfono
 
-Un Android conectado por USB sale el primero en Dispositivos. Si está bloqueado, DOCFiles dice qué hacer en él, y entra solo en cuanto se desbloquea. Usa el mismo servicio de KDE que Dolphin (paquete `kio-extras`), así que los dos pueden estar abiertos a la vez. Si DOCFiles es el gestor predeterminado, el aviso de KDE al conectar el teléfono lo abre aquí.
+Un Android conectado por USB sale el primero en Dispositivos. Si está bloqueado, DOCFiles dice qué hacer en él, y entra solo en cuanto se desbloquea. En Linux usa el mismo servicio de KDE que Dolphin (paquete `kio-extras`), y en Windows el mismo que el Explorador, así que pueden estar abiertos a la vez. Si DOCFiles es el gestor predeterminado en KDE, el aviso al conectar el teléfono lo abre aquí. Las ediciones N de Windows necesitan el «Paquete de características multimedia».
 
 - No hay papelera: borrar pregunta siempre.
 - El teléfono hace las cosas de una en una, y da los archivos de una carpeta uno a uno: la primera vez que se abre una con miles de fotos, tarda. Lo que haga el propio teléfono mientras tanto se ve con `F5`.
-- Una copia cancelada para aquí al momento, pero el teléfono termina de pasar ese archivo antes de atender a otra cosa.
+- En Linux, una copia cancelada para aquí al momento, pero el teléfono termina de pasar ese archivo antes de atender a otra cosa.
 - Los vídeos y lo demás se abren trayendo una copia. Si la cambias, pregunta si la devuelve.
 - La fecha de lo que se copia al teléfono la pone él. Por eso no se puede sincronizar una carpeta con el teléfono.
 

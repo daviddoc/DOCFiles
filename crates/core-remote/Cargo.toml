@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Un telefono de mentira en Windows, para las pruebas de aqui y de core-ops. El programa no lo lleva.
+pega = []
+
 [dependencies]
 rarchive = "0.1"
 tar = { version = "0.4", default-features = false }
@@ -20,4 +24,6 @@ smb2 = "0.45"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_NetworkManagement_NetManagement", "Win32_NetworkManagement_WNet", "Win32_Security_Credentials", "Win32_Storage_FileSystem"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_NetworkManagement_NetManagement", "Win32_NetworkManagement_WNet", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_Devices_PortableDevices", "Win32_Devices_Properties", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+# Lo usa la macro de los objetos de prueba.
+windows-core = "0.62"

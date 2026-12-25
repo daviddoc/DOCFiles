@@ -1,7 +1,7 @@
 //! Un movil conectado por USB. Para el resto del programa es un servidor mas: `mtp://Pixel 7/Almacenamiento interno/DCIM`.
 //!
-//! Un movil solo atiende a uno, y de una cosa en una. En KDE lo lleva un servicio suyo, que es el que usa Dolphin: aqui se le pide todo a
-//! ese servicio, para que los dos puedan estar abiertos a la vez. Aun asi las peticiones van en fila, y mirar carpetas se cuela.
+//! Un movil solo atiende a uno, y de una cosa en una. En KDE lo lleva un servicio suyo, que es el que usa Dolphin, y en Windows el sistema:
+//! aqui se les pide todo a ellos, para que los demas programas puedan usarlo a la vez. Aun asi las peticiones van en fila, y mirar carpetas se cuela.
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -15,7 +15,13 @@ use crate::{Addr, Feed, Item, Scheme, Sink};
 #[cfg(target_os = "linux")]
 mod kde;
 #[cfg(target_os = "linux")]
-use kde::Link;
+use kde as system;
+#[cfg(windows)]
+mod wpd;
+#[cfg(windows)]
+use wpd as system;
+
+use system::Link;
 
 /// Pregunta si sigue haciendo falta lo pedido.
 pub(crate) type Go<'a> = dyn FnMut() -> io::Result<()> + 'a;
@@ -52,7 +58,6 @@ impl std::fmt::Display for Locked {
     }
 }
 impl std::error::Error for Locked {}
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn locked() -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, Locked)
 }
@@ -93,10 +98,7 @@ pub fn count() -> usize {
 
 /// Los que hay enchufados ahora. Solo mira lo que dice el sistema: no les pregunta nada.
 pub fn plugged() -> Vec<Phone> {
-    #[cfg(target_os = "linux")]
-    let mut v = kde::plugged();
-    #[cfg(not(target_os = "linux"))]
-    let mut v: Vec<Phone> = Vec::new();
+    let mut v = system::plugged();
     state(|s| {
         for p in &mut v {
             if let Some((_, n, free, total)) = s.known.get(&p.host).filter(|k| k.0 == p.id) {
@@ -242,19 +244,22 @@ impl Turn {
     /// Hace algo con el movil. Si el servicio se ha reiniciado, lo que se sabia de el no vale y se repite.
     fn with<T>(&mut self, host: &str, go: &mut Go, f: &mut dyn FnMut(&mut Link, &mut Go) -> io::Result<T>) -> io::Result<T> {
         let me = at(host).ok_or_else(|| gone(host))?;
-        let mut n = 0u32;
+        let mut seen = Instant::now();
         let mut go = || {
             go()?;
-            n += 1;
             // Mirarlo cuesta poco, pero no para cada octeto.
-            if n.is_multiple_of(4) && at(&me.host).is_none_or(|p| p.id != me.id) { Err(gone(host)) } else { Ok(()) }
+            if seen.elapsed() < Duration::from_millis(800) {
+                return Ok(());
+            }
+            seen = Instant::now();
+            if at(&me.host).is_none_or(|p| p.id != me.id) { Err(gone(host)) } else { Ok(()) }
         };
         let mut again = true;
         loop {
             let l = self.link()?;
             let r = l.open(&me, &mut go).and_then(|()| f(l, &mut go));
             match r {
-                Err(e) if kde_lost(&e) => {
+                Err(e) if system::lost(&e) => {
                     self.link = None;
                     if !std::mem::take(&mut again) {
                         return Err(e);
@@ -274,15 +279,6 @@ impl Drop for Turn {
         });
         FREE.notify_all();
     }
-}
-
-#[cfg(target_os = "linux")]
-fn kde_lost(e: &io::Error) -> bool {
-    kde::lost(e)
-}
-#[cfg(not(target_os = "linux"))]
-fn kde_lost(_: &io::Error) -> bool {
-    false
 }
 
 fn gone(host: &str) -> io::Error {
@@ -434,49 +430,82 @@ pub(crate) fn rename(a: &Addr, b: &Addr) -> io::Result<()> {
     Ok(())
 }
 
-/// Donde el movil aun no se sabe usar.
-#[cfg(not(target_os = "linux"))]
-struct Link;
-#[cfg(not(target_os = "linux"))]
-#[allow(clippy::unused_self)]
-impl Link {
-    fn new() -> io::Result<Self> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "los teléfonos, de momento, solo en Linux"))
-    }
-    fn open(&mut self, _: &Phone, _: &mut Go) -> io::Result<()> {
-        Ok(())
-    }
-    fn id(&self) -> &str {
-        ""
-    }
-    fn host(&self) -> &str {
-        ""
-    }
-    fn stores(&self) -> Vec<String> {
-        Vec::new()
-    }
-    fn about(&mut self, _: &mut Go) -> io::Result<(String, u64, u64)> {
-        Self::new().map(|_| Default::default())
-    }
-    fn list(&mut self, _: &str, _: &str, _: &mut Go, _: &AtomicUsize) -> io::Result<Vec<Item>> {
-        Self::new().map(|_| Vec::new())
-    }
-    fn get(&mut self, _: &str, _: &str, _: u64, _: &mut Sink, _: &mut Go) -> (io::Result<()>, Option<()>) {
-        (Self::new().map(drop), None)
-    }
-    fn finish(&mut self, _: &(), _: &mut Go) -> io::Result<()> {
-        Ok(())
-    }
-    fn put(&mut self, _: &str, _: &str, _: &std::fs::File, _: u64, _: &mut dyn FnMut(u64) -> io::Result<()>, _: &mut Go) -> io::Result<()> {
-        Self::new().map(drop)
-    }
-    fn mkdir(&mut self, _: &str, _: &str, _: &mut Go) -> io::Result<()> {
-        Self::new().map(drop)
-    }
-    fn remove(&mut self, _: &str, _: &str, _: &mut Go) -> io::Result<()> {
-        Self::new().map(drop)
-    }
-    fn rename(&mut self, _: &str, _: &str, _: &str, _: &mut Go) -> io::Result<()> {
-        Self::new().map(drop)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Las dos memorias, en la carpeta del telefono de pega.
+    const MAIN: &str = if cfg!(windows) { "Almacenamiento interno" } else { "interna" };
+
+    /// Con el telefono de pega (`pruebas/telefono.py`, y en Windows `wpd/pega.rs`): su direccion en `DOCFILES_TELEFONO` y su carpeta en `DOCFILES_TELEFONO_DIR`.
+    #[test]
+    fn de_pega() {
+        let (Ok(at), Ok(dir)) = (std::env::var("DOCFILES_TELEFONO"), std::env::var("DOCFILES_TELEFONO_DIR")) else { return };
+        let dir = PathBuf::from(dir);
+        let order = |s: &str| {
+            std::fs::write(dir.join(".orden"), s).unwrap();
+            std::thread::sleep(Duration::from_millis(700));
+        };
+        let put = |n: &str, b: &[u8]| std::fs::write(dir.join(MAIN).join(n), b).unwrap();
+        std::fs::create_dir_all(dir.join(MAIN).join("muchas")).unwrap();
+        for i in 0..1500 {
+            put(&format!("muchas/{i}.txt"), b"x");
+        }
+        let big: Vec<u8> = (0..30_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        put("gordo", &big);
+        let root = crate::clean(&at).unwrap().0;
+        let root = crate::up(&root).unwrap_or(root);
+        let a = |p: &str| Addr::parse(&root.join(p)).unwrap();
+        // Bloqueado se nota, y se arregla solo al desbloquearlo.
+        order("bloqueado");
+        let e = crate::list(&a("").root()).unwrap_err();
+        assert!(e.get_ref().unwrap().downcast_ref::<Locked>().is_some(), "{e}");
+        order("lento");
+        assert_eq!(crate::list(&a("").root()).unwrap().len(), 2);
+        // Con el nombre que le ha puesto su dueño, que es el que usan los programas de KDE.
+        assert_eq!(plugged()[0].label, "Galaxy de David");
+        let own = crate::clean("mtp:/Galaxy de David/Tarjeta SD").unwrap().0;
+        assert_eq!((settle(&own), own.starts_with(a("").root()), crate::uri(&own)), (own.clone(), true, "mtp:/Galaxy%20de%20David/Tarjeta%20SD".into()));
+        // Una lista larga se puede dejar, y no estorba a la siguiente.
+        let t = Instant::now();
+        assert!(list(&a("muchas"), &mut || if t.elapsed() > Duration::from_millis(400) { Err(io::ErrorKind::Interrupted.into()) } else { Ok(()) }).is_err());
+        assert!(crate::list(&root).unwrap().iter().any(|i| i.name == "muchas") && t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        assert_eq!(crate::list(&root.join("muchas")).unwrap().len(), 1500);
+        let t = Instant::now();
+        assert!(crate::list(&root.join("muchas")).unwrap().len() == 1500 && t.elapsed() < Duration::from_millis(50));
+        // De un archivo grande que se deja a medias, lo siguiente espera a que el telefono acabe.
+        let mut n = 0;
+        let t = Instant::now();
+        assert!(crate::get(&root.join("gordo"), 0, &mut |b| { n += b.len(); if n > 1 << 20 { Err(io::Error::other("ya no")) } else { Ok(()) } }).is_err());
+        assert!(t.elapsed() < Duration::from_secs(2));
+        order("");
+        let mut got = Vec::new();
+        crate::get(&root.join("gordo"), 0, &mut |b| Ok(got.extend_from_slice(b))).unwrap();
+        assert!(got == big);
+        got.clear();
+        crate::get(&root.join("gordo"), 29_000_000, &mut |b| Ok(got.extend_from_slice(b))).unwrap();
+        assert!(got == big[29_000_000..]);
+        assert_eq!(crate::get(&root.join("nada"), 0, &mut |_| Ok(())).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(crate::remove(&root.join("nada"), false).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(crate::list(&root.join("nada")).unwrap_err().kind(), io::ErrorKind::NotFound);
+        // El servicio de antes de 2023.
+        order("viejo");
+        stale(&root.join("muchas"));
+        assert_eq!(crate::list(&root.join("muchas")).unwrap().len(), 1500);
+        // Desenchufado a mitad.
+        order("lento");
+        let d = dir.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            std::fs::write(d.join(".orden"), "suelto").unwrap();
+        });
+        let t = Instant::now();
+        assert!(crate::get(&root.join("gordo"), 0, &mut |_| Ok(())).is_err() && t.elapsed() < Duration::from_secs(3));
+        assert!(!here(&root));
+        assert_eq!(crate::list(&root).unwrap_err().kind(), io::ErrorKind::NotConnected);
+        order("");
+        assert_eq!(crate::list(&root.join("muchas")).unwrap().len(), 1500);
+        let _ = std::fs::remove_dir_all(dir.join(MAIN).join("muchas"));
+        let _ = std::fs::remove_file(dir.join(MAIN).join("gordo"));
     }
 }

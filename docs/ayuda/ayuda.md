@@ -497,20 +497,20 @@ Pulsa un título para plegar la sección. Con el botón derecho se ocultan secci
 - En Linux se pueden importar los de Dolphin. A Dolphin no se le cambia nada.
 
 ## El teléfono
-Solo en Linux con KDE, por ahora. Conecta un Android por USB y saldrá el primero en Dispositivos. Al entrar verás sus memorias: la interna y, si tiene, la tarjeta.
+En Windows y en Linux con KDE. Conecta un Android por USB y saldrá el primero en Dispositivos. Al entrar verás sus memorias: la interna y, si tiene, la tarjeta.
 
 - **Si no se puede leer**, desbloquéalo y toca «Permitir». Si no pregunta nada, elige «Transferir archivos» en su aviso de USB. DOCFiles entra solo en cuanto puede.
 - Se copia, se pega, se arrastra, se crean carpetas y se cambian nombres como en cualquier sitio. Las fotos salen con miniatura.
 - **No hay papelera.** Borrar pregunta siempre.
 - La primera vez que abres una carpeta con miles de fotos, tarda: el teléfono da los archivos de uno en uno. Verás cuántos lleva.
 - Las fotos que hagas con él conectado salen al pulsar {{actualizar}}.
-- Hace una cosa a la vez. Si cancelas la copia de un vídeo grande, el teléfono termina de pasarlo antes de atender a lo siguiente.
+- Hace una cosa a la vez. En Linux, si cancelas la copia de un vídeo grande, el teléfono termina de pasarlo antes de atender a lo siguiente.
 - Abrir un archivo trae una copia. Si la cambias y la guardas, te pregunta si la devuelve al teléfono.
 - No se puede comparar ni sincronizar con él, ni guardar en él desde otros programas.
 - Se puede desconectar cuando no haya ninguna copia en marcha.
-- Si DOCFiles es tu gestor predeterminado, «Abrir en el gestor de archivos», en el aviso de KDE al conectarlo, lo abre aquí.
+- Si DOCFiles es tu gestor predeterminado en KDE, «Abrir en el gestor de archivos», en el aviso de KDE al conectarlo, lo abre aquí.
 
-Hace falta el paquete `kio-extras`, que es el que usa Dolphin para lo mismo.
+En Linux hace falta el paquete `kio-extras`, que es el que usa Dolphin para lo mismo. En las ediciones N de Windows, el «Paquete de características multimedia», que se añade en Configuración, «Características opcionales».
 
 ## Discos y particiones
 - **Linux:** salen todas las particiones con archivos. Las que no están montadas se ven apagadas: al pulsarlas se montan y se abren. Con el botón derecho se desmontan o se expulsan. Hace falta `udisksctl`, que ya traen los escritorios. Las cifradas no salen hasta que las desbloqueas con otro programa.

@@ -392,7 +392,7 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Dejar a medias una lista de 1.500 | La siguiente carpeta sale en menos de 2 s |
 | Desenchufarlo a mitad de una copia | Error en menos de 3 s, sin cerrar nada. Al volver, funciona |
 | Servicio de KDE anterior a 2023 | Funciona, sin el contador |
-| Con un teléfono de verdad | Pendiente del equipo del usuario |
+| Con un teléfono de verdad | Probado por el usuario en su equipo: funciona |
 
 ### Versión 0.13.2 (dibujo propio en Windows)
 
