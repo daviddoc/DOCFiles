@@ -755,7 +755,7 @@ impl App {
         self.dnd.close();
         core_remote::leave();
         // El hilo del arrastre usa la conexion de la ventana: el proceso acaba antes de que se cierre.
-        platform::quit();
+        platform::quit(0);
     }
 
     /// Se ha perdido la tarjeta grafica, y con ella todas las imagenes: se piden otra vez.

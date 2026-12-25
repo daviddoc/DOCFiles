@@ -31,7 +31,8 @@ struct Live {
     win: Arc<Window>,
     state: egui_winit::State,
     info: ViewportInfo,
-    paint: Painter,
+    /// Falta mientras se cambia por otro.
+    paint: Option<Painter>,
     /// Lo que han cambiado las imagenes y aun no se ha podido pasar a la tarjeta.
     deltas: egui::TexturesDelta,
     asked: Vec<ActionRequested>,
@@ -126,7 +127,7 @@ impl Run {
         state.set_clipboard_shortcuts(false);
         let make = self.make.take().ok_or("la ventana ya se abrió")?;
         let app = make(&self.ctx, &win, format!("{} (Direct3D 11)", paint.name()));
-        Ok(Live { app, win, state, info, paint, deltas: Default::default(), asked: Vec::new(), shown: false, odd: false })
+        Ok(Live { app, win, state, info, paint: Some(paint), deltas: Default::default(), asked: Vec::new(), shown: false, odd: false })
     }
 
     fn fail(&mut self, on: &ActiveEventLoop, e: String) {
@@ -195,7 +196,8 @@ impl Live {
         if size.width > 0 && size.height > 0 && self.win.is_minimized() != Some(true) {
             let list = ctx.tessellate(out.shapes, out.pixels_per_point);
             let back = ctx.global_style().visuals.panel_fill.to_normalized_gamma_f32();
-            let done = self.paint.resize([size.width, size.height]).and_then(|()| self.paint.paint(out.pixels_per_point, back, &list, &self.deltas));
+            let Some(paint) = &mut self.paint else { return Err("no hay con qué dibujar".into()) };
+            let done = paint.resize([size.width, size.height]).and_then(|()| paint.paint(out.pixels_per_point, back, &list, &self.deltas));
             match done {
                 Ok(()) => self.deltas.clear(),
                 Err(e) if dx::lost(&e) => self.again(ctx)?,
@@ -219,11 +221,12 @@ impl Live {
         let s = self.win.inner_size();
         let h = hwnd(&self.win)?;
         let mut last = String::new();
+        self.paint = None;
         // El controlador puede tardar un momento en volver.
         for _ in 0..20 {
             match Painter::new(h, [s.width, s.height], false) {
                 Ok(p) => {
-                    self.paint = p;
+                    self.paint = Some(p);
                     self.deltas.clear();
                     self.odd = !self.odd;
                     self.state.set_max_texture_side(dx::SIDE - usize::from(self.odd));

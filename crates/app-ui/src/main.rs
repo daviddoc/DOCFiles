@@ -100,7 +100,7 @@ fn main() {
     let end = linux(build, t0, begin, pick);
     if let Err(e) = end {
         start::failed(&e);
-        std::process::exit(1);
+        platform::quit(1);
     }
 }
 

@@ -237,15 +237,15 @@ pub fn private_bytes() -> Option<u64> {
 }
 
 /// Acaba el programa, con todo ya guardado.
-pub fn quit() -> ! {
+pub fn quit(code: i32) -> ! {
     // En Windows, lo que cargan en nuestro proceso las miniaturas y los PDF falla a veces al descargarse: se termina sin esperarlo.
     #[cfg(windows)]
     // SAFETY: es nuestro propio proceso.
     unsafe {
         use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-        let _ = TerminateProcess(GetCurrentProcess(), 0);
+        let _ = TerminateProcess(GetCurrentProcess(), code as u32);
     }
-    std::process::exit(0)
+    std::process::exit(code)
 }
 
 #[cfg(windows)]

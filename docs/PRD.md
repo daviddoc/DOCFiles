@@ -382,6 +382,19 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.13.2 (dibujo propio en Windows)
+
+| Prueba | Resultado |
+| --- | --- |
+| Windows sin tarjeta gráfica: memoria privada tras toda la prueba | 43 MB. Con DirectX 12 eran 145 |
+| Lo mismo, en iconos con miniaturas y tras ver siete vídeos | 35 y 26 MB. Eran 114 y 107 |
+| Primer fotograma en Windows | 32 ms |
+| Quieto, en Windows y en Linux | No gasta procesador |
+| Cambios seguidos en una carpeta de 100.000 archivos (Linux, sin tarjeta gráfica) | Una cuarta parte de un núcleo. Era uno y medio |
+| Lo mismo con 5.000 archivos | Menos de medio núcleo. Era 0,8 |
+| Perder la tarjeta gráfica con el programa abierto (simulado) | Sigue, con todas sus imágenes |
+| Tamaño del ejecutable | @LINUX MB en Linux y @WIN MB en Windows, de los 20 previstos |
+
 ### Versión 0.13.1 (auditoría)
 
 | Prueba | Resultado |
@@ -660,6 +673,7 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | Los fallos al leer un archivo dañado ya no cierran el programa | Con vistas previas se leen archivos de cualquier origen |
 | Lo que se sobrescribe va a la papelera | Así `Ctrl+Z` también deshace una sobrescritura |
 | En Windows se usa DirectX 12 si no hay OpenGL 2 | Sin controlador gráfico (máquinas virtuales, por ejemplo) el programa se cerraba sin avisar |
+| En Windows, desde la 0.13.2, dibuja un módulo propio con Direct3D 11, sin `eframe` | Está en todos los Windows 10 y 11, con tarjeta gráfica o sin ella. Un solo camino en vez de dos, 3 MB menos de ejecutable y un tercio de la memoria |
 | La vigilancia de carpetas pasa de la fase 3 a la 1 | En la fase 0, la lista mostraba un archivo que ya no estaba en la carpeta |
 | En Windows, arrastrar hacia fuera solo copia hasta la fase 2 | El Explorador mueve sin preguntar cuando el disco es el mismo |
 | Los favoritos y las pestañas se guardan en `sesion.toml` | Así el programa nunca reescribe `config.toml` ni pierde sus comentarios |

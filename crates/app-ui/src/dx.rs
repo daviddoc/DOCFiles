@@ -55,6 +55,18 @@ fn device(kind: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> 
     Ok((made(dev)?, made(cx)?))
 }
 
+impl Drop for Painter {
+    fn drop(&mut self) {
+        // Una ventana no admite otra cadena de imagenes hasta que la de antes se suelta de verdad, y Direct3D lo deja para luego.
+        self.to = None;
+        // SAFETY: nadie va a dibujar ya con ella.
+        unsafe {
+            self.cx.ClearState();
+            self.cx.Flush();
+        }
+    }
+}
+
 impl Painter {
     /// `soft`: sin la tarjeta, aunque la haya.
     pub fn new(win: HWND, size: [u32; 2], soft: bool) -> Result<Self> {
