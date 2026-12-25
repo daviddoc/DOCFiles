@@ -58,7 +58,7 @@ fn decode(raw: &[u8]) -> Vec<u8> {
 pub fn parse_uris(data: &[u8]) -> (Vec<PathBuf>, Vec<String>) {
     let (mut files, mut other) = (Vec::new(), Vec::new());
     for l in String::from_utf8_lossy(data).lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-        if core_remote::is_remote(Path::new(l)) {
+        if core_remote::is_remote(Path::new(l)) || l.starts_with("mtp:") {
             // Las del explorador de archivos de KDE, y las nuestras.
             files.extend(core_remote::clean(&String::from_utf8_lossy(&decode(l.as_bytes()))).map(|c| c.0));
             continue;
@@ -75,6 +75,11 @@ pub fn parse_uris(data: &[u8]) -> (Vec<PathBuf>, Vec<String>) {
         files.push(PathBuf::from({ let s = String::from_utf8_lossy(&out); s.strip_prefix('/').unwrap_or(&s).replace('/', "\\") }));
     }
     (files, other)
+}
+
+/// Una direccion con sus signos escapados, como texto.
+pub fn unescape(s: &str) -> String {
+    String::from_utf8_lossy(&decode(s.as_bytes())).into_owned()
 }
 
 /// El formato que se pide de entre los que ofrece quien arrastra: archivos, luego una imagen, luego texto.

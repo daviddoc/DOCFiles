@@ -27,6 +27,7 @@ impl Near {
             Scheme::Smb => "smb",
             Scheme::Ftp => "ftp",
             Scheme::Ftps => "ftps",
+            Scheme::Mtp => "mtp",
         };
         format!("{s}://{}", self.host)
     }

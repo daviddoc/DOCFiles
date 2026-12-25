@@ -9,6 +9,8 @@ pub enum Scheme {
     Ftp,
     /// Cifrado. Por el puerto 990, desde el principio; por cualquier otro, tras pedirlo.
     Ftps,
+    /// Un telefono por USB: el equipo es su nombre, tal cual.
+    Mtp,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -23,7 +25,7 @@ pub struct Addr {
     pub path: String,
 }
 
-const SCHEMES: [(&str, Scheme); 3] = [("smb:", Scheme::Smb), ("ftp:", Scheme::Ftp), ("ftps:", Scheme::Ftps)];
+const SCHEMES: [(&str, Scheme); 4] = [("smb:", Scheme::Smb), ("ftp:", Scheme::Ftp), ("ftps:", Scheme::Ftps), ("mtp:", Scheme::Mtp)];
 
 fn scheme(s: &str) -> Option<(&'static str, Scheme, &str)> {
     SCHEMES.iter().find_map(|(n, k)| s.strip_prefix(n).filter(|r| r.is_empty() || r.starts_with(['/', '\\'])).map(|r| (*n, *k, r)))
@@ -41,6 +43,10 @@ pub fn is_unc(p: &Path) -> bool {
 
 /// Esta en otro equipo, lo lleve quien lo lleve.
 pub fn on_net(p: &Path) -> bool {
+    if crate::phone::is(p) {
+        // Tampoco lo lee el sistema, y tarda como si estuviera lejos.
+        return true;
+    }
     if let Some((f, _)) = crate::arch::split(p) {
         return on_net(&f);
     }
@@ -61,6 +67,9 @@ impl Addr {
         let mut parts = rest.split('/').filter(|x| !x.is_empty());
         let auth = parts.next()?;
         let path: String = parts.flat_map(|x| ["/", x]).collect();
+        if scheme == Scheme::Mtp {
+            return Some(Self { scheme, key: format!("{name}//{auth}"), user: None, host: auth.into(), port: None, path });
+        }
         let (user, hp) = auth.rsplit_once('@').map_or((None, auth), |(u, h)| (Some(u.to_string()), h));
         let (host, port) = match hp.rsplit_once(':') {
             // En una direccion IPv6, los dos puntos de dentro de los corchetes no son del puerto.
@@ -121,8 +130,8 @@ pub fn uri(p: &Path) -> String {
         return p.to_str().unwrap_or("").replace('%', "%25");
     }
     let Some(a) = Addr::parse(p) else { return String::new() };
-    let mut s = a.key;
-    for b in a.path.bytes() {
+    let (mut s, path) = if a.scheme == Scheme::Mtp { ("mtp:".into(), crate::phone::outside(&a)) } else { (a.key, a.path) };
+    for b in path.bytes() {
         if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
             s.push(b as char);
         } else {
@@ -140,6 +149,9 @@ pub fn clean(text: &str) -> Option<(PathBuf, Option<(String, String)>)> {
     }
     let slashed = t.replace('\\', "/");
     let low = slashed.to_ascii_lowercase();
+    if low.starts_with("mtp:") {
+        return crate::phone::read(&slashed[4..]).map(|p| (p, None));
+    }
     let (name, rest) = if let Some(r) = slashed.strip_prefix("//") {
         ("smb:", r)
     } else {

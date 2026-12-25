@@ -18,9 +18,12 @@ const HEAD: &str = "[Default Applications]";
 const ADDED: &str = "[Added Associations]";
 const GONE: &str = "[Removed Associations]";
 const ID: &str = "docfiles.desktop";
-const KINDS: &str = "MimeType=inode/directory;";
+/// El aviso de KDE al conectar un telefono pide abrir su direccion.
+const KINDS: &str = "MimeType=inode/directory;x-scheme-handler/mtp;";
 /// Lo que DOCFiles sabe abrir por su direccion; lo demas, el escritorio lo pone como si fuera una carpeta.
-const TAKES: &str = "X-KDE-Protocols=file,smb,ftp,ftps";
+const TAKES: &str = "X-KDE-Protocols=file,smb,ftp,ftps,mtp";
+/// Las mismas, como las ponian las versiones de antes.
+const OLD: [&str; 2] = ["MimeType=inode/directory;", "X-KDE-Protocols=file,smb,ftp,ftps"];
 
 fn base(var: &str, rest: &str) -> Option<PathBuf> {
     std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(rest)))
@@ -88,7 +91,7 @@ fn exec(t: &str) -> Option<&str> {
 /// El acceso del menu dice que abre carpetas con ese programa, o deja de decirlo.
 fn entry(t: &str, run: &str, on: bool) -> String {
     let (mut out, was) = (String::new(), exec(t));
-    for l in t.lines().filter(|l| ![KINDS, TAKES].contains(&l.trim())) {
+    for l in t.lines().filter(|l| ![KINDS, TAKES].contains(&l.trim()) && !OLD.contains(&l.trim())) {
         out += if Some(l) == was { run } else { l };
         out.push('\n');
         if on && l.trim() == "[Desktop Entry]" {
@@ -179,8 +182,19 @@ impl Setup {
         Ok(())
     }
 
+    /// Lo que las versiones de antes no decian: que tambien abre telefonos. `true`: ha cambiado.
+    fn renew(&self) -> bool {
+        let Some(d) = self.on().then(|| std::fs::read_to_string(self.desktop()).ok()).flatten() else { return false };
+        let new = entry(&d, exec(&d).unwrap_or(""), true);
+        // Solo si las lineas eran las nuestras: si alguien las ha cambiado, se quedan.
+        d.lines().any(|l| OLD.contains(&l.trim())) && write(&self.desktop(), &new).is_ok()
+    }
+
     /// Si el programa ha cambiado de carpeta, D-Bus tiene que saberlo.
     pub fn refresh(&self) {
+        if self.renew() {
+            self.tell();
+        }
         let (Ok(exe), Ok(t)) = (std::env::current_exe(), std::fs::read_to_string(self.service())) else { return };
         let was = t.lines().find_map(|l| l.strip_prefix("Exec='")?.strip_suffix(&format!("' {SERVE}"))).map(|e| e.replace("'\\''", "'"));
         if was.is_some_and(|w| Path::new(&w) != exe && !Path::new(&w).exists()) {
@@ -190,7 +204,14 @@ impl Setup {
         }
     }
 
-    /// El que habia antes, para lo que DOCFiles no sabe enseñar: la papelera, un movil…
+    /// Que el escritorio vuelva a leer los accesos.
+    fn tell(&self) {
+        let quiet = |c: &str, a: &[&std::ffi::OsStr]| Command::new(c).args(a).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok();
+        quiet("update-desktop-database", &[self.data.join("applications").as_os_str()]);
+        let _ = quiet("kbuildsycoca6", &[]) || quiet("kbuildsycoca5", &[]);
+    }
+
+    /// El que habia antes, para lo que DOCFiles no sabe enseñar: la papelera, lo reciente…
     fn other(&self) -> Option<apps::Program> {
         let memo = std::fs::read_to_string(self.memo()).unwrap_or_default();
         let want: Vec<&str> = memo.lines().take(2).flat_map(|l| l.split(';')).filter(|l| !l.is_empty()).chain(["org.kde.dolphin.desktop", "org.gnome.Nautilus.desktop", "nemo.desktop", "thunar.desktop", "pcmanfm-qt.desktop"]).collect();
@@ -221,9 +242,7 @@ pub fn switch(on: bool) -> Result<(), String> {
             let _ = b.dbus("ReleaseName", vec![Value::Str(NAME.into())]);
         }
     }
-    let quiet = |c: &str, a: &[&std::ffi::OsStr]| Command::new(c).args(a).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok();
-    quiet("update-desktop-database", &[s.data.join("applications").as_os_str()]);
-    let _ = quiet("kbuildsycoca6", &[]) || quiet("kbuildsycoca5", &[]);
+    s.tell();
     Ok(())
 }
 
@@ -433,6 +452,14 @@ mod tests {
             assert_eq!((std::fs::read_to_string(&f).ok().as_deref(), read(&s.desktop()).as_str(), read(&s.service()).as_str()), (if before.is_some() { before } else { std::fs::read_to_string(&f).ok().as_deref().map(|_| "[Default Applications]\n") }, desk, "lo del usuario"));
             assert!(!s.memo().exists());
         }
+        // Quien lo puso con una version de antes abre tambien telefonos al actualizar, y solo se cambia una vez.
+        write(&s.conf.join("mimeapps.list"), "").unwrap();
+        s.put(exe, None).unwrap();
+        let new = read(&s.desktop());
+        write(&s.desktop(), &new.replace(KINDS, OLD[0]).replace(TAKES, OLD[1])).unwrap();
+        assert!(s.renew() && read(&s.desktop()) == new && new.contains("x-scheme-handler/mtp;") && !s.renew());
+        s.take().unwrap();
+        assert!(!read(&s.desktop()).contains("mtp") && !s.renew());
         // Si el usuario elige otro por su cuenta, no se le pisa.
         write(&s.conf.join("mimeapps.list"), "").unwrap();
         let _ = std::fs::remove_file(s.conf.join("kde-mimeapps.list"));

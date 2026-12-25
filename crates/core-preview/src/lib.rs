@@ -301,12 +301,12 @@ fn far(p: &mut Preview, view: View, how: How, dirs: &[PathBuf], old: &dyn Fn() -
     }
     // Un video se mira desde el servidor: traerlo entero para ver un fotograma podrian ser gigas.
     #[cfg(target_os = "linux")]
-    if i.size > 0 && VIDEOS.contains(&ext(&p.path).as_str()) && !core_remote::arch::is_arch(&p.path) && ffmpeg(dirs).is_some() {
+    if i.size > 0 && VIDEOS.contains(&ext(&p.path).as_str()) && !core_remote::arch::is_arch(&p.path) && !core_remote::phone::is(&p.path) && ffmpeg(dirs).is_some() {
         p.file = core_remote::web::share(&p.path, i.size, false)?.into();
         return Ok(movie(p, dirs, old));
     }
     if i.size > FAR {
-        return Ok(What::Nothing(format!("Pesa más de {} MB: {}", FAR >> 20, if core_remote::arch::is_arch(&p.path) { "sácalo para verlo" } else { "ábrelo para traerlo del servidor" })));
+        return Ok(What::Nothing(format!("Pesa más de {} MB: {}", FAR >> 20, if core_remote::arch::is_arch(&p.path) { "sácalo para verlo" } else { "ábrelo para traerlo" })));
     }
     if i.size > 0 {
         p.file = core_remote::fetch(&p.path, &i, old)?;

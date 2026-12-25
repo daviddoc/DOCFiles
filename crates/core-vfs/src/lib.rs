@@ -100,7 +100,7 @@ pub fn list_again(dir: &Path, view: View, cancel: &AtomicBool, old: Vec<Entry>, 
 
 /// Lee una carpeta ya filtrada y ordenada. `Interrupted` si se cancela a medias.
 pub fn list_dir(dir: &Path, view: View, cancel: &AtomicBool) -> io::Result<Vec<Entry>> {
-    if let Some(v) = net(dir) {
+    if let Some(v) = net(dir, cancel) {
         let mut out = v?.into_iter().filter(|i| view.hidden || !i.hidden).map(Entry::from).collect();
         sort(&mut out, view);
         return Ok(out);
@@ -141,9 +141,9 @@ impl From<core_remote::Item> for Entry {
 }
 
 /// Las carpetas que no lee el sistema sino nosotros.
-fn net(dir: &Path) -> Option<io::Result<Vec<core_remote::Item>>> {
+fn net(dir: &Path, cancel: &AtomicBool) -> Option<io::Result<Vec<core_remote::Item>>> {
     if core_remote::is_remote(dir) {
-        return Some(core_remote::list(dir));
+        return Some(core_remote::list_until(dir, &|| cancel.load(Relaxed)));
     }
     #[cfg(windows)]
     if let Some(h) = core_remote::is_unc(dir).then(|| core_remote::unc::bare(dir)).flatten() {

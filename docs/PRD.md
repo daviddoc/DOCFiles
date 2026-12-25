@@ -382,6 +382,18 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.14.0 (teléfono en Linux), con un `kmtpd` simulado (`pruebas/telefono.py`)
+
+| Prueba | Resultado |
+| --- | --- |
+| La batería de los servidores: subir, bajar, mover, conflictos, renombrar, crear, borrar, comprobar y cancelar | Pasa entera |
+| Bloqueado, y desbloqueado con la carpeta a la vista | Dice qué hacer y entra solo |
+| Carpeta de 3.000 archivos a 3 ms cada uno | Enseña cuántos lleva. La segunda vez, al momento |
+| Dejar a medias una lista de 1.500 | La siguiente carpeta sale en menos de 2 s |
+| Desenchufarlo a mitad de una copia | Error en menos de 3 s, sin cerrar nada. Al volver, funciona |
+| Servicio de KDE anterior a 2023 | Funciona, sin el contador |
+| Con un teléfono de verdad | Pendiente del equipo del usuario |
+
 ### Versión 0.13.2 (dibujo propio en Windows)
 
 | Prueba | Resultado |
@@ -688,3 +700,4 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | Modo portable pasa de la fase 3 a la 1 | Condiciona dónde se guarda todo |
 | Nuevo apartado de seguridad de los datos | Es el principal riesgo de un gestor de archivos nuevo |
 | Reutilización de módulos de rustyfiles | Solo donde ahorra trabajo de verdad: ver «Código reutilizado» |
+| El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |

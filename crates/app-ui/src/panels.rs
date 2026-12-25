@@ -136,7 +136,7 @@ impl App {
         let what = if let [p] = &v[..] { format!("«{}»", name_of(p)) } else { plural(v.len(), "elemento", "elementos") };
         Self::panel(ui, r, "confirmar", |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("¿Borrar {what} para siempre? {}", if v.iter().any(|p| core_ops::no_trash(p)) { "En otro equipo no hay papelera." } else { "No irá a la papelera." })).color(RED));
+                ui.label(RichText::new(format!("¿Borrar {what} para siempre? {}", if v.iter().any(|p| core_ops::no_trash(p)) { "Ahí no hay papelera." } else { "No irá a la papelera." })).color(RED));
                 if ui.button("Borrar (Intro)").clicked() {
                     self.cmds.push(Cmd::Confirm(true));
                 }
@@ -262,7 +262,7 @@ impl App {
                     ui.checkbox(&mut self.clash_all, format!("Aplicar a los {n}"));
                 }
             });
-            ui.label(RichText::new(if core_ops::no_trash(&c.c.dst) { "En otro equipo no hay papelera: lo que se sobrescribe no se puede recuperar." } else { "Lo que se sobrescribe va a la papelera." }).size(12.0).color(DIM));
+            ui.label(RichText::new(if core_ops::no_trash(&c.c.dst) { "Ahí no hay papelera: lo que se sobrescribe no se puede recuperar." } else { "Lo que se sobrescribe va a la papelera." }).size(12.0).color(DIM));
         });
     }
 

@@ -55,6 +55,17 @@ pub fn tray() -> io::Result<PathBuf> {
     Ok(d)
 }
 
+/// Un archivo sin nombre, que desaparece al cerrarlo.
+pub fn scrap() -> io::Result<fs::File> {
+    let d = tray()?;
+    let p = d.join("x");
+    let f = fs::File::options().read(true).write(true).create_new(true).open(&p)?;
+    // En Windows no se puede quitar abierto: se va con la carpeta, al salir.
+    let _ = fs::remove_file(&p);
+    let _ = fs::remove_dir(&d);
+    Ok(f)
+}
+
 /// Trae un archivo para mirarlo, o da el que ya trajo si no ha cambiado.
 pub fn fetch(p: &Path, i: &Item, old: &dyn Fn() -> bool) -> io::Result<PathBuf> {
     let mut k = KEPT.lock().unwrap_or_else(|e| e.into_inner());

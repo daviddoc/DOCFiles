@@ -20,6 +20,7 @@ pub enum Icon {
     Place(PathBuf),
     Drive(PathBuf),
     Server,
+    Phone,
     Trash,
     /// Por el nombre que tenga en el tema.
     Named(String),
@@ -192,6 +193,10 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                 p.rect_stroke(Rect::from_center_size(c + vec2(0.0, y) * k, vec2(15.0, 6.0) * k), 0.0, s, StrokeKind::Inside);
                 p.circle_filled(c + vec2(4.5, y) * k, 1.0 * k, color);
             }
+        }
+        Icon::Phone => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(10.0, 17.0) * k), 1.5 * k, s, StrokeKind::Inside);
+            line(&[(-1.5, 6.0), (1.5, 6.0)]);
         }
         Icon::Trash => {
             line(&[(-7.0, -6.0), (7.0, -6.0)]);
@@ -437,7 +442,7 @@ impl Source {
             Icon::Folder => icon(Of::Folder, *px),
             Icon::Place(p) | Icon::Drive(p) => icon(Of::Path(p), *px).or_else(|| icon(Of::Folder, *px)),
             Icon::Trash => icon(Of::Trash, *px),
-            Icon::Server | Icon::Named(_) | Icon::Tool(_) => None,
+            Icon::Server | Icon::Phone | Icon::Named(_) | Icon::Tool(_) => None,
         }
     }
 
@@ -454,6 +459,7 @@ impl Source {
             }
             Icon::Drive(p) => v(if p.starts_with("/run/media") || p.starts_with("/media") { &["drive-removable-media", "drive-harddisk"] } else { &["drive-harddisk", "drive-harddisk-root"] }),
             Icon::Server => v(&["folder-remote", "folder-network", "network-server"]),
+            Icon::Phone => v(&["smartphone", "phone", "multimedia-player"]),
             Icon::Trash => v(&["user-trash", "trash-empty"]),
             // Un tema sin ese icono: el de una carpeta, que es lo que es.
             Icon::Named(n) => v(&[n, "folder", "inode-directory"]),

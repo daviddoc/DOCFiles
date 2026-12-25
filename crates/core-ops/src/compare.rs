@@ -172,6 +172,9 @@ fn kids(d: &Path) -> io::Result<Kids> {
 pub fn compare(a: &Path, b: &Path, content: bool, p: &Progress, count: &AtomicU64) -> io::Result<Report> {
     let real = |p: &Path| if is_remote(p) { p.to_path_buf() } else { p.canonicalize().unwrap_or_else(|_| p.into()) };
     let (ra, rb) = (real(a), real(b));
+    if remote::phone::is(a) || remote::phone::is(b) {
+        return Err(io::Error::other("con un teléfono no se puede sincronizar: no guarda las fechas de lo que se le copia"));
+    }
     if ra == rb {
         return Err(io::Error::other("los dos paneles están en la misma carpeta"));
     }

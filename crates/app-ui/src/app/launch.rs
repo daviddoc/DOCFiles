@@ -2,15 +2,26 @@
 
 use super::*;
 
+/// Como se dice que se trae algo para abrirlo.
+fn bringing(p: &Path) -> &'static str {
+    if is_arch(p) {
+        "Sacando"
+    } else if core_remote::phone::is(p) {
+        "Trayendo del teléfono"
+    } else {
+        "Trayendo del servidor"
+    }
+}
+
 impl App {
     pub fn open(&mut self, p: &Path) {
         self.quick = false;
         #[cfg(target_os = "linux")]
-        if core_remote::is_remote(p) && !is_arch(p) && core_preview::VIDEOS.contains(&core_preview::ext(p).as_str()) {
+        if core_remote::is_remote(p) && !is_arch(p) && !core_remote::phone::is(p) && core_preview::VIDEOS.contains(&core_preview::ext(p).as_str()) {
             return self.watch_there(p.into());
         }
         if core_remote::is_remote(p) {
-            self.note(format!("{} «{}»…", if is_arch(p) { "Sacando" } else { "Trayendo del servidor" }, crate::tab::name_of(p)));
+            self.note(format!("{} «{}»…", bringing(p), crate::tab::name_of(p)));
             return self.queue.add(Task::Fetch(p.into()));
         }
         #[cfg(target_os = "linux")]
@@ -93,7 +104,7 @@ impl App {
     pub fn open_as(&mut self, with: Option<platform::apps::Program>, files: Vec<PathBuf>) {
         if let Some(p) = files.first().filter(|p| core_remote::is_remote(p)) {
             // Lo de un servidor o un comprimido se trae antes.
-            self.note(format!("{} «{}»…", if is_arch(p) { "Sacando" } else { "Trayendo del servidor" }, crate::tab::name_of(p)));
+            self.note(format!("{} «{}»…", bringing(p), crate::tab::name_of(p)));
             self.open_with.insert(p.clone(), with);
             return self.queue.add(Task::Fetch(p.clone()));
         }
@@ -141,7 +152,8 @@ impl App {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         // Puede estar en un disco apagado: se mira fuera de la interfaz.
         std::thread::spawn(move || {
-            for (p, show) in c.open.into_iter().map(|p| (p, false)).chain(c.show.into_iter().map(|p| (p, true))) {
+            let at = |p: PathBuf| core_remote::phone::settle(&p);
+            for (p, show) in c.open.into_iter().map(|p| (p, false)).chain(c.show.into_iter().map(|p| (p, true))).map(|(p, s)| (at(p), s)) {
                 let file = show || !core_remote::is_remote(&p) && std::fs::metadata(&p).is_ok_and(|m| !m.is_dir());
                 let up = core_vfs::up(&p).filter(|_| file);
                 let _ = tx.send(match up {

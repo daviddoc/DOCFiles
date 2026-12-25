@@ -374,7 +374,7 @@ impl App {
         }
 
         // Las miniaturas: lo que se ve, y una pantalla a cada lado.
-        let mini = mode == Mode::Icons && self.prefs.miniaturas && (self.prefs.miniaturas_red || !core_remote::on_net(&col.dir) || core_remote::arch::is_arch(&col.dir)) && !measuring;
+        let mini = mode == Mode::Icons && self.prefs.miniaturas && (self.prefs.miniaturas_red || core_remote::phone::is(&col.dir) || !core_remote::on_net(&col.dir) || core_remote::arch::is_arch(&col.dir)) && !measuring;
         let mini = mini && !core_remote::arch::is_arch(&col.dir);
         let want = |e: &Entry, dir: &std::path::Path| Want { path: join(dir, &e.name), size: e.size, modified: e.modified, px: (pic * ppp).round() as u32 };
         let seen = within(col.off, col.off + room);

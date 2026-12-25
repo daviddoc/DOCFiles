@@ -5,10 +5,13 @@
 
 mod addr;
 pub mod arch;
+#[cfg(target_os = "linux")]
+pub mod bus;
 mod cache;
 mod ftp;
 pub mod guard;
 pub mod near;
+pub mod phone;
 mod pool;
 mod secret;
 #[cfg(target_os = "linux")]
@@ -134,6 +137,10 @@ pub(crate) fn too_deep() -> io::Error {
 }
 
 pub fn list(p: &Path) -> io::Result<Vec<Item>> {
+    list_until(p, &|| false)
+}
+/// `old`: ya no hace falta. Solo se mira donde leer una carpeta puede ser muy largo.
+pub fn list_until(p: &Path, old: &dyn Fn() -> bool) -> io::Result<Vec<Item>> {
     if arch::is_arch(p) {
         return arch::list(p);
     }
@@ -141,7 +148,7 @@ pub fn list(p: &Path) -> io::Result<Vec<Item>> {
     if a.path.matches('/').count() > DEEP {
         return Err(too_deep());
     }
-    let mut v = pool::with(&a, true, |s| s.list(&a.path))?;
+    let mut v = if a.scheme == Scheme::Mtp { phone::list(&a, &mut || if old() { Err(io::ErrorKind::Interrupted.into()) } else { Ok(()) })? } else { pool::with(&a, true, |s| s.list(&a.path))? };
     v.retain(|i| sane(&i.name));
     Ok(v)
 }
@@ -154,6 +161,12 @@ pub fn stat(p: &Path) -> io::Result<Item> {
     let a = at(p)?;
     let (up, name) = a.path.rsplit_once('/').unwrap_or(("", ""));
     let dir = |name: &str| Item { name: name.into(), dir: true, link: false, hidden: false, size: 0, modified: None };
+    if a.scheme == Scheme::Mtp {
+        if name.is_empty() {
+            return phone::list(&a, &mut || Ok(())).map(|_| dir(&a.host));
+        }
+        return phone::list(&Addr { path: up.into(), ..a.clone() }, &mut || Ok(()))?.into_iter().find(|i| i.name == name).ok_or_else(|| io::ErrorKind::NotFound.into());
+    }
     if name.is_empty() {
         pool::with(&a, true, |s| s.list(""))?;
         return Ok(dir(&a.host));
@@ -172,32 +185,54 @@ pub fn get(p: &Path, from: u64, sink: &mut Sink) -> io::Result<()> {
         return arch::get(p, from, sink);
     }
     let a = at(p)?;
+    if a.scheme == Scheme::Mtp {
+        return phone::get(&a, from, sink);
+    }
     pool::with(&a, false, |s| s.get(&a.path, from, sink))
+}
+/// Manda a un telefono un archivo de aqui sin leerlo nosotros. `tick`: los octetos que van llegando.
+pub fn send(p: &Path, src: &std::fs::File, tick: &mut dyn FnMut(u64) -> io::Result<()>) -> io::Result<()> {
+    phone::send(&at(p)?, src, tick)
 }
 /// La fecha de un archivo ya listado, con toda la precision que tenga el servidor.
 pub fn modified(p: &Path, i: &Item) -> Option<SystemTime> {
-    let a = at(p).ok()?;
+    let Some(a) = at(p).ok().filter(|a| a.scheme != Scheme::Mtp) else { return i.modified };
     pool::with(&a, true, |s| Ok(s.modified(&a.path))).ok().flatten().or(i.modified)
 }
 pub fn put(p: &Path, feed: &mut Feed, modified: Option<SystemTime>, sync: bool) -> io::Result<()> {
     let a = at(p)?;
+    if a.scheme == Scheme::Mtp {
+        return phone::put(&a, feed);
+    }
     pool::with(&a, false, |s| s.put(&a.path, feed, modified, sync))
 }
 pub fn mkdir(p: &Path) -> io::Result<()> {
     let a = at(p)?;
+    if a.scheme == Scheme::Mtp {
+        return phone::mkdir(&a);
+    }
     pool::with(&a, false, |s| s.mkdir(&a.path))
 }
 pub fn rmdir(p: &Path) -> io::Result<()> {
     let a = at(p)?;
+    if a.scheme == Scheme::Mtp {
+        return phone::remove(&a);
+    }
     pool::with(&a, false, |s| s.rmdir(&a.path))
 }
 pub fn remove(p: &Path, link: bool) -> io::Result<()> {
     let a = at(p)?;
+    if a.scheme == Scheme::Mtp {
+        return phone::remove(&a);
+    }
     pool::with(&a, false, |s| s.remove(&a.path, link))
 }
 /// Dentro del mismo servidor.
 pub fn rename(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
     let (a, b) = (at(from)?, at(to)?);
+    if a.scheme == Scheme::Mtp {
+        return phone::rename(&a, &b);
+    }
     pool::with(&a, false, |s| s.rename(&a.path, &b.path, replace))
 }
 

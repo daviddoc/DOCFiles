@@ -429,7 +429,7 @@ impl App {
                 return self.note(b);
             }
             if v.iter().any(|d| core_remote::is_remote(d)) {
-                return self.note("Los demás programas no pueden usar una carpeta de un servidor");
+                return self.note("Los demás programas no pueden usar una carpeta de un servidor ni de un teléfono");
             }
             let v = if p.p.want == Want::SaveMany { p.p.files.iter().map(|f| free(&v[0], f)).collect() } else { v };
             return self.pick_done(v);
@@ -459,7 +459,7 @@ impl App {
         if far.is_empty() {
             return self.pick_done(v);
         }
-        self.note("Trayendo una copia del servidor…");
+        self.note("Trayendo una copia…");
         far.into_iter().for_each(|f| self.queue.add(Task::Fetch(f)));
     }
     /// Ha llegado la copia de un servidor. Devuelve si era para esto.
@@ -478,7 +478,7 @@ impl App {
     fn pick_save(&mut self, f: PathBuf) {
         let Some(p) = &mut self.pick else { return };
         if core_remote::is_remote(&f) {
-            return self.note("Los demás programas no pueden guardar en un servidor: guárdalo aquí y cópialo después");
+            return self.note("Los demás programas no pueden guardar en un servidor ni en un teléfono: guárdalo aquí y cópialo después");
         }
         let Some(n) = f.file_name().map(|n| n.to_string_lossy().into_owned()) else { return self.note("Ese nombre no vale") };
         let ext = p.with_ext(&n);

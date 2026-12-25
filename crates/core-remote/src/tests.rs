@@ -7,6 +7,12 @@ fn direcciones() {
     let c = |s: &str| clean(s).map(|(p, l)| (p.to_str().unwrap().to_string(), l));
     assert_eq!(c("ftp://Ana@NAS:2121//fotos/../actas/").unwrap(), ("ftp://Ana@nas:2121/actas".into(), None));
     assert_eq!(c("FTPS://ana:se:creto@nas").unwrap(), ("ftps://ana@nas".into(), Some(("ana".into(), "se:creto".into()))));
+    // Un telefono, como lo escribe KDE: el nombre va tal cual, con sus mayusculas y sus signos.
+    assert_eq!(c("mtp:/Ana's Pixel: 7@x/Memoria/../SD/a b").unwrap().0, "mtp://Ana's Pixel: 7@x/SD/a b");
+    assert_eq!(c("mtp:/").or_else(|| c("mtp:udi=/org/nada/9-9")), None);
+    let p = Path::new("mtp://Pixel 7/SD/ñ");
+    assert_eq!((uri(p).as_str(), up(p).unwrap(), base(p).unwrap()), ("mtp:/Pixel%207/SD/%C3%B1", "mtp://Pixel 7/SD".into(), "ñ".into()));
+    assert!(phone::is(p) && is_remote(p) && on_net(p) && up(Path::new("mtp://Pixel 7")).is_none());
     assert_eq!(c("/home/x"), None);
     assert_eq!(c("ftp://"), None);
     assert_eq!(c("ftp://nas:999999"), None);

@@ -2,6 +2,7 @@
 //! asincrono entero para esto.
 
 use std::io::{Error, ErrorKind, Read, Result, Write};
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -20,6 +21,8 @@ pub enum Value {
     Str(String),
     Path(String),
     Sig(String),
+    /// Un archivo abierto: su puesto entre los que acompañan al mensaje.
+    Fd(u32),
     /// La firma de sus elementos, y los elementos. En un diccionario son parejas.
     Array(String, Vec<Value>),
     Struct(Vec<Value>),
@@ -46,6 +49,20 @@ impl Value {
         match self {
             Value::Bool(b) => Some(*b),
             Value::Any(v) => v.bool(),
+            _ => None,
+        }
+    }
+    pub fn i32(&self) -> Option<i32> {
+        match self {
+            Value::I32(n) => Some(*n),
+            Value::Any(v) => v.i32(),
+            _ => None,
+        }
+    }
+    pub fn u64(&self) -> Option<u64> {
+        match self {
+            Value::U64(n) => Some(*n),
+            Value::Any(v) => v.u64(),
             _ => None,
         }
     }
@@ -93,6 +110,7 @@ impl Value {
             Value::Str(_) => "s".into(),
             Value::Path(_) => "o".into(),
             Value::Sig(_) => "g".into(),
+            Value::Fd(_) => "h".into(),
             Value::Array(t, _) => format!("a{t}"),
             Value::Struct(v) => format!("({})", v.iter().map(Value::sig).collect::<String>()),
             Value::Pair(p) => format!("{{{}{}}}", p.0.sig(), p.1.sig()),
@@ -117,7 +135,7 @@ impl Value {
             Value::I16(n) => num!(n, 2),
             Value::U16(n) => num!(n, 2),
             Value::I32(n) => num!(n, 4),
-            Value::U32(n) => num!(n, 4),
+            Value::U32(n) | Value::Fd(n) => num!(n, 4),
             Value::I64(n) => num!(n, 8),
             Value::U64(n) => num!(n, 8),
             Value::F64(n) => num!(n, 8),
@@ -304,6 +322,8 @@ pub struct Message {
     pub dest: String,
     pub sender: String,
     pub body: Vec<Value>,
+    /// Solo al mandar: los archivos que van con el mensaje. Siguen siendo de quien los abrio.
+    pub fds: Vec<RawFd>,
 }
 
 impl Message {
@@ -328,6 +348,9 @@ impl Message {
         }
         if !self.path.is_empty() {
             put(1, Value::Path(self.path.clone()));
+        }
+        if !self.fds.is_empty() {
+            put(9, Value::U32(self.fds.len() as u32));
         }
         if self.to != 0 {
             put(5, Value::U32(self.to));
@@ -393,9 +416,31 @@ impl Sender {
     /// Devuelve el numero que lleva, que es el que traera la respuesta.
     pub fn send(&self, m: &Message) -> Result<u32> {
         let n = self.next.fetch_add(1, Relaxed);
-        self.s.lock().unwrap().write_all(&m.write(n))?;
+        let b = m.write(n);
+        let mut s = self.s.lock().unwrap();
+        let sent = if m.fds.is_empty() { 0 } else { pass(&s, &b, &m.fds)? };
+        s.write_all(&b[sent..])?;
         Ok(n)
     }
+}
+
+/// Manda el principio del mensaje con sus archivos. Devuelve cuantos octetos han salido.
+fn pass(s: &UnixStream, b: &[u8], fds: &[RawFd]) -> Result<usize> {
+    let size = std::mem::size_of_val(fds) as u32;
+    // SAFETY: los punteros son a memoria viva durante la llamada, y el hueco de `ctl` es el que pide CMSG_SPACE.
+    let n = unsafe {
+        let mut ctl = vec![0u64; (libc::CMSG_SPACE(size) as usize).div_ceil(8)];
+        let mut io = libc::iovec { iov_base: b.as_ptr() as *mut _, iov_len: b.len() };
+        let mut h: libc::msghdr = std::mem::zeroed();
+        (h.msg_iov, h.msg_iovlen) = (&mut io, 1);
+        h.msg_control = ctl.as_mut_ptr().cast();
+        h.msg_controllen = libc::CMSG_SPACE(size) as _;
+        let c = libc::CMSG_FIRSTHDR(&h);
+        ((*c).cmsg_level, (*c).cmsg_type, (*c).cmsg_len) = (libc::SOL_SOCKET, libc::SCM_RIGHTS, libc::CMSG_LEN(size) as _);
+        std::ptr::copy_nonoverlapping(fds.as_ptr().cast::<u8>(), libc::CMSG_DATA(c), size as usize);
+        libc::sendmsg(s.as_raw_fd(), &h, libc::MSG_NOSIGNAL)
+    };
+    if n < 0 { Err(Error::last_os_error()) } else { Ok(n as usize) }
 }
 
 pub struct Bus {
@@ -404,6 +449,19 @@ pub struct Bus {
     /// Lo que ha llegado mientras se esperaba otra cosa.
     late: std::collections::VecDeque<Message>,
 }
+
+/// El otro lado contesta que no.
+#[derive(Debug)]
+pub struct Refused {
+    pub name: String,
+    pub text: String,
+}
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+impl std::error::Error for Refused {}
 
 pub const DBUS: &str = "org.freedesktop.DBus";
 
@@ -435,18 +493,24 @@ impl Bus {
         let uid = unsafe { libc::getuid() }.to_string();
         let hex: String = uid.bytes().map(|b| format!("{b:02x}")).collect();
         write!(s, "\0AUTH EXTERNAL {hex}\r\n")?;
-        let mut line = Vec::new();
-        while !line.ends_with(b"\r\n") {
-            let mut b = [0];
-            s.read_exact(&mut b)?;
-            line.push(b[0]);
-            if line.len() > 4096 {
-                return Err(bad("D-Bus contesta algo raro"));
+        let line = || -> Result<Vec<u8>> {
+            let mut line = Vec::new();
+            while !line.ends_with(b"\r\n") {
+                let mut b = [0];
+                (&s).read_exact(&mut b)?;
+                line.push(b[0]);
+                if line.len() > 4096 {
+                    return Err(bad("D-Bus contesta algo raro"));
+                }
             }
-        }
-        if !line.starts_with(b"OK ") {
+            Ok(line)
+        };
+        if !line()?.starts_with(b"OK ") {
             return Err(Error::new(ErrorKind::PermissionDenied, "D-Bus no deja entrar"));
         }
+        // Si no deja pasar archivos, contesta otra cosa y se sigue sin ellos.
+        (&s).write_all(b"NEGOTIATE_UNIX_FD\r\n")?;
+        line()?;
         s.write_all(b"BEGIN\r\n")?;
         let out = Sender { s: Arc::new(Mutex::new(s.try_clone()?)), next: Arc::new(AtomicU32::new(1)) };
         let mut b = Self { s, out, late: Default::default() };
@@ -459,7 +523,7 @@ impl Bus {
             return Ok(Some(m));
         }
         let ms = wait.map_or(-1, |w| w.as_millis().min(i32::MAX as u128) as i32);
-        let mut p = libc::pollfd { fd: std::os::fd::AsRawFd::as_raw_fd(&self.s), events: libc::POLLIN, revents: 0 };
+        let mut p = libc::pollfd { fd: self.s.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: un solo descriptor, que es nuestro.
         match unsafe { libc::poll(&mut p, 1, ms) } {
             0 => Ok(None),
@@ -483,6 +547,26 @@ impl Bus {
                 return Err(Error::other(r.body.first().and_then(Value::str).unwrap_or(&r.error).to_string()));
             }
         }
+    }
+    /// Como `ask`, mirando a cada poco si aun hace falta esperar: la respuesta puede tardar minutos.
+    pub fn ask_while(&mut self, m: &Message, go: &mut dyn FnMut() -> Result<()>) -> Result<Vec<Value>> {
+        let n = self.out.send(m)?;
+        loop {
+            // De lo guardado, no: ahi no puede estar.
+            let late = std::mem::take(&mut self.late);
+            let r = self.next(Some(std::time::Duration::from_millis(200)));
+            self.late = late;
+            match r? {
+                None => go()?,
+                Some(r) if r.to != n || r.kind == CALL => self.late.push_back(r),
+                Some(r) if r.kind == REPLY => return Ok(r.body),
+                Some(r) => return Err(Error::other(Refused { name: r.error.clone(), text: r.body.first().and_then(Value::str).unwrap_or(&r.error).to_string() })),
+            }
+        }
+    }
+    /// Olvida lo que ha llegado sin pedirlo.
+    pub fn drop_late(&mut self) {
+        self.late.clear();
     }
     /// Una de las preguntas al propio D-Bus.
     pub fn dbus(&mut self, member: &str, body: Vec<Value>) -> Result<Vec<Value>> {

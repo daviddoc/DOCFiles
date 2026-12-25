@@ -69,6 +69,8 @@ impl App {
                 Icon::Trash
             } else if !m.icono.is_empty() {
                 Icon::Named(m.icono.clone())
+            } else if core_remote::phone::is(&m.ruta) {
+                Icon::Phone
             } else if far(&m.ruta) {
                 Icon::Server
             } else {
@@ -86,8 +88,8 @@ impl App {
                 v.extend(self.servers.iter().filter(|s| !self.marks.iter().any(|m| m.ruta == **s)).map(|s| Entry { name: crate::net::title(s), path: s.clone(), icon: Icon::Server, mark: None, used: None, disk: Default::default() }));
                 v
             }
-            "recientes" => self.frequent.recent(true, 6).into_iter().filter(|p| !(self.pick_local() && far(p))).map(|p| Entry { name: name_of(p), path: p.into(), icon: if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None, disk: Default::default() }).collect(),
-            _ => self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(if d.device.is_empty() || cfg!(windows) { d.path.clone() } else { "/".into() }) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) }).collect(),
+            "recientes" => self.frequent.recent(true, 6).into_iter().filter(|p| !(self.pick_local() && far(p))).map(|p| Entry { name: name_of(p), path: p.into(), icon: if core_remote::phone::is(p) { Icon::Phone } else if far(p) { Icon::Server } else { Icon::Place(p.into()) }, mark: None, used: None, disk: Default::default() }).collect(),
+            _ => self.phones.iter().filter(|_| !self.pick_local()).map(|p| Entry { name: core_remote::phone::label(&p.host), path: p.root(), icon: Icon::Phone, mark: None, used: Some((p.free, p.total)), disk: Default::default() }).chain(self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(if d.device.is_empty() || cfg!(windows) { d.path.clone() } else { "/".into() }) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) })).collect(),
         }
     }
 

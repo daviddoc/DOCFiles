@@ -152,7 +152,7 @@ fn load(src: &[PathBuf], deep: bool, stop: &AtomicBool) -> Loaded {
 
 /// En Windows y en las carpetas compartidas, «A» y «a» son el mismo nombre.
 fn folds(p: &Path) -> bool {
-    cfg!(windows) || core_remote::Addr::parse(p).is_some_and(|a| a.scheme == core_remote::Scheme::Smb)
+    cfg!(windows) || core_remote::Addr::parse(p).is_some_and(|a| matches!(a.scheme, core_remote::Scheme::Smb | core_remote::Scheme::Mtp))
 }
 
 impl Bulk {

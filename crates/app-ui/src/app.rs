@@ -49,6 +49,7 @@ pub enum Msg {
     Note(String),
     Places(Vec<Place>),
     Drives(Vec<Drive>),
+    Phones(Vec<core_remote::phone::Phone>),
     Families(Vec<(String, bool)>),
     /// La letra elegida, con su archivo: la de los paneles o la de la interfaz.
     Face(bool, Option<Face>),
@@ -259,6 +260,9 @@ pub struct App {
     #[cfg(target_os = "linux")]
     pub manager: bool,
     pub drives: Vec<Drive>,
+    pub phones: Vec<core_remote::phone::Phone>,
+    /// Cuando se probo por ultima vez con un movil bloqueado.
+    phone_try: Instant,
     pub menu: Option<crate::menu::Menu>,
     /// Donde esta lo elegido, para abrir ahi el menu.
     pub menu_at: Option<Pos2>,
@@ -410,7 +414,7 @@ impl App {
         }
         // Una carpeta se abre desde el principio. Lo demas, cuando ya haya ventana.
         let mut later = begin.call;
-        let arg = later.open.first().filter(|a| core_remote::is_remote(a) || a.is_dir()).cloned();
+        let arg = later.open.first().filter(|a| if core_remote::phone::is(a) { core_remote::phone::here(a) } else { core_remote::is_remote(a) || a.is_dir() }).cloned();
         if arg.is_some() {
             later.open.remove(0);
         }
@@ -491,8 +495,16 @@ impl App {
             let (tx, w) = (tx.clone(), wake.clone());
             std::thread::spawn(move || {
                 let _ = tx.send(Msg::Places(platform::places()));
-                let mut last = Vec::new();
+                let (mut last, mut had) = (Vec::new(), Vec::new());
                 loop {
+                    let phones = core_remote::phone::plugged();
+                    if phones != had {
+                        if tx.send(Msg::Phones(phones.clone())).is_err() {
+                            return;
+                        }
+                        w();
+                        had = phones;
+                    }
                     let mut now = platform::drives();
                     // Se redondea para no repintar por cada kilobyte.
                     now.iter_mut().for_each(|d| d.free &= !((1 << 26) - 1));
@@ -511,7 +523,7 @@ impl App {
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
-            drives: Vec::new(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
+            drives: Vec::new(), phones: Vec::new(), phone_try: Instant::now(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
@@ -571,8 +583,37 @@ impl App {
 
     pub fn reload_all(&mut self) {
         for t in self.layout.tabs_mut() {
-            t.cols.iter_mut().for_each(|c| c.reload(&self.loader));
+            for c in &mut t.cols {
+                c.dirs().for_each(|d| core_remote::phone::stale(&d));
+                c.reload(&self.loader);
+            }
         }
+    }
+
+    /// Lee otra vez lo que haya abierto de un movil. `shut`: solo lo que estaba esperando a que se desbloquee.
+    fn reload_phones(&mut self, shut: bool) {
+        let locked = core_remote::phone::Locked.to_string();
+        for c in self.layout.tabs_mut().flat_map(|t| &mut t.cols).filter(|c| core_remote::phone::is(&c.dir) && (!shut || c.error.as_ref() == Some(&locked))) {
+            c.reload(&self.loader);
+        }
+    }
+
+    /// Mientras haya uno bloqueado a la vista, se prueba cada poco.
+    fn wait_phone(&mut self) {
+        const EVERY: Duration = Duration::from_secs(3);
+        if self.phones.is_empty() {
+            return;
+        }
+        let locked = core_remote::phone::Locked.to_string();
+        if !self.layout.groups().iter().flat_map(|g| &g.tabs[g.active].cols).any(|c| c.error.as_ref() == Some(&locked)) {
+            return;
+        }
+        let left = EVERY.saturating_sub(self.phone_try.elapsed());
+        if left.is_zero() {
+            self.phone_try = Instant::now();
+            self.reload_phones(true);
+        }
+        self.ctx.request_repaint_after(if left.is_zero() { EVERY } else { left });
     }
 
     /// Lo que enseña el visor rapido: donde esta el cursor.
@@ -711,6 +752,7 @@ impl App {
         let watch = self.layout.groups().iter().flat_map(|g| g.tabs[g.active].cols.iter()).filter(|c| c.loaded && c.error.is_none()).flat_map(|c| c.dirs()).collect();
         self.watcher.set(watch);
         self.watch_opened();
+        self.wait_phone();
         self.save(false);
 
         let busy = !self.queue.jobs().is_empty();

@@ -76,6 +76,12 @@ pub fn begin(own: bool) -> Option<Begin> {
 /// Una ruta o una direccion, como la escriba una persona o el escritorio.
 fn place(a: &std::ffi::OsStr) -> Option<PathBuf> {
     if let Some(s) = a.to_str() {
+        #[cfg(target_os = "linux")]
+        if s.to_ascii_lowercase().starts_with("mtp:") {
+            // La da KDE, con los espacios y las tildes escapados. Si no es de ninguno que se vea, que lo intente el gestor de antes.
+            let p = core_remote::clean(&platform::dnd::unescape(s)).map(|c| c.0);
+            return p.or_else(|| platform::manager::elsewhere(Path::new(s)).then(PathBuf::new)).filter(|p| !p.as_os_str().is_empty());
+        }
         if let Some((c, _)) = core_remote::clean(s) {
             return Some(c);
         }

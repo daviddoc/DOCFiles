@@ -52,6 +52,11 @@ fn other(s: &str) -> io::Error {
     io::Error::other(s.to_string())
 }
 
+/// En un telefono: las copias van con su nombre desde el principio, que cambiarlo despues no siempre lo admite.
+fn phone(p: &Path) -> bool {
+    remote::phone::is(p)
+}
+
 /// La misma cuenta en el mismo servidor.
 fn together(a: &Path, b: &Path) -> bool {
     Addr::parse(a).zip(Addr::parse(b)).is_some_and(|(a, b)| a.key == b.key)
@@ -101,7 +106,7 @@ impl Cx<'_> {
         match read {
             Ok(()) => {
                 let v = self.seen.get(&up).map_or(&[][..], Vec::as_slice);
-                let fold = Addr::parse(&up).is_some_and(|d| d.scheme == Scheme::Smb);
+                let fold = Addr::parse(&up).is_some_and(|d| matches!(d.scheme, Scheme::Smb | Scheme::Mtp));
                 let low = n.to_lowercase();
                 Ok(v.iter().find(|i| i.name == n).or_else(|| v.iter().find(|i| fold && i.name.to_lowercase() == low)).cloned())
             }
@@ -317,7 +322,7 @@ impl Cx<'_> {
             }
         };
         // Con archivos pequeños casi todo es esperar respuestas: varios a la vez. De servidor a servidor harian falta el doble de conexiones.
-        let n = if files.len() < 6 || plan.files.iter().any(|f| is_remote(&f.src) && is_remote(&f.dst)) { 1 } else { 3 };
+        let n = if files.len() < 6 || plan.files.iter().any(|f| phone(&f.src) || phone(&f.dst)) || plan.files.iter().any(|f| is_remote(&f.src) && is_remote(&f.dst)) { 1 } else { 3 };
         std::thread::scope(|s| {
             (1..n).for_each(|_| drop(s.spawn(work)));
             work();
@@ -338,7 +343,7 @@ impl Cx<'_> {
                 let Some(n) = remote::base(&f.dst) else { continue };
                 let ok = v.iter().any(|i| *n == *i.name && (i.size == f.item.size || i.link));
                 if !ok && !errors.iter().any(|(e, _)| e.src == f.src) {
-                    errors.push((f, other("no ha llegado entero al servidor")));
+                    errors.push((f, other("no ha llegado entero")));
                 }
             }
         }
@@ -412,7 +417,7 @@ impl Cx<'_> {
         if i.dir || d.dir {
             // Sin papelera, cambiar una carpeta entera por otra cosa seria perderla.
             if is_remote(&c.dst) {
-                return Err(other("uno es una carpeta y el otro un archivo: en un servidor hay que borrar antes el que sobra"));
+                return Err(other("uno es una carpeta y el otro un archivo: ahí hay que borrar antes el que sobra"));
             }
             self.steps.push(to_trash(&c.dst)?);
             return self.fresh_net(c.kind, &c.src, &i, &c.dst).map(|()| true);
@@ -429,12 +434,27 @@ impl Cx<'_> {
         }
         // Primero la copia entera al lado.
         let f = One { sync: c.kind == Kind::Move, src: c.src.clone(), dst: c.dst.clone(), item: i };
+        if phone(&c.dst) {
+            // El de antes se aparta, y vuelve si la copia no llega.
+            let old = remote::up(&c.dst).ok_or(io::ErrorKind::InvalidInput)?.join(format!("antes-docfiles-{}", name(&c.dst)?));
+            remote::rename(&c.dst, &old, false)?;
+            self.lasting = true;
+            if let Err(e) = temp_net(&f, self.p, self.j) {
+                let _ = remote::rename(&old, &c.dst, false);
+                return Err(e);
+            }
+            remote::remove(&old, false)?;
+            if c.kind == Kind::Move {
+                self.remove_net(&Plan { dirs: Vec::new(), files: vec![f] })?;
+            }
+            return Ok(true);
+        }
         let t = temp_net(&f, self.p, self.j)?;
         if is_remote(&c.dst) {
             place(&t, &c.dst, true)?;
             self.lasting = true;
             if self.look(&c.dst)?.is_none_or(|i| i.size != f.item.size && !i.link) {
-                return Err(other("no ha llegado entero al servidor"));
+                return Err(other("no ha llegado entero"));
             }
         } else {
             let put = match to_trash(&c.dst) {
@@ -458,8 +478,8 @@ impl Cx<'_> {
 
     pub fn delete_net(&mut self, p: &Path) -> io::Result<()> {
         let a = Addr::parse(p).ok_or(io::ErrorKind::InvalidInput)?;
-        if a.path.is_empty() || a.scheme == Scheme::Smb && a.path.matches('/').count() < 2 {
-            return Err(other("es una carpeta compartida entera y DOCFiles no la borra"));
+        if a.path.is_empty() || top(&a) {
+            return Err(other(if a.scheme == Scheme::Mtp { "es la memoria entera del teléfono y DOCFiles no la borra" } else { "es una carpeta compartida entera y DOCFiles no la borra" }));
         }
         self.lasting = true;
         // De nuevo: puede haberse creado algo desde que se miro.
@@ -481,8 +501,8 @@ impl Cx<'_> {
     }
 
     pub fn rename_net(&mut self, from: &Path, to: &Path) -> io::Result<()> {
-        if Addr::parse(from).is_some_and(|a| a.scheme == Scheme::Smb && a.path.matches('/').count() < 2) {
-            return Err(other("el nombre de una carpeta compartida se cambia en su propio equipo"));
+        if Addr::parse(from).is_some_and(|a| top(&a)) {
+            return Err(other(if phone(from) { "eso no se puede cambiar de nombre" } else { "el nombre de una carpeta compartida se cambia en su propio equipo" }));
         }
         remote::rename(from, to, false)?;
         self.touch(from);
@@ -525,7 +545,7 @@ impl Cx<'_> {
             if self.look(&to)?.is_some() {
                 continue;
             }
-            let t = temp_in(dir);
+            let t = if phone(dir) { to.clone() } else { temp_in(dir) };
             let mut left = data;
             remote::put(&t, &mut |b| left.read(b), None, true).and_then(|()| place(&t, &to, false)).inspect_err(|_| drop(remote::remove(&t, false)))?;
             self.lasting = true;
@@ -546,8 +566,16 @@ impl Cx<'_> {
     }
 }
 
+/// Una carpeta compartida entera, o una de las memorias de un telefono.
+fn top(a: &Addr) -> bool {
+    matches!(a.scheme, Scheme::Smb | Scheme::Mtp) && a.path.matches('/').count() < 2
+}
+
 /// Da su nombre definitivo a un temporal ya completo.
 pub fn place(t: &Path, to: &Path, replace: bool) -> io::Result<()> {
+    if t == to {
+        return Ok(());
+    }
     if is_remote(t) {
         return remote::rename(t, to, replace).inspect_err(|_| drop(remote::remove(t, false)));
     }
@@ -634,15 +662,16 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
     Ok(())
 }
 
-/// Copia un archivo a un temporal junto al destino y devuelve su ruta.
+/// Copia un archivo a un temporal junto al destino y devuelve su ruta. En un telefono, directamente al destino.
 pub fn temp_net(f: &One, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
     p.check()?;
-    let t = temp_in(f.dst.parent().ok_or(io::ErrorKind::InvalidInput)?);
+    let t = if phone(&f.dst) { f.dst.clone() } else { temp_in(f.dst.parent().ok_or(io::ErrorKind::InvalidInput)?) };
     j.temp(&t, f.item.size);
     // La huella de lo que se va leyendo: asi el original no se lee dos veces.
     let mut h = p.verify.load(Relaxed).then(Hasher::new);
     let r = match (is_remote(&f.src), is_remote(&f.dst)) {
         (true, false) => down(f, &t, p, &mut h),
+        (false, _) if phone(&f.dst) => hand(f, p, &mut h),
         (false, _) => upload(f, &t, p, &mut h),
         (true, true) => across(f, &t, p, &mut h),
     };
@@ -724,13 +753,25 @@ fn upload(f: &One, t: &Path, p: &Progress, h: &mut Option<Hasher>) -> io::Result
     Ok(())
 }
 
+/// A un telefono: el archivo lo lee quien habla con el.
+fn hand(f: &One, p: &Progress, h: &mut Option<Hasher>) -> io::Result<()> {
+    let src = File::open(&f.src)?;
+    if let Some(h) = h {
+        std::io::copy(&mut &src, h)?;
+    }
+    remote::send(&f.dst, &src, &mut |n| {
+        p.done.fetch_add(n, Relaxed);
+        p.check()
+    })
+}
+
 /// De un servidor a otro, sin pasar por el disco.
 fn across(f: &One, t: &Path, p: &Progress, h: &mut Option<Hasher>) -> io::Result<()> {
     std::thread::scope(|s| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<io::Result<Vec<u8>>>(4);
         s.spawn(move || {
             let _g = Guard::new();
-            let r = remote::get(&f.src, 0, &mut |b| tx.send(Ok(b.to_vec())).map_err(|_| other("el otro lado ha dejado de escribir")));
+            let r = remote::get(&f.src, 0, &mut |b| if b.is_empty() { p.check() } else { tx.send(Ok(b.to_vec())).map_err(|_| other("el otro lado ha dejado de escribir")) });
             // El final tambien se dice: que se acabe el canal sin mas seria un corte.
             let _ = tx.send(r.map(|()| Vec::new()));
         });
@@ -754,7 +795,8 @@ fn across(f: &One, t: &Path, p: &Progress, h: &mut Option<Hasher>) -> io::Result
     })
 }
 
-/// Con servidores de verdad: direcciones con usuario y contraseña en `DOCFILES_SMB`, `DOCFILES_FTP` y `DOCFILES_FTPS`.
+/// Con servidores de verdad: direcciones con usuario y contraseña en `DOCFILES_SMB`, `DOCFILES_FTP` y `DOCFILES_FTPS`. Y con el telefono de
+/// pega de `pruebas/telefono.py`: la suya en `DOCFILES_TELEFONO`.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -822,11 +864,11 @@ mod tests {
 
     #[test]
     fn servidores() {
-        let roots: Vec<PathBuf> = ["DOCFILES_SMB", "DOCFILES_FTP", "DOCFILES_FTPS"]
+        let roots: Vec<PathBuf> = ["DOCFILES_SMB", "DOCFILES_FTP", "DOCFILES_FTPS", "DOCFILES_TELEFONO"]
             .iter()
             .filter_map(|k| {
                 let (p, l) = remote::clean(&std::env::var(k).ok()?).unwrap();
-                let (u, w) = l.unwrap();
+                let Some((u, w)) = l else { return Some(p) };
                 if let Some(c) = remote::login(&p, &u, &w).err().as_ref().and_then(remote::needs_trust) {
                     remote::trust(&p, &c.print);
                     remote::login(&p, &u, &w).unwrap();
@@ -882,7 +924,8 @@ mod tests {
             // Mover dentro del servidor y bajar moviendo.
             run(&q, &rx, Task::Create { dir: far.clone(), text: "otra/".into() });
             let d = run(&q, &rx, Task::Transfer { kind: Kind::Move, items: vec![far.join("cosas")], dest: far.join("otra") });
-            assert!(d.ok == 1 && d.steps.len() == 1 && !d.lasting, "{d:?}");
+            // Un telefono no sabe cambiar algo de carpeta: se copia y se borra.
+            assert!(d.ok == 1 && d.errors.is_empty() && (phone(r) || d.steps.len() == 1 && !d.lasting), "{d:?}");
             let down = here.join("bajado");
             fs::create_dir(&down).unwrap();
             let d = run(&q, &rx, Task::Transfer { kind: Kind::Move, items: vec![far.join("otra/cosas")], dest: down.clone() });
@@ -905,6 +948,9 @@ mod tests {
             run(&q, &rx, Task::Delete(remote::list(&far.join("otra")).unwrap().iter().map(|i| far.join("otra").join(&i.name)).collect()));
             q.verify.store(false, Relaxed);
             // Comparar y sincronizar: subir los cambios, no ver ninguno despues, y bajar en espejo.
+            if phone(r) {
+                assert!(crate::compare(&here, &far, false, &Progress::default(), &Default::default()).is_err());
+            } else {
             let (one, two) = (here.join("sinc"), far.join("sinc"));
             for n in ["1.txt", "sub/2.txt", "sub/hondo/ñ 3.txt"] {
                 fs::create_dir_all(one.join(n).parent().unwrap()).unwrap();
@@ -935,6 +981,7 @@ mod tests {
             let d = go(false, true);
             assert!(d.ok == 3 && d.errors.is_empty() && !d.lasting && names(&one) == ["1.txt", "sub"] && names(&one.join("sub")) == ["2.txt"], "{d:?}");
             run(&q, &rx, Task::Delete(vec![two.clone()]));
+            }
             // Pegar una imagen y crear con carpetas.
             let d = run(&q, &rx, Task::Save { dir: far.clone(), name: "a.png".into(), data: vec![7; 300_000] });
             assert!(d.select == Some(far.join("a.png")), "{d:?}");

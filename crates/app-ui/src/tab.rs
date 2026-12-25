@@ -881,6 +881,7 @@ pub fn name_of(p: &Path) -> String {
         return n.to_string_lossy().into_owned();
     }
     match core_remote::Addr::parse(p) {
+        Some(a) if a.scheme == core_remote::Scheme::Mtp => core_remote::phone::label(&a.host),
         Some(a) => a.host,
         None => p.display().to_string().trim_start_matches(r"\\").to_string(),
     }

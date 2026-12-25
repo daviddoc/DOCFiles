@@ -72,8 +72,11 @@ fn root(p: &Path) -> PathBuf {
 /// «nas», «ana en nas (FTP)».
 pub fn title(p: &Path) -> String {
     let Some(a) = Addr::parse(p) else { return name_of(p) };
+    if a.scheme == Scheme::Mtp {
+        return name_of(p);
+    }
     let kind = match a.scheme {
-        Scheme::Smb => "",
+        Scheme::Smb | Scheme::Mtp => "",
         Scheme::Ftp => " (FTP)",
         Scheme::Ftps => " (FTPS)",
     };
@@ -83,7 +86,7 @@ pub fn title(p: &Path) -> String {
 impl App {
     fn add_server(&mut self, p: &Path) {
         let r = root(p);
-        if !arch::is_arch(&r) && (is_remote(&r) || is_unc(&r)) && !self.servers.contains(&r) {
+        if !arch::is_arch(&r) && !core_remote::phone::is(&r) && (is_remote(&r) || is_unc(&r)) && !self.servers.contains(&r) {
             self.servers.push(r);
         }
     }
@@ -331,7 +334,7 @@ impl App {
                             let y = rr.center().y;
                             icons.draw(p, pos2(rr.left() + 16.0, y), 16.0, Icon::Server, false);
                             let kind = match n.scheme {
-                                Scheme::Smb => "carpetas compartidas",
+                                Scheme::Smb | Scheme::Mtp => "carpetas compartidas",
                                 Scheme::Ftp => "FTP",
                                 Scheme::Ftps => "FTPS",
                             };

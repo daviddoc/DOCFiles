@@ -122,7 +122,7 @@ impl App {
                 self.run(Cmd::Terminal(d));
             }
             Action::Undo => match self.undo.pop() {
-                Some((title, steps)) if steps.is_empty() => self.note(format!("No se puede deshacer lo hecho en un servidor: {title}")),
+                Some((title, steps)) if steps.is_empty() => self.note(format!("No se puede deshacer lo hecho fuera de este equipo: {title}")),
                 Some((title, steps)) => self.queue.add(Task::Undo { title, steps }),
                 None => self.note("No hay nada que deshacer"),
             },
@@ -288,7 +288,7 @@ impl App {
             Cmd::Choose(p) => self.open_as(None, vec![p]),
             Cmd::Terminal(d) => {
                 if core_remote::is_remote(&d) {
-                    self.note(if is_arch(&d) { "Dentro de un comprimido no se puede abrir una terminal" } else { "En un servidor no se puede abrir una terminal" });
+                    self.note(if is_arch(&d) { "Dentro de un comprimido no se puede abrir una terminal" } else { "Ahí no se puede abrir una terminal" });
                 } else if let Err(e) = platform::apps::terminal(&d) {
                     self.note(format!("No se pudo abrir la terminal: {e}"));
                 }

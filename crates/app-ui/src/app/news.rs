@@ -40,6 +40,15 @@ impl App {
                 Msg::Families(v) => self.families = v,
                 Msg::Face(list, f) => self.set_font(list, f),
                 Msg::Drives(d) => self.drives = d,
+                Msg::Phones(v) => {
+                    // Al darle permiso en su pantalla vuelve a conectarse: lo que estuviera esperando se lee otra vez.
+                    let ids = |v: &[core_remote::phone::Phone]| v.iter().map(|p| (p.host.clone(), p.id.clone())).collect::<Vec<_>>();
+                    let new = ids(&v) != ids(&self.phones);
+                    self.phones = v;
+                    if new {
+                        self.reload_phones(false);
+                    }
+                }
                 Msg::Go { side, path, file } => {
                     self.arrived(&path);
                     let side = side.min(self.layout.count() - 1);

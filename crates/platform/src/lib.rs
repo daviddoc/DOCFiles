@@ -3,7 +3,7 @@
 #[cfg(target_os = "linux")]
 pub mod apps;
 #[cfg(target_os = "linux")]
-mod bus;
+use core_remote::bus;
 #[cfg(target_os = "linux")]
 pub mod disks;
 #[cfg(windows)]

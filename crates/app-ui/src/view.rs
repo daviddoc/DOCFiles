@@ -764,14 +764,30 @@ pub fn bare(ui: &mut egui::Ui, clip: Rect, side: usize, c: usize, col: &Column, 
     }
     if col.entries.is_empty() {
         let msg = match (&col.error, col.loaded) {
+            // Esto no es un fallo: dice lo que falta por hacer.
+            (Some(e), _) if core_remote::phone::is(&col.dir) && *e == core_remote::phone::Locked.to_string() => format!("D{}.", &e[1..]),
             (Some(e), _) => format!("No se puede leer: {e}"),
             (None, true) if !col.filter.is_empty() => "Nada coincide con el filtro".into(),
             (None, true) => "Carpeta vacía".into(),
+            (None, false) if core_remote::phone::is(&col.dir) => {
+                // El movil da los archivos de uno en uno: en una carpeta de miles, que se vea que avanza.
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+                match core_remote::phone::count() {
+                    n @ 50.. => format!("Leyendo el teléfono… {n}"),
+                    _ => "Leyendo el teléfono…".into(),
+                }
+            }
             (None, false) if core_remote::on_net(&col.dir) => "Conectando…".into(),
             (None, false) if core_remote::arch::is_arch(&col.dir) => "Leyendo…".into(),
             (None, false) => String::new(),
         };
-        line(&p, pos2(clip.left() + 12.0, clip.top() + 16.0), &msg, sans(12.5), DIM, clip.width() - 20.0);
+        if col.error.is_some() && col.ask.is_none() {
+            // Suele decir que hacer: entero, en las lineas que hagan falta.
+            let g = p.layout(msg, sans(12.5), DIM, clip.width() - 20.0);
+            p.galley(pos2(clip.left() + 12.0, clip.top() + 9.0), g, DIM);
+        } else {
+            line(&p, pos2(clip.left() + 12.0, clip.top() + 16.0), &msg, sans(12.5), DIM, clip.width() - 20.0);
+        }
     }
     bg
 }

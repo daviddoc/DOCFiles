@@ -64,6 +64,8 @@ fn connect(a: &Addr) -> io::Result<Box<dyn Server>> {
         Scheme::Smb => crate::smb::connect(a, acc),
         #[cfg(not(target_os = "linux"))]
         Scheme::Smb => Err(io::Error::new(io::ErrorKind::Unsupported, "escríbelo como \\\\equipo\\carpeta")),
+        // Estos van por su lado.
+        Scheme::Mtp => Err(io::ErrorKind::Unsupported.into()),
         _ => ftp::connect(a, acc),
     }
 }
