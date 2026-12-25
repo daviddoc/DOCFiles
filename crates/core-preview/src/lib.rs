@@ -45,6 +45,8 @@ pub const THREAD: &str = "vista previa";
 /// Lado mayor de una imagen ya reducida.
 const SIDE: u32 = 1600;
 const HEAD: u64 = 64 * 1024;
+/// La memoria que puede pedir una imagen, sin reducir.
+const PIXELS: u64 = 400 << 20;
 /// Lo que se lee de un texto como mucho.
 const TEXT: u64 = 50 << 20;
 /// Hasta donde se colorea: con mas, tardaria en verse.
@@ -347,7 +349,12 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
     match image::guess_format(&head) {
         // Un texto que empiece por «BM» no es una imagen.
         Ok(k) if k.reading_enabled() && (k != ImageFormat::Bmp || zero) => {
-            return Ok(picture(BufReader::new(open()?), k, Fit::Side(SIDE)).unwrap_or_else(|e| What::Nothing(format!("No se puede ver la imagen: {e}"))));
+            return Ok(match picture(BufReader::new(open()?), k, Fit::Side(SIDE)) {
+                Ok(w) => w,
+                // Un JPEG enorme se puede leer ya reducido.
+                Err(image::ImageError::Limits(_)) => (k == ImageFormat::Jpeg).then(|| thumb::huge(path, SIDE)).flatten().unwrap_or_else(|| What::Nothing("La imagen es demasiado grande para verla aquí. Ábrela con su programa.".into())),
+                Err(e) => What::Nothing(format!("No se puede ver la imagen: {e}")),
+            });
         }
         _ => {}
     }
@@ -387,7 +394,7 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
             return Ok(match core_docs::read(&ext, &b) {
                 Some(Ok(d)) if d.blocks.is_empty() => What::Nothing("El documento está vacío".into()),
                 Some(Ok(d)) => What::Doc(Arc::new(d)),
-                _ => What::Nothing("No se puede leer el documento: está dañado o tiene contraseña".into()),
+                _ => What::Nothing("No se puede leer el documento: está dañado, tiene contraseña o es demasiado grande".into()),
             });
         }
     }
@@ -588,9 +595,13 @@ pub fn png(b: &[u8]) -> Option<([usize; 2], Vec<u8>)> {
 fn picture(f: impl io::BufRead + Seek, k: ImageFormat, fit: Fit) -> image::ImageResult<What> {
     let mut r = ImageReader::with_format(f, k);
     let mut l = Limits::default();
-    l.max_alloc = Some(400 << 20);
+    l.max_alloc = Some(PIXELS);
     r.limits(l);
     let mut d = r.into_decoder()?;
+    // Ese limite es para lo que gaste al leer; la imagen entera hay que mirarla aparte. Unos bytes bastan para pedir gigas.
+    if d.total_bytes() > PIXELS {
+        return Err(image::ImageError::Limits(image::error::LimitError::from_kind(image::error::LimitErrorKind::InsufficientMemory)));
+    }
     let turn = d.orientation()?;
     let mut i = DynamicImage::from_decoder(d)?;
     // Las fotos del movil se guardan tumbadas, con una nota que dice como girarlas.
@@ -742,6 +753,35 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
     /// Con los archivos de ejemplo de `pruebas/muestras`, si el sistema tiene con que verlos.
+    /// Archivos diminutos que piden gigas o minutos.
+    #[test]
+    fn trampas() {
+        let d = dir("trampas");
+        std::fs::create_dir_all(&d).unwrap();
+        let said = |n: &str, b: &[u8]| {
+            let f = d.join(n);
+            std::fs::write(&f, b).unwrap();
+            let t = Instant::now();
+            let w = see(&f);
+            assert!(t.elapsed() < Duration::from_secs(5), "{n}: {:?}", t.elapsed());
+            if let What::Nothing(s) = w { s } else { panic!("{n}") }
+        };
+        // Un PNG de 60000 x 60000 sin nada dentro.
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\xea\x60\0\0\xea\x60\x08\x06\0\0\0".to_vec();
+        png.extend(b"\x80\xd2\x75\x42");
+        png.extend(b"\0\0\0\0IDAT\x35\xaf\x06\x1e\0\0\0\0IEND\xaeB\x60\x82");
+        assert!(said("a.png", &png).contains("demasiado grande"));
+        let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' width='3000' height='3000'><filter id='f'><feTurbulence numOctaves='1000' baseFrequency='1'/></filter>{}</svg>", "<rect width='3000' height='3000' filter='url(#f)'/>".repeat(30));
+        std::fs::write(d.join("a.svg"), svg).unwrap();
+        // De este se enseña el codigo.
+        let t = Instant::now();
+        assert!(matches!(see(&d.join("a.svg")), What::Text { .. }) && t.elapsed() < Duration::from_secs(5));
+        let blur = "<svg xmlns='http://www.w3.org/2000/svg' width='900' height='600'><filter id='f'><feGaussianBlur stdDeviation='20'/></filter><rect width='900' height='600' filter='url(#f)'/><text x='9' y='90'>Hola</text></svg>";
+        std::fs::write(d.join("b.svg"), blur).unwrap();
+        assert!(matches!(see(&d.join("b.svg")), What::Image { .. }));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn documentos() {
         let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pruebas/muestras");

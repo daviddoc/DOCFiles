@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
+use core_remote::guard::guard;
+
 use crate::journal::Journal;
 use crate::transfer::{save_bytes, Cx};
 use crate::undo::Step;
@@ -155,7 +157,10 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
     let mut cx = Cx::new(&info.progress, &j);
     let mut d = Done { title: info.title.clone(), ..Default::default() };
     let t = std::time::Instant::now();
-    match task {
+    // Lo ya hecho se queda apuntado, y se puede deshacer. Los discos de este trabajo no se quedan reservados.
+    let whole = guard(|| match task {
+        #[cfg(test)]
+        Task::RenameAll(v) if v.iter().any(|x| x.1 == "REVIENTA") => panic!("de prueba"),
         // Mucho: quien lo quiera fuera, que lo saque a una carpeta.
         Task::Out(v) if v.iter().map(|p| cx.size_net(Kind::Copy, p, Path::new(""))).sum::<u64>() > OUT_MAX => d.out = Some((v, Vec::new())),
         Task::Out(v) => match core_remote::tray() {
@@ -224,6 +229,9 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
             }
             Err(e) => cx.errors.push(format!("{name}: {}", explain(&e))),
         },
+    });
+    if whole.is_none() {
+        cx.errors.push("ha fallado algo por dentro y el trabajo se ha quedado a medias".into());
     }
     (d.bytes, d.secs, d.checked) = (info.progress.done.load(Relaxed), t.elapsed().as_secs_f64(), info.progress.checked.load(Relaxed));
     d.cancelled = info.progress.cancel.load(Relaxed);

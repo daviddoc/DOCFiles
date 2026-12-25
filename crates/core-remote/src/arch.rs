@@ -9,12 +9,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::{Item, Sink};
+use crate::{guard, sane, too_deep, Item, Sink, DEEP};
 
 const MARK: &str = "comprimido:";
 const EXTS: [&str; 16] = [".zip", ".7z", ".rar", ".cbz", ".cbr", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".cb7"];
 /// Lo que se trae de un servidor para poder mirar dentro.
 const FAR: u64 = 300 << 20;
+
+/// Lo que mide como mucho una ruta de dentro.
+const LONG: usize = 16 << 10;
 
 /// Falta la contraseña del archivo, o no es esa.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -112,11 +115,18 @@ pub fn unlock(p: &Path, pass: &str) -> io::Result<()> {
 struct Index {
     /// Lo que hay en cada carpeta; la raiz es la cadena vacia.
     dirs: HashMap<String, Vec<Item>>,
+    /// Trae una ruta imposible.
+    deep: bool,
 }
 
 impl Index {
     fn add(&mut self, raw: &str, dir: bool, link: bool, size: u64, modified: Option<SystemTime>) {
         let Some(p) = tidy(raw) else { return };
+        // Cada carpeta guarda su ruta entera: con miles una dentro de otra, un archivo de nada ocuparia gigas.
+        if p.len() > LONG || p.matches('/').count() > DEEP {
+            self.deep = true;
+            return;
+        }
         let (mut at, mut rest) = (String::new(), p.as_str());
         // Muchos archivos no apuntan sus carpetas.
         while let Some((d, r)) = rest.split_once('/') {
@@ -156,7 +166,7 @@ impl Index {
 fn tidy(raw: &str) -> Option<String> {
     let s = raw.replace('\\', "/");
     let v: Vec<&str> = s.split('/').filter(|x| !x.is_empty() && *x != ".").collect();
-    (!v.is_empty() && !v.iter().any(|x| *x == ".." || x.contains('\0'))).then(|| v.join("/"))
+    (!v.is_empty() && v.iter().all(|x| sane(x))).then(|| v.join("/"))
 }
 
 type Mark = (u64, Option<SystemTime>);
@@ -175,6 +185,14 @@ fn here(f: &Path) -> io::Result<PathBuf> {
 }
 
 fn index(f: &Path) -> io::Result<Arc<Index>> {
+    guard::guard(|| indexed(f)).unwrap_or_else(|| Err(broken()))
+}
+
+fn broken() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "está dañado")
+}
+
+fn indexed(f: &Path) -> io::Result<Arc<Index>> {
     let file = here(f)?;
     let m = std::fs::metadata(&file)?;
     let mark = (m.len(), m.modified().ok());
@@ -209,6 +227,9 @@ fn index(f: &Path) -> io::Result<Arc<Index>> {
             }
         }
     }
+    if x.deep {
+        return Err(too_deep());
+    }
     let x = Arc::new(x.end());
     let mut s = SEEN.lock().unwrap();
     s.retain(|s| s.0 != f);
@@ -238,7 +259,7 @@ fn error(e: rarchive::Error) -> io::Error {
         Io(e) => e,
         NeedPassword => key(false),
         BadPassword => key(true),
-        BadChecksum(_) | Corrupt(_) => io::Error::new(io::ErrorKind::InvalidData, "está dañado"),
+        BadChecksum(_) | Corrupt(_) => broken(),
         e => io::Error::other(format!("no se sabe leer: {e}")),
     }
 }
@@ -308,6 +329,10 @@ pub fn stat(p: &Path) -> io::Result<Item> {
 
 /// Lee un solo archivo, desde `from`.
 pub fn get(p: &Path, from: u64, sink: &mut Sink) -> io::Result<()> {
+    guard::guard(|| got(p, from, sink)).unwrap_or_else(|| Err(broken()))
+}
+
+fn got(p: &Path, from: u64, sink: &mut Sink) -> io::Result<()> {
     struct One<'a, 'b> {
         want: &'a str,
         size: u64,
@@ -383,6 +408,10 @@ pub trait Out: Sync {
 /// Saca varios de una pasada: en un 7Z o un TAR.GZ, sacarlos de uno en uno seria descomprimirlo entero cada vez.
 /// `want`: la ruta de dentro y el tamaño de cada uno. Devuelve error solo si no se ha podido seguir.
 pub fn extract(f: &Path, want: &[(String, u64)], out: &dyn Out) -> io::Result<()> {
+    guard::guard(|| taken(f, want, out)).unwrap_or_else(|| Err(broken()))
+}
+
+fn taken(f: &Path, want: &[(String, u64)], out: &dyn Out) -> io::Result<()> {
     let left: Mutex<HashMap<&str, usize>> = Mutex::new(want.iter().enumerate().map(|(n, w)| (w.0.as_str(), n)).collect());
     let file = here(f)?;
     struct Many<'a> {

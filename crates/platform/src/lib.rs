@@ -125,7 +125,7 @@ fn entry(data: &Path, exe: &Path, svg: &str) -> std::io::Result<()> {
 
 /// La linea de un acceso directo que arranca ese programa, sin lo que se le pasa.
 #[cfg(target_os = "linux")]
-fn exec_line(exe: &Path) -> Option<String> {
+pub(crate) fn exec_line(exe: &Path) -> Option<String> {
     let exe = exe.to_str().filter(|e| !e.contains(['\n', '\r']))?;
     // Entre comillas, estos signos llevan una barra; y las barras, en un .desktop, van dobles. Un tanto por ciento, dos.
     let mut path = String::new();

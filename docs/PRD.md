@@ -382,6 +382,18 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.13.1 (auditoría)
+
+| Prueba | Resultado |
+| --- | --- |
+| Servidor FTP que manda nombres con `..\` o `C:` (Windows) | Se descartan. Antes se podía escribir fuera de la carpeta elegida |
+| PNG de 74 bytes que dice medir 60000 × 60000 | Un aviso, con 8 MB de memoria. Antes se cerraba el programa |
+| ZIP de 128 KB con 32000 carpetas, una dentro de otra | No se abre: el límite es de 256. Antes gastaba 1,6 GB y, al sacarlo, se cerraba |
+| Word de 337 KB con 127 MB de texto dentro | Un aviso, con 344 MB. Antes, 1,6 GB |
+| SVG con efectos sin fin | Se enseña el código al momento. Antes, 40 segundos |
+| Programa cortado a la fuerza 120 veces al mover, sobrescribir o sincronizar | Ningún archivo perdido ni a medias |
+| Tamaño del ejecutable | @LINUX MB en Linux y @WIN MB en Windows, de los 20 previstos |
+
 ### Versión 0.13.0 (propiedades)
 
 | Prueba | Resultado |

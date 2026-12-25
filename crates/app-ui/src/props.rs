@@ -28,6 +28,8 @@ enum Tab {
     Modes,
     Details,
     Check,
+    /// Los programas que abren ese tipo de archivo.
+    Open,
 }
 
 impl Tab {
@@ -37,6 +39,7 @@ impl Tab {
             Tab::Modes => "Permisos",
             Tab::Details => "Detalles",
             Tab::Check => "Comprobación",
+            Tab::Open => "Se abre con",
         }
     }
 }
@@ -84,13 +87,29 @@ pub struct Props {
     programs: Vec<Program>,
     /// Como llama el sistema a ese tipo.
     mime: String,
-    app: Option<usize>,
+    /// Los que habia al abrir el cuadro.
+    was: Vec<Program>,
+    #[cfg(target_os = "linux")]
+    pick: Pick,
     sums: Arc<Mutex<Option<Result<Sums, String>>>>,
     asked: bool,
     p: Arc<Progress>,
     paste: String,
     /// Lo que no se ha podido abrir.
     said: String,
+}
+
+/// La lista de programas: lo elegido en ella y lo que se busca para añadir.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Pick {
+    sel: usize,
+    /// Todos los instalados, cuando hacen falta.
+    all: Option<Vec<Program>>,
+    text: String,
+    console: bool,
+    /// Volver a lo del sistema.
+    reset: bool,
 }
 
 impl Drop for Props {
@@ -211,6 +230,7 @@ impl Props {
         let mut v = vec![Tab::General];
         let l = self.load.lock().unwrap();
         if !self.remote {
+            v.extend((cfg!(target_os = "linux") && !self.mime.is_empty()).then_some(Tab::Open));
             v.push(Tab::Modes);
             if !l.metas.is_empty() || !l.details.rows.is_empty() {
                 v.push(Tab::Details);
@@ -220,6 +240,14 @@ impl Props {
             v.push(Tab::Check);
         }
         v
+    }
+    /// Se ha cambiado con que se abre.
+    fn moved(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.pick.reset {
+            return true;
+        }
+        self.programs != self.was
     }
     /// Lo que se ha cambiado.
     fn set(&self) -> Set {
@@ -310,23 +338,32 @@ impl App {
         // El nombre del hilo dice que un archivo estropeado no es un fallo del programa.
         let _ = std::thread::Builder::new().name(core_preview::THREAD.into()).stack_size(16 << 20).spawn(move || read(&v, &dirs, &l, &|| s.load(Relaxed), &|| ctx.request_repaint()));
         let one = (items.len() == 1 && !remote && !items[0].is_dir()).then(|| items[0].clone());
+        let programs = one.as_deref().map(platform::apps::programs).unwrap_or_default();
         self.props = Some(Props {
             name: if items.len() == 1 { name_of(&items[0]) } else { String::new() },
-            programs: one.as_deref().map(platform::apps::programs).unwrap_or_default(),
+            was: programs.clone(),
+            programs,
+            #[cfg(target_os = "linux")]
+            pick: Pick::default(),
             #[cfg(target_os = "linux")]
             mime: one.as_deref().map(platform::apps::mime).unwrap_or_default(),
             #[cfg(not(target_os = "linux"))]
             mime: String::new(),
-            items, remote, tab: Tab::General, load, stop, fresh: true, bits: Bits::default(), dirs: Bits::default(), deep: false, fields: Vec::new(), clean: None, app: None, sums: Default::default(), asked: false, p: Default::default(), paste: String::new(), said: String::new(),
+            items, remote, tab: Tab::General, load, stop, fresh: true, bits: Bits::default(), dirs: Bits::default(), deep: false, fields: Vec::new(), clean: None, sums: Default::default(), asked: false, p: Default::default(), paste: String::new(), said: String::new(),
         });
     }
 
     fn apply_props(&mut self) {
         let Some(p) = self.props.take() else { return };
         #[cfg(target_os = "linux")]
-        if let Some(a) = p.app.filter(|a| *a > 0).and_then(|a| p.programs.get(a)) {
-            match platform::apps::set_default(&p.items[0], a) {
-                Ok(()) => self.note(format!("Los archivos como este se abrirán con {}", a.name)),
+        if p.moved() {
+            let gone: Vec<Program> = p.was.iter().filter(|a| !p.programs.iter().any(|b| b.id == a.id)).cloned().collect();
+            let r = if p.pick.reset && p.programs == p.was { platform::apps::reset_programs(&p.items[0]) } else { platform::apps::set_programs(&p.items[0], &p.programs, &gone) };
+            match r {
+                Ok(()) => {
+                    let now = platform::apps::programs(&p.items[0]);
+                    self.note(now.first().map_or("Los archivos como este se quedan sin programa".into(), |a| format!("Los archivos como este se abren con {}", a.name)));
+                }
                 Err(e) => self.note(format!("No se ha podido cambiar el programa: {e}")),
             }
         }
@@ -397,6 +434,10 @@ impl App {
                         Tab::Modes => modes(ui, &mut p),
                         Tab::Details => details(ui, &mut p),
                         Tab::Check => check(ui, &mut p),
+                        #[cfg(target_os = "linux")]
+                        Tab::Open => opens(ui, &mut p, &icons, accent),
+                        #[cfg(not(target_os = "linux"))]
+                        Tab::Open => {}
                     }
                     ui.add_space(8.0);
                 });
@@ -404,7 +445,7 @@ impl App {
             let foot = Rect::from_min_max(pos2(r.left(), r.bottom() - 42.0), r.max).shrink2(vec2(18.0, 8.0));
             q.hline(r.x_range(), r.bottom() - 42.0, Stroke::new(1.0, LINE));
             let bad = if many || p.remote { None } else { core_ops::valid_name(&p.name).err().filter(|_| p.name != name_of(&first)) };
-            let any = (!p.set().is_empty() || p.app.is_some_and(|a| a > 0)) && bad.is_none();
+            let any = (!p.set().is_empty() || p.moved()) && bad.is_none();
             ui.scope_builder(egui::UiBuilder::new().max_rect(foot), |ui| {
                 ui.horizontal_centered(|ui| {
                     go &= any;
@@ -529,16 +570,24 @@ fn general(ui: &mut egui::Ui, p: &mut Props, copy: &mut Option<Vec<PathBuf>>) {
                         let _ = platform::apps::choose(&first);
                     }
                 }
-            } else if p.programs.is_empty() {
-                told(ui, "Ningún programa");
             } else {
-                let mut now = p.app.unwrap_or(0);
-                egui::ComboBox::from_id_salt("programa").selected_text(p.programs[now].name.clone()).width(260.0).show_ui(ui, |ui| {
-                    for (i, a) in p.programs.iter().enumerate() {
-                        ui.selectable_value(&mut now, i, &a.name);
-                    }
-                });
-                p.app = Some(now);
+                let mut now = 0;
+                if p.programs.is_empty() {
+                    told(ui, "Ningún programa");
+                } else {
+                    egui::ComboBox::from_id_salt("programa").selected_text(p.programs[0].name.clone()).width(260.0).show_ui(ui, |ui| {
+                        for (i, a) in p.programs.iter().enumerate() {
+                            ui.selectable_value(&mut now, i, &a.name);
+                        }
+                    });
+                }
+                if now > 0 {
+                    let a = p.programs.remove(now);
+                    p.programs.insert(0, a);
+                }
+                if ui.button("Otro programa…").clicked() {
+                    p.tab = Tab::Open;
+                }
             }
         });
     });
@@ -555,6 +604,132 @@ fn general(ui: &mut egui::Ui, p: &mut Props, copy: &mut Option<Vec<PathBuf>>) {
                 set(&mut p.bits, bit, to);
             }
         }
+    }
+}
+
+/// Con que se abre ese tipo de archivo: una lista por orden, en la que manda el primero.
+#[cfg(target_os = "linux")]
+fn opens(ui: &mut egui::Ui, p: &mut Props, icons: &crate::icons::Icons, accent: Color32) {
+    use egui::{Align2, FontId};
+    const ROW: f32 = 28.0;
+    const MOST: usize = 6;
+    let kind = core_vfs::described(&name_of(&p.items[0]), false);
+    small(ui, format!("Para todos los archivos de tipo {kind} ({}). Manda el primero; los demás salen en «Abrir con» en este orden.", p.mime), DIM);
+    let face = |a: &Program| if a.icon.is_empty() { Icon::Tool(crate::icons::Tool::Run) } else { Icon::Named(a.icon.clone()) };
+    // Una fila: icono, nombre y algo a la derecha.
+    let one = |ui: &mut egui::Ui, a: &Program, on: bool, right: &str| {
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+        let q = ui.painter();
+        if on || resp.hovered() {
+            q.rect_filled(r, 0.0, if on { accent.gamma_multiply(0.45) } else { LINE });
+        }
+        icons.draw(q, pos2(r.left() + 18.0, r.center().y), 18.0, face(a), false);
+        line(q, pos2(r.left() + 36.0, r.center().y), &a.name, sans(13.0), TEXT, r.width() - 190.0);
+        q.text(pos2(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, right, FontId::proportional(12.0), DIM);
+        resp
+    };
+    let n = p.programs.len();
+    p.pick.sel = p.pick.sel.min(n.saturating_sub(1));
+    // Con las teclas, salvo que se este escribiendo.
+    let (mut step, mut first, mut drop_it, mut walk) = (0isize, false, false, 0isize);
+    if !ui.ctx().egui_wants_keyboard_input() {
+        ui.input_mut(|i| {
+            step = isize::from(i.consume_key(Modifiers::ALT, Key::ArrowDown)) - isize::from(i.consume_key(Modifiers::ALT, Key::ArrowUp));
+            walk = isize::from(i.consume_key(Modifiers::NONE, Key::ArrowDown)) - isize::from(i.consume_key(Modifiers::NONE, Key::ArrowUp));
+            drop_it = i.consume_key(Modifiers::NONE, Key::Delete);
+            first = i.consume_key(Modifiers::NONE, Key::Enter);
+        });
+    }
+    p.pick.sel = p.pick.sel.saturating_add_signed(walk).min(n.saturating_sub(1));
+    egui::Frame::new().stroke(Stroke::new(1.0, LINE)).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.set_width(ui.available_width());
+        if n == 0 {
+            ui.add_space(6.0);
+            small(ui, "   Ningún programa", DIM);
+            ui.add_space(6.0);
+        }
+        for i in 0..n {
+            let resp = one(ui, &p.programs[i], i == p.pick.sel, if i == 0 { "Predeterminado" } else { "" });
+            if resp.clicked() {
+                p.pick.sel = i;
+                resp.surrender_focus();
+            }
+            if resp.double_clicked() {
+                (p.pick.sel, first) = (i, true);
+            }
+        }
+    });
+    let sel = p.pick.sel;
+    // Tras pulsar un boton, las teclas siguen siendo de la lista.
+    let mut back = false;
+    ui.horizontal(|ui| {
+        first |= ui.add_enabled(n > 0 && sel > 0, Button::new("Predeterminado (Intro)")).clicked();
+        step -= isize::from(ui.add_enabled(sel > 0, Button::new("Subir (Alt+↑)")).clicked());
+        step += isize::from(ui.add_enabled(sel + 1 < n, Button::new("Bajar (Alt+↓)")).clicked());
+        drop_it |= ui.add_enabled(n > 0, Button::new("Quitar (Supr)")).clicked();
+    });
+    if n > 0 {
+        back = drop_it || first || step != 0;
+        let to = if first { 0 } else { sel.saturating_add_signed(step).min(n - 1) };
+        if drop_it {
+            p.programs.remove(sel);
+        } else if to != sel {
+            let a = p.programs.remove(sel);
+            p.programs.insert(to, a);
+            p.pick.sel = to;
+        }
+    }
+    head(ui, "");
+    row(ui, "Añadir", |ui| {
+        ui.add(TextEdit::singleline(&mut p.pick.text).hint_text("Busca un programa, o escribe una orden: gimp -n %f").desired_width(f32::INFINITY).margin(egui::Margin::symmetric(6, 4)));
+    });
+    let all = p.pick.all.get_or_insert_with(platform::apps::every);
+    let q = core_vfs::plain(p.pick.text.trim());
+    let mut fits: Vec<(i32, &Program)> = all.iter().filter(|a| !p.programs.iter().any(|b| b.id == a.id)).filter_map(|a| Some((core_search::fuzzy(&q, &core_vfs::plain(&a.name))?, a))).collect();
+    fits.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let mut add = None;
+    for (_, a) in fits.iter().take(MOST) {
+        if one(ui, a, false, "Añadir").clicked() {
+            add = Some((*a).clone());
+        }
+    }
+    if fits.len() > MOST {
+        small(ui, format!("y {} más: escribe para buscar", fits.len() - MOST), DIM);
+    }
+    // Lo escrito tambien puede ser una orden.
+    if !q.is_empty() {
+        match platform::apps::custom(&p.pick.text, p.pick.console) {
+            Ok(a) => {
+                ui.horizontal(|ui| {
+                    if ui.button("Añadir como orden").clicked() {
+                        add = Some(a);
+                    }
+                    ui.checkbox(&mut p.pick.console, "En una terminal");
+                });
+                small(ui, "%f es el archivo. Si no lo pones, va al final.", DIM);
+            }
+            Err(e) if fits.is_empty() => small(ui, format!("Ningún programa se llama así. Como orden: {e}."), DIM),
+            Err(_) => {}
+        }
+    }
+    if let Some(a) = add.filter(|a| !p.programs.iter().any(|b| b.id == a.id)) {
+        p.programs.push(a);
+        p.pick.sel = p.programs.len() - 1;
+        p.pick.text.clear();
+        back = true;
+    }
+    if back {
+        ui.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
+    }
+    head(ui, "");
+    ui.horizontal(|ui| {
+        if ui.checkbox(&mut p.pick.reset, "Volver a lo que trae el sistema").changed() && p.pick.reset {
+            p.programs = p.was.clone();
+        }
+    });
+    if p.pick.reset && p.programs != p.was {
+        p.pick.reset = false;
     }
 }
 

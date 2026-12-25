@@ -17,7 +17,7 @@ const TEXT_Z: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ayuda"));
 macro_rules! shots {
     ($($n:literal),*) => { [$(($n, include_bytes!(concat!("../../../docs/ayuda/", $n, ".webp")) as &[u8])),*] };
 }
-const SHOTS: [(&str, &[u8]); 10] = shots!("barra", "bloque", "buscar", "comparar", "conectar", "guardar", "iconos", "propiedades", "script", "ventana");
+const SHOTS: [(&str, &[u8]); 11] = shots!("barra", "bloque", "buscar", "comparar", "conectar", "guardar", "iconos", "programas", "propiedades", "script", "ventana");
 
 /// Las acciones con atajo que solo hay en el otro sistema, y que la ayuda nombra igual.
 const OTHER: [(&str, &str); 1] = [("ir_desde_cuadro", "Ctrl+G")];

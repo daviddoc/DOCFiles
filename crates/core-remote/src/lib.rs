@@ -7,6 +7,7 @@ mod addr;
 pub mod arch;
 mod cache;
 mod ftp;
+pub mod guard;
 pub mod near;
 mod pool;
 mod secret;
@@ -118,9 +119,18 @@ fn at(p: &Path) -> io::Result<Addr> {
     Addr::parse(p).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "la dirección no es válida"))
 }
 
-/// Un nombre que mande el servidor no puede sacar nada de su carpeta.
+/// Un nombre que mande el servidor, o que venga en un archivo comprimido, no puede sacar nada de su carpeta. En Windows, `..\x` sube y
+/// `C:x` va a otro disco.
 fn sane(n: &str) -> bool {
-    !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\0'])
+    let b = n.as_bytes();
+    let out = cfg!(windows) && (n.contains('\\') || b.get(1) == Some(&b':') && b[0].is_ascii_alphabetic());
+    !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\0']) && !out
+}
+
+/// Mas carpetas que estas, una dentro de otra, no las tiene nadie: es un servidor o un archivo hecho para no acabar nunca.
+pub const DEEP: usize = 256;
+pub(crate) fn too_deep() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, format!("tiene más de {DEEP} carpetas una dentro de otra"))
 }
 
 pub fn list(p: &Path) -> io::Result<Vec<Item>> {
@@ -128,6 +138,9 @@ pub fn list(p: &Path) -> io::Result<Vec<Item>> {
         return arch::list(p);
     }
     let a = at(p)?;
+    if a.path.matches('/').count() > DEEP {
+        return Err(too_deep());
+    }
     let mut v = pool::with(&a, true, |s| s.list(&a.path))?;
     v.retain(|i| sane(&i.name));
     Ok(v)

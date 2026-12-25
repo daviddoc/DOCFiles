@@ -294,3 +294,33 @@ fn nada_se_sale_de_la_carpeta() {
     assert_eq!(v, [("/abs/c.txt".into(), b"3".to_vec()), ("/bien.txt".into(), b"nueva!".to_vec())]);
     std::fs::remove_file(&f).unwrap();
 }
+
+/// Con ciento y pico KB de carpetas, una dentro de otra, se podian pedir gigas.
+#[test]
+fn carpetas_sin_fin() {
+    let f = std::env::temp_dir().join(format!("hondo-{}.tar", std::process::id()));
+    for (n, ok) in [(200, true), (300, false), (32_000, false)] {
+        let mut t = tar::Builder::new(std::fs::File::create(&f).unwrap());
+        let mut h = tar::Header::new_gnu();
+        h.set_size(1);
+        h.set_mode(0o644);
+        t.append_data(&mut h, format!("{}z", "a/".repeat(n)), &b"z"[..]).unwrap();
+        t.finish().unwrap();
+        drop(t);
+        assert_eq!(list(&arch::enter(&f).unwrap()).is_ok(), ok, "{n}");
+    }
+    std::fs::remove_file(&f).unwrap();
+}
+
+#[test]
+fn nombres_con_trampa() {
+    for n in ["", ".", "..", "a/b", "../x", "a\0b"] {
+        assert!(!crate::sane(n), "{n:?}");
+    }
+    for n in ["a", "..a", "a..", " ", "ñ [1].txt", "nota: importante"] {
+        assert!(crate::sane(n), "{n:?}");
+    }
+    for n in ["..\\..\\x.exe", "C:\\x", "C:x.exe", "z:"] {
+        assert_eq!(crate::sane(n), !cfg!(windows), "{n:?}");
+    }
+}

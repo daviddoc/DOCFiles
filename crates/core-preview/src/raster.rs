@@ -188,21 +188,50 @@ pub fn first(path: &Path, side: u32, dirs: &[PathBuf], old: &dyn Fn() -> bool) -
 }
 
 fn draw(b: &[u8], width: Option<u32>, side: f32) -> Result<What, String> {
-    static FONTS: OnceLock<usvg::FontdbResolver> = OnceLock::new();
-    let o = usvg::Options::default();
-    let mut r = usvg::Resolvers::default();
+    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+    let mut o = usvg::Options::default();
     // Las letras del sistema se leen la primera vez que un dibujo tiene texto.
-    r.font = FONTS.get_or_init(usvg::FontdbResolver::system);
+    if b.starts_with(&[0x1F, 0x8B]) || b.windows(5).any(|w| w == b"<text") || b.windows(5).any(|w| w == b":text") {
+        o.fontdb = FONTS.get_or_init(|| {
+            let mut d = usvg::fontdb::Database::new();
+            d.load_system_fonts();
+            Arc::new(d)
+        }).clone();
+    }
     // Nada de fuera: ni otros archivos ni la red.
-    r.image_href.resolve_string = Box::new(|_, _, _| None);
-    let t = usvg::Tree::from_data(b, &o, &r).map_err(|_| "El SVG está dañado".to_string())?;
+    o.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    let t = usvg::Tree::from_data(b, &o).map_err(|_| "El SVG está dañado".to_string())?;
     let s = t.size();
     let long = s.width().max(s.height());
     let k = width.map_or(side / long, |w| w as f32 / s.width()).min(6000.0 / long);
     let (w, h) = ((s.width() * k).ceil().max(1.0) as u32, (s.height() * k).ceil().max(1.0) as u32);
     let mut p = tiny_skia::Pixmap::new(w, h).ok_or("El SVG no tiene medidas")?;
+    if work(t.root(), k, f64::from(w) * f64::from(h)) > MOST {
+        return Err("El dibujo es demasiado complejo para verlo aquí. Ábrelo con su programa.".into());
+    }
     resvg::render(&t, tiny_skia::Transform::from_scale(k, k), &mut p.as_mut());
     Ok(What::Image { rgba: p.take_demultiplied(), size: [w as usize, h as usize], real: (s.width().ceil() as u32, s.height().ceil() as u32), vector: true })
+}
+
+/// Los puntos que se dejan calcular a los efectos de un dibujo: unos segundos.
+const MOST: f64 = 4e8;
+
+/// Lo que costaran los efectos de un dibujo, en puntos. Dibujar, una vez empezado, no se puede cortar.
+fn work(g: &usvg::Group, k: f32, all: f64) -> f64 {
+    use usvg::filter::Kind;
+    let own: f64 = g.filters().iter().map(|f| {
+        let r = f.rect();
+        let area = (f64::from(r.width()) * f64::from(r.height()) * f64::from(k * k)).min(all);
+        let each = |p: &usvg::filter::Primitive| match p.kind() {
+            Kind::Turbulence(t) => 8.0 * f64::from(t.num_octaves()),
+            Kind::Morphology(m) => 1.0 + f64::from((m.radius_x().get() + m.radius_y().get()) * k) / 8.0,
+            Kind::ConvolveMatrix(m) => f64::from(m.matrix().columns() * m.matrix().rows()),
+            Kind::GaussianBlur(_) | Kind::DropShadow(_) | Kind::DiffuseLighting(_) | Kind::SpecularLighting(_) => 5.0,
+            _ => 1.0,
+        };
+        area * f.primitives().iter().map(each).sum::<f64>()
+    }).sum();
+    own + g.children().iter().map(|n| if let usvg::Node::Group(g) = n { work(g, k, all) } else { 0.0 }).sum::<f64>()
 }
 
 /// Cuantas paginas y como son de grandes.

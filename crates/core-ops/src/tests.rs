@@ -641,3 +641,74 @@ fn cambiar_los_datos_y_el_nombre_y_deshacer() {
     let d = t.run(Task::Props { items: vec![g.clone()], set: Set { meta: vec![(g, Change { fields: vec![(Field::Title, "x".into())], clean: None })], ..Default::default() } });
     assert_eq!((d.ok, d.errors.len(), d.steps.len(), t.read("nota.txt").as_str()), (0, 1, 0, "hola"));
 }
+
+#[test]
+fn un_fallo_por_dentro_no_bloquea_la_cola() {
+    let t = T::new();
+    let a = t.put("a", "x");
+    t.put("src/b", "y");
+    let d = t.run(Task::RenameAll(vec![(a, "REVIENTA".into())]));
+    assert!(d.errors.len() == 1 && d.errors[0].contains("por dentro"), "{d:?}");
+    clean(&t.go(Kind::Copy, &["src"], "dst"));
+    assert!(t.q.jobs().is_empty());
+}
+
+#[test]
+fn lo_tirado_vuelve_a_su_sitio() {
+    let t = T::new();
+    let f = t.put("viejo.txt", "lo de antes");
+    let s = crate::undo::to_trash(&f).unwrap();
+    assert!(!t.has("viejo.txt"));
+    crate::undo::put_back(&s).unwrap();
+    assert_eq!(t.read("viejo.txt"), "lo de antes");
+}
+
+#[test]
+fn borrar_del_todo_se_puede_cancelar() {
+    let t = T::new();
+    for i in 0..3000 {
+        t.put(&format!("gorda/{}/{i}", i % 50), "x");
+    }
+    #[cfg(unix)]
+    {
+        t.put("fuera/no tocar", "x");
+        std::os::unix::fs::symlink(t.at("fuera"), t.at("gorda/enlace")).unwrap();
+    }
+    t.q.add(Task::Delete(vec![t.at("gorda")]));
+    while t.has("gorda/0") && t.has("gorda/1") && t.has("gorda/2") && !t.q.jobs().is_empty() {}
+    t.q.cancel_all();
+    let d = t.rx.recv().unwrap();
+    assert!(d.cancelled != (d.ok == 1) && d.errors.is_empty(), "{d:?}");
+    if t.has("gorda") {
+        assert_eq!(t.run(Task::Delete(vec![t.at("gorda")])).ok, 1);
+    }
+    assert!(!t.has("gorda"));
+    #[cfg(unix)]
+    assert!(t.has("fuera/no tocar"));
+}
+
+#[test]
+fn los_temporales_pequeños_tambien_se_retiran() {
+    let t = T::new();
+    let part = t.put("dst/.docfiles-1-2.part", "medio");
+    t.put("diario/trabajos/1-2.txt", &format!("Copiar\n~{}\n", part.display()));
+    orphans(&t.at("diario"));
+    assert!(t.ls("dst").is_empty());
+}
+
+/// Lo que sale de un comprimido bajado de internet lleva el mismo aviso.
+#[test]
+#[cfg(windows)]
+fn el_aviso_de_internet_pasa_a_lo_extraido() {
+    let t = T::new();
+    let z = t.at("bajado.zip");
+    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pruebas/muestras/varias.zip"), &z).unwrap();
+    let mark = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    fs::write(format!("{}:Zone.Identifier", z.display()), mark).unwrap();
+    let a = core_remote::arch::enter(&z).unwrap();
+    let items = core_remote::list(&a).unwrap().iter().map(|i| a.join(&i.name)).collect();
+    let d = t.run(Task::Transfer { kind: Kind::Copy, items, dest: t.at("dst") });
+    assert!(d.errors.is_empty(), "{d:?}");
+    assert_eq!(fs::read_to_string(format!("{}:Zone.Identifier", t.at("dst/f12.txt").display())).unwrap(), mark);
+    assert_eq!(fs::metadata(t.at("dst/f12.txt")).unwrap().modified().unwrap(), core_remote::stat(&a.join("f12.txt")).unwrap().modified.unwrap());
+}

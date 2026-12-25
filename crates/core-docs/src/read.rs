@@ -64,6 +64,8 @@ fn load_picture(src: &str, alt: &str, base: Option<&Path>, lost: &mut Lost) -> O
 }
 
 const MAX_ENTRY: usize = 128 * 1024 * 1024;
+/// The text of a document takes more than ten times its size in memory once read, and a container of a few KB may hold gigabytes of it.
+const MAX_TEXT: usize = 32 * 1024 * 1024;
 /// The most pixels a picture inside a document may have to be carried.
 const MAX_PIXELS: u64 = 60_000_000;
 
@@ -264,7 +266,8 @@ fn zip_read(zip: &mut Zip, name: &str) -> Option<Vec<u8>> {
 }
 
 fn zip_text(zip: &mut Zip, name: &str) -> Option<String> {
-    zip_read(zip, name).map(|b| String::from_utf8_lossy(&b).into_owned())
+    let i = zip.items.iter().find(|i| i.name == name)?;
+    crate::zip::read(&mut zip.data, i, MAX_TEXT).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 fn open_zip(bytes: &[u8]) -> anyhow::Result<Zip> {

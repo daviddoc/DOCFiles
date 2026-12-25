@@ -194,6 +194,14 @@ fn fit(i: DynamicImage, px: u32) -> Option<([usize; 2], Vec<u8>)> {
     Some(([i.width() as usize, i.height() as usize], i.into_raw()))
 }
 
+/// Una foto que entera no cabe en la memoria que se le deja.
+pub fn huge(f: &Path, side: u32) -> Option<What> {
+    let real = image::ImageReader::with_format(BufReader::new(File::open(f).ok()?), ImageFormat::Jpeg).into_dimensions().ok()?;
+    let (size, rgba) = fit(jpeg(f, side)?, side)?;
+    let turned = (size[0] > size[1]) != (real.0 > real.1);
+    Some(What::Image { rgba, size, real: if turned { (real.1, real.0) } else { real }, vector: false })
+}
+
 /// Un JPEG se puede leer ya reducido a la mitad, la cuarta o la octava parte: una foto de 24 megapixeles no llega a ocuparlos nunca.
 fn jpeg(f: &Path, px: u32) -> Option<DynamicImage> {
     let turn = image::codecs::jpeg::JpegDecoder::new(BufReader::new(File::open(f).ok()?)).ok().and_then(|mut d| d.orientation().ok());
@@ -201,6 +209,11 @@ fn jpeg(f: &Path, px: u32) -> Option<DynamicImage> {
     // Con el doble de lo que hace falta, reducirlo despues no deja dientes.
     let side = (px * 2).min(4096) as u16;
     d.read_info().ok()?;
+    // Leido a la octava parte ocupa poco; los progresivos, en cambio, hay que tenerlos enteros.
+    let whole = d.info().map(|i| (u64::from(i.width) * u64::from(i.height), i.coding_process == jpeg_decoder::CodingProcess::DctProgressive))?;
+    if whole.0 > if whole.1 { PIXELS } else { PIXELS * 8 } {
+        return None;
+    }
     d.scale(side, side).ok()?;
     let b = d.decode().ok()?;
     let i = d.info()?;

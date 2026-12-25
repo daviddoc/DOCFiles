@@ -122,6 +122,12 @@ fn find(steps: &[Step]) -> HashMap<(PathBuf, i64), Found> {
     out
 }
 
+/// Devuelve a su sitio lo que se acaba de tirar.
+pub fn put_back(s: &Step) -> io::Result<()> {
+    let Step::Trashed { path, at } = s else { return Ok(()) };
+    restore(path, find(std::slice::from_ref(s)).remove(&(path.clone(), *at)))
+}
+
 fn restore(path: &Path, item: Option<Found>) -> io::Result<()> {
     let item = item.unwrap_or_else(|| Err(io::Error::other("ya no está en la papelera")))?;
     if fs::symlink_metadata(path).is_ok() {
@@ -147,7 +153,7 @@ impl Cx<'_> {
             if protected(p) {
                 return Err(refuse());
             }
-            remove_tree(p)
+            remove_tree(p, cx.p)
         })
     }
 
@@ -215,18 +221,30 @@ impl Cx<'_> {
     }
 }
 
-fn remove_tree(p: &Path) -> io::Result<()> {
+/// Lo borra con todo lo que tenga dentro. Se puede cancelar: lo que aun no se ha borrado se queda.
+fn remove_tree(p: &Path, on: &crate::Progress) -> io::Result<()> {
     let m = fs::symlink_metadata(p)?;
-    let go = || if m.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p).or_else(|e| fs::remove_dir(p).map_err(|_| e)) };
+    // Un enlace a una carpeta no es una carpeta: se quita el enlace.
+    if m.is_dir() {
+        on.check()?;
+        for e in fs::read_dir(p)? {
+            let e = e?;
+            if e.file_type()?.is_dir() {
+                remove_tree(&e.path(), on)?;
+            } else {
+                on.check()?;
+                remove_one(&e.path(), false)?;
+            }
+        }
+    }
+    remove_one(p, m.is_dir())
+}
+
+fn remove_one(p: &Path, dir: bool) -> io::Result<()> {
+    let go = || if dir { fs::remove_dir(p) } else { fs::remove_file(p).or_else(|e| fs::remove_dir(p).map_err(|_| e)) };
     match go() {
         Err(e) if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied => {
-            fn unlock(p: &Path) {
-                sys::writable(p);
-                if fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) {
-                    fs::read_dir(p).into_iter().flatten().flatten().for_each(|e| unlock(&e.path()));
-                }
-            }
-            unlock(p);
+            sys::writable(p);
             go()
         }
         r => r,

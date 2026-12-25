@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use blake3::Hasher;
+use core_remote::guard::Guard;
 use core_remote::arch::{self, is_arch};
 use core_remote::{self as remote, broken, is_remote, Addr, Item, Scheme};
 
@@ -306,6 +307,7 @@ impl Cx<'_> {
         let (packed, files): (Vec<&One>, Vec<&One>) = plan.files.iter().partition(|f| is_arch(&f.src));
         let r = pull(&packed, p, j, &errors);
         let work = || {
+            let _g = Guard::new();
             while let Some(&f) = files.get(next.fetch_add(1, Relaxed)) {
                 match temp_net(f, p, j).and_then(|t| place(&t, &f.dst, false)) {
                     Err(e) if cut(&e) => break,
@@ -561,10 +563,18 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
         p: &'b Progress,
         j: &'b Journal,
         errors: &'b Mutex<Vec<(&'a One, io::Error)>>,
+        /// El aviso de que el archivo comprimido viene de internet, que pasa a lo que lleva dentro.
+        #[cfg(windows)]
+        mark: Option<Vec<u8>>,
     }
     impl Pull<'_, '_> {
         fn land(&self, n: usize, w: File) -> io::Result<()> {
             let (f, t) = (self.files[n], &self.temps[n]);
+            // Antes que la fecha, que si no cambiaria.
+            #[cfg(windows)]
+            if let Some(m) = &self.mark {
+                sys::mark(t, m);
+            }
             if let Some(m) = f.item.modified {
                 let _ = w.set_modified(m);
             }
@@ -610,7 +620,7 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
         let desk = if mine.iter().any(|x| is_remote(&x.2.dst)) { Some(remote::tray()?) } else { None };
         let temps: Vec<PathBuf> = mine.iter().map(|x| temp_in(desk.as_deref().or(x.2.dst.parent()).unwrap_or(Path::new("/")))).collect();
         let want: Vec<(String, u64)> = mine.iter().map(|x| (x.1.clone(), x.2.item.size)).collect();
-        let out = Pull { files: mine.iter().map(|x| x.2).collect(), seen: temps.iter().map(|_| Mutex::default()).collect(), temps, p, j, errors };
+        let out = Pull { files: mine.iter().map(|x| x.2).collect(), seen: temps.iter().map(|_| Mutex::default()).collect(), temps, p, j, errors, #[cfg(windows)] mark: sys::marked(&a) };
         let r = arch::extract(&a, &want, &out);
         if r.is_err() {
             // Los que han llegado ya no se llaman asi.
@@ -669,6 +679,10 @@ fn down(f: &One, t: &Path, p: &Progress, h: &mut Option<Hasher>) -> io::Result<(
             }
         }
     }
+    #[cfg(windows)]
+    if let Some(m) = arch::split(&f.src).and_then(|(a, _)| sys::marked(&a)) {
+        sys::mark(t, &m);
+    }
     if got != f.item.size && !f.item.link {
         return Err(other("ha cambiado en el servidor mientras se copiaba"));
     }
@@ -715,6 +729,7 @@ fn across(f: &One, t: &Path, p: &Progress, h: &mut Option<Hasher>) -> io::Result
     std::thread::scope(|s| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<io::Result<Vec<u8>>>(4);
         s.spawn(move || {
+            let _g = Guard::new();
             let r = remote::get(&f.src, 0, &mut |b| tx.send(Ok(b.to_vec())).map_err(|_| other("el otro lado ha dejado de escribir")));
             // El final tambien se dice: que se acabe el canal sin mas seria un corte.
             let _ = tx.send(r.map(|()| Vec::new()));

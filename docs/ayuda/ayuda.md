@@ -312,8 +312,17 @@ Con uno o varios elegidos. Sin ninguno, las de la carpeta en la que estás. Tamb
 ## General
 El nombre, dónde está, cuánto ocupa, las fechas y el espacio libre del disco. De una carpeta, cuántos archivos tiene y de qué clase.
 
-- «Se abre con» cambia el programa para todos los archivos de ese tipo. En Windows se elige en el cuadro del sistema.
+- «Se abre con» cambia el programa para todos los archivos de ese tipo. Con «Otro programa…» hay más opciones. En Windows se elige en el cuadro del sistema.
 - «Se puede ejecutar como programa» solo está en Linux.
+
+## Se abre con
+Solo en Linux. Los programas que abren ese tipo de archivo, por orden: el primero es el predeterminado y los demás salen en «Abrir con». Vale para todo el escritorio, no solo para DOCFiles.
+
+- Elige uno con [[↑]] y [[↓]]. [[Intro]], o doble clic, lo hace predeterminado; [[Alt+↑]] y [[Alt+↓]] lo mueven; [[Supr]] lo quita de la lista, sin desinstalarlo.
+- En «Añadir», busca entre los programas instalados o escribe una orden, como `gimp -n %f`. `%f` es el archivo.
+- «Volver a lo que trae el sistema» olvida lo que hayas elegido para ese tipo.
+
+![Los programas que abren un tipo de archivo](programas)
 
 ## Permisos
 - **Linux:** elige qué puede hacer el dueño, el grupo y los demás, o marca las casillas una a una. En una carpeta se puede aplicar a todo lo que hay dentro; los enlaces no se tocan. Los discos NTFS, FAT y exFAT no guardan estos permisos.

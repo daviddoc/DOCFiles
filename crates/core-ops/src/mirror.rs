@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
+use core_remote::guard::Guard;
 use core_remote::{self as remote, is_remote};
 
 use crate::compare::{side, Act, Side};
@@ -15,7 +16,7 @@ use crate::journal::Journal;
 use crate::net::{place, temp_net, One};
 use crate::sys::{self, rename_new};
 use crate::transfer::{copy_one, copy_temp, cut, remove_own, Cx, Piece};
-use crate::undo::{to_trash, Step};
+use crate::undo::{put_back, to_trash, Step};
 use crate::{disk, no_trash, valid_name, Progress};
 
 /// Una cosa de la lista, con lo que habia en el destino cuando se miro.
@@ -39,22 +40,23 @@ enum Way {
     Far(One),
 }
 
-/// Copia uno. Lo que sustituye va a la papelera, si alli la hay.
-fn one(w: &Way, replace: bool, p: &Progress, j: &Journal, bin: &Mutex<()>) -> io::Result<Vec<Step>> {
+/// Copia uno. Lo que sustituye va a la papelera, si alli la hay. En `steps`, lo que se podra deshacer, haya ido bien o mal.
+fn one(w: &Way, replace: bool, p: &Progress, j: &Journal, bin: &Mutex<()>, steps: &mut Vec<Step>) -> io::Result<()> {
     let dst = match w {
         Way::Near(f) => &f.dst,
         Way::Far(f) => &f.dst,
     };
     if is_remote(dst) {
         let Way::Far(f) = w else { unreachable!() };
-        return temp_net(f, p, j).and_then(|t| place(&t, dst, replace)).map(|()| Vec::new());
+        return temp_net(f, p, j).and_then(|t| place(&t, dst, replace));
     }
     if !replace {
         match w {
             Way::Near(f) => copy_one(f, p, j)?,
             Way::Far(f) => temp_net(f, p, j).and_then(|t| place(&t, dst, false))?,
         }
-        return Ok(vec![Step::Created(dst.clone())]);
+        steps.push(Step::Created(dst.clone()));
+        return Ok(());
     }
     // Primero la copia entera al lado; el viejo solo se toca cuando el nuevo ya esta completo.
     let link = matches!(w, Way::Near(f) if f.meta.file_type().is_symlink());
@@ -80,16 +82,18 @@ fn one(w: &Way, replace: bool, p: &Progress, j: &Journal, bin: &Mutex<()>) -> io
     if let (Err(_), Some(t)) = (&put, &tmp) {
         remove_own(t);
     }
-    let mut v: Vec<Step> = old.into_iter().collect();
-    if put.is_err() {
-        // Que lo apartado vuelva a su sitio.
-        if let (Err(e), Some(Step::Trashed { path, .. })) = (&put, v.first()) {
-            return Err(io::Error::new(e.kind(), format!("{} (el que había está en la papelera: {})", crate::explain(e), path.display())));
+    if let (Err(e), Ok(s)) = (&put, &old) {
+        // Que lo apartado vuelva a su sitio. Si no se puede, que al menos se pueda deshacer.
+        let _one = bin.lock();
+        if put_back(s).is_err() {
+            steps.push(s.clone());
+            return Err(io::Error::new(e.kind(), format!("{} (el que había está en la papelera: {})", crate::explain(e), dst.display())));
         }
     }
     put?;
-    v.push(Step::Created(dst.clone()));
-    Ok(v)
+    steps.extend(old);
+    steps.push(Step::Created(dst.clone()));
+    Ok(())
 }
 
 impl Cx<'_> {
@@ -219,10 +223,12 @@ impl Cx<'_> {
         let (next, bin, done) = (AtomicUsize::new(0), Mutex::new(()), Mutex::new(Vec::new()));
         let (p, j) = (self.p, self.j);
         let work = || {
+            let _g = Guard::new();
             while let Some((o, w)) = list.get(next.fetch_add(1, Relaxed)) {
-                let r = one(w, o.act == Act::Replace, p, j, &bin);
+                let mut steps = Vec::new();
+                let r = one(w, o.act == Act::Replace, p, j, &bin, &mut steps);
                 let stop = r.as_ref().is_err_and(cut);
-                done.lock().unwrap().push((*o, r));
+                done.lock().unwrap().push((*o, r, steps));
                 if stop {
                     break;
                 }
@@ -234,12 +240,10 @@ impl Cx<'_> {
         });
         let far = is_remote(&first.dst);
         let mut good = Vec::new();
-        for (o, r) in done.into_inner().unwrap() {
+        for (o, r, steps) in done.into_inner().unwrap() {
+            self.steps.extend(steps);
             match r {
-                Ok(steps) => {
-                    self.steps.extend(steps);
-                    good.push(o);
-                }
+                Ok(()) => good.push(o),
                 Err(e) => self.fail(&o.src, &e),
             }
         }

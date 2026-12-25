@@ -15,6 +15,8 @@ pub const SERVE: &str = "--mostrar";
 const NAME: &str = "org.freedesktop.FileManager1";
 const KEY: &str = "inode/directory";
 const HEAD: &str = "[Default Applications]";
+const ADDED: &str = "[Added Associations]";
+const GONE: &str = "[Removed Associations]";
 const ID: &str = "docfiles.desktop";
 const KINDS: &str = "MimeType=inode/directory;";
 /// Lo que DOCFiles sabe abrir por su direccion; lo demas, el escritorio lo pone como si fuera una carpeta.
@@ -35,10 +37,13 @@ fn gone(r: io::Result<()>) -> io::Result<()> {
 
 /// Con que se abre algo de ese tipo segun una de esas listas.
 fn chosen<'t>(t: &'t str, key: &str) -> Option<&'t str> {
+    value(t, HEAD, key)
+}
+fn value<'t>(t: &'t str, head: &str, key: &str) -> Option<&'t str> {
     let mut on = false;
     t.lines().map(str::trim).find_map(|l| {
         if l.starts_with('[') {
-            on = l == HEAD;
+            on = l == head;
         }
         l.split_once('=').filter(|(k, _)| on && k.trim() == key).map(|x| x.1.trim())
     })
@@ -46,11 +51,14 @@ fn chosen<'t>(t: &'t str, key: &str) -> Option<&'t str> {
 
 /// Cambia esa linea. `None`: la quita.
 fn choose(t: &str, key: &str, to: Option<&str>) -> String {
+    change(t, HEAD, key, to)
+}
+fn change(t: &str, head: &str, key: &str, to: Option<&str>) -> String {
     let (mut out, mut on, mut put) = (String::new(), false, to.is_none());
     for l in t.lines() {
         let s = l.trim();
         if s.starts_with('[') {
-            on = s == HEAD;
+            on = s == head;
         }
         if on && s.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
             if let Some(v) = to.filter(|_| !put) {
@@ -63,10 +71,10 @@ fn choose(t: &str, key: &str, to: Option<&str>) -> String {
         out.push('\n');
     }
     if let Some(v) = to.filter(|_| !put) {
-        if out.lines().any(|l| l.trim() == HEAD) {
-            out = out.replacen(HEAD, &format!("{HEAD}\n{key}={v}"), 1);
+        if out.lines().any(|l| l.trim() == head) {
+            out = out.replacen(head, &format!("{head}\n{key}={v}"), 1);
         } else {
-            out += &format!("{}{HEAD}\n{key}={v}\n", if out.is_empty() { "" } else { "\n" });
+            out += &format!("{}{head}\n{key}={v}\n", if out.is_empty() { "" } else { "\n" });
         }
     }
     out
@@ -219,16 +227,61 @@ pub fn switch(on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// El programa con el que se abriran desde ahora los archivos de ese tipo. Los que hubiera quedan detras.
-pub fn set_default(mime: &str, id: &str) -> io::Result<()> {
-    let conf = base("XDG_CONFIG_HOME", ".config").ok_or(io::ErrorKind::NotFound)?;
+/// Las listas del usuario, la que mas manda delante.
+fn lists() -> Option<Vec<PathBuf>> {
+    let conf = base("XDG_CONFIG_HOME", ".config")?;
     let desks = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    let all: Vec<PathBuf> = desks.split(':').filter(|d| !d.is_empty()).map(|d| conf.join(format!("{}-mimeapps.list", d.to_lowercase()))).chain([conf.join("mimeapps.list")]).collect();
-    let read = |f: &PathBuf| std::fs::read_to_string(f).unwrap_or_default();
-    let list = all.iter().find(|f| chosen(&read(f), mime).is_some()).or(all.last()).unwrap();
-    let text = read(list);
-    let rest: String = chosen(&text, mime).unwrap_or("").split(';').filter(|v| !v.is_empty() && *v != id).map(|v| format!("{v};")).collect();
-    write(list, &choose(&text, mime, Some(&format!("{id};{rest}"))))
+    Some(desks.split(':').filter(|d| !d.is_empty()).map(|d| conf.join(format!("{}-mimeapps.list", d.to_lowercase()))).chain([conf.join("mimeapps.list")]).collect())
+}
+
+/// Con que se abren desde ahora los archivos de ese tipo, por orden: el primero es el de siempre. `gone`: los que ya no tienen que salir.
+pub fn set_order(mime: &str, order: &[String], gone: &[String]) -> io::Result<()> {
+    order_in(&lists().ok_or(io::ErrorKind::NotFound)?, mime, order, gone)
+}
+
+fn order_in(all: &[PathBuf], mime: &str, order: &[String], gone: &[String]) -> io::Result<()> {
+    let join = |v: &[String]| Some(v.iter().map(|x| format!("{x};")).collect::<String>()).filter(|v| !v.is_empty());
+    let read = |f: &PathBuf| match std::fs::read_to_string(f) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        r => r,
+    };
+    let texts = all.iter().map(read).collect::<io::Result<Vec<String>>>()?;
+    let mut out: Vec<String> = Vec::new();
+    // Lo que ya se habia quitado sigue quitado.
+    for id in texts.iter().filter_map(|t| value(t, GONE, mime)).flat_map(|v| v.split(';')).chain(gone.iter().map(String::as_str)).filter(|i| !i.is_empty()) {
+        if !order.iter().chain(&out).any(|o| o == id) {
+            out.push(id.into());
+        }
+    }
+    // Todo queda dicho en un solo sitio, el que usan todos los escritorios.
+    for (n, (f, was)) in all.iter().zip(&texts).enumerate() {
+        let last = n + 1 == all.len();
+        let mut t = was.clone();
+        for (head, v) in [(HEAD, order.first().map(|o| format!("{o};"))), (ADDED, join(order)), (GONE, join(&out))] {
+            t = change(&t, head, mime, v.as_deref().filter(|_| last));
+        }
+        if t != *was {
+            write(f, &t)?;
+        }
+    }
+    Ok(())
+}
+
+/// Olvida lo que el usuario haya elegido para ese tipo: vuelve a mandar el sistema.
+pub fn forget_order(mime: &str) -> io::Result<()> {
+    for f in lists().ok_or(io::ErrorKind::NotFound)? {
+        let Ok(was) = std::fs::read_to_string(&f) else { continue };
+        let t = [HEAD, ADDED, GONE].iter().fold(was.clone(), |t, h| change(&t, h, mime, None));
+        if t != was {
+            write(&f, &t)?;
+        }
+    }
+    Ok(())
+}
+
+/// Si alguna lista del usuario habla de ese programa.
+pub fn named(id: &str) -> bool {
+    lists().is_some_and(|v| v.iter().filter_map(|f| std::fs::read_to_string(f).ok()).any(|t| t.split(['=', ';', '\n']).any(|x| x.trim() == id)))
 }
 
 /// Abre con el gestor de antes algo que, por el camino normal, volveria aqui. `false`: que vaya por el camino normal.
@@ -320,6 +373,30 @@ pub fn relay(config: Option<&Path>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_orden_de_los_programas() {
+        let d = std::env::temp_dir().join(format!("orden-{}", std::process::id()));
+        let f = [d.join("kde-mimeapps.list"), d.join("mimeapps.list")];
+        let v = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        let read = |f: &Path| std::fs::read_to_string(f).unwrap();
+        order_in(&f, "a/b", &v("x y"), &[]).unwrap();
+        assert!(!f[0].exists());
+        assert_eq!(read(&f[1]), "[Default Applications]\na/b=x;\n\n[Added Associations]\na/b=x;y;\n");
+        // Lo de los demas tipos no se toca, y lo que mandaba mas deja de hacerlo.
+        write(&f[0], "[Default Applications]\na/b=z;\nc/d=z;\n").unwrap();
+        write(&f[1], "# mio\n[Added Associations]\nc/d=q;\na/b=x;\n\n[Removed Associations]\na/b=w;y;\n").unwrap();
+        order_in(&f, "a/b", &v("y x"), &v("z")).unwrap();
+        assert_eq!(read(&f[0]), "[Default Applications]\nc/d=z;\n");
+        let t = read(&f[1]);
+        assert_eq!((value(&t, HEAD, "a/b"), value(&t, ADDED, "a/b"), value(&t, GONE, "a/b"), value(&t, ADDED, "c/d")), (Some("y;"), Some("y;x;"), Some("w;z;"), Some("q;")));
+        assert!(t.starts_with("# mio\n"));
+        // Quitarlos todos.
+        order_in(&f, "a/b", &[], &v("y x")).unwrap();
+        let t = read(&f[1]);
+        assert_eq!((value(&t, HEAD, "a/b"), value(&t, ADDED, "a/b"), value(&t, GONE, "a/b")), (None, None, Some("w;z;y;x;")));
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn se_pone_y_vuelve_como_estaba() {

@@ -77,7 +77,9 @@ fn main() {
     let Some(begin) = start::begin(own) else { return };
     let draw = start::choose();
     std::panic::set_hook(Box::new(move |p| {
-        if std::thread::current().name() == Some(core_preview::THREAD) {
+        // Los hilos que abre la biblioteca de los comprimidos tambien tienen quien los recoja.
+        let library = p.location().is_some_and(|l| l.file().contains("rarchive"));
+        if std::thread::current().name() == Some(core_preview::THREAD) || core_remote::guard::guarded() || library {
             return;
         }
         start::failed(&p.to_string(), draw);

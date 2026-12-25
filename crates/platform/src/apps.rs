@@ -183,10 +183,13 @@ pub fn programs(p: &Path) -> Vec<Program> {
     let desk: Vec<String> = var("XDG_CURRENT_DESKTOP").unwrap_or_default().split(':').filter(|d| !d.is_empty()).map(|d| format!("{}-mimeapps.list", d.to_lowercase())).collect();
     let lists: Vec<String> = conf_dirs().into_iter().chain(dirs.iter().map(|d| d.join("applications"))).flat_map(|d| desk.iter().map(|n| d.join(n)).chain([d.join("mimeapps.list")]).collect::<Vec<_>>()).filter_map(|f| fs::read_to_string(f).ok()).collect();
     let caches: Vec<String> = dirs.iter().filter_map(|d| fs::read_to_string(d.join("applications/mimeinfo.cache")).ok()).collect();
-    let ids = pick(&mimes(p), &lists, &caches);
+    let kinds = mimes(p);
+    let ids = pick(&kinds, &lists, &caches);
     let mut seen = HashSet::new();
     let first = ids.first().cloned();
-    ids.iter().filter(|i| seen.insert(i.as_str())).filter_map(|i| load(i, &dirs)).filter(|a| !a.hidden || Some(&a.id) == first.as_ref()).filter(|a| a.id != "docfiles.desktop").collect()
+    // Los que no salen en el menu de aplicaciones, solo si alguien los ha puesto aqui: una orden propia, por ejemplo.
+    let put = |id: &str| lists.iter().any(|t| section(t, "Added Associations").any(|x| kinds.iter().any(|k| k == x.0) && x.1.split(';').any(|i| i == id)));
+    ids.iter().filter(|i| seen.insert(i.as_str())).filter_map(|i| load(i, &dirs)).filter(|a| !a.hidden || Some(&a.id) == first.as_ref() || put(&a.id)).filter(|a| a.id != "docfiles.desktop").collect()
 }
 
 /// De que tipo es, como lo llama el sistema.
@@ -194,24 +197,85 @@ pub fn mime(p: &Path) -> String {
     mimes(p).swap_remove(0)
 }
 
-/// Desde ahora, los archivos como ese se abren con ese programa.
-pub fn set_default(p: &Path, a: &Program) -> Result<(), String> {
-    crate::manager::set_default(&mime(p), &a.id).map_err(|e| e.to_string())?;
-    if programs(p).first().map(|x| &x.id) == Some(&a.id) { Ok(()) } else { Err("el escritorio sigue usando otro".into()) }
+/// Con que empiezan los nombres de los accesos que se crean para una orden escrita a mano.
+const OWN: &str = "docfiles-orden-";
+
+fn own_dir() -> PathBuf {
+    data_dirs().swap_remove(0).join("applications")
+}
+
+/// Un programa a partir de una orden: `gimp -n %f`, o solo la ruta de un ejecutable. No se escribe nada hasta que se usa en `set_programs`.
+pub fn custom(line: &str, terminal: bool) -> Result<Program, String> {
+    let line = line.trim();
+    if line.is_empty() || line.contains(['\n', '\r']) {
+        return Err("no dice qué hay que ejecutar".into());
+    }
+    let path = Path::new(line);
+    let mut exec = if path.is_absolute() && path.is_file() { crate::exec_line(path).and_then(|e| e.strip_prefix("Exec=").map(String::from)).ok_or("esa ruta tiene signos que no se pueden escribir")? } else { line.replace('\\', "\\\\") };
+    let w = words(&exec);
+    let cmd = w.first().ok_or("no dice qué hay que ejecutar")?;
+    let found = which(cmd).ok_or_else(|| format!("«{cmd}» no está instalado, o no se puede ejecutar"))?;
+    let mark = |x: &String| ["%f", "%F", "%u", "%U"].iter().any(|m| x.replace("%%", "").contains(m));
+    // Metido en una frase, como en `sh -c "cat %f"`, un archivo con un nombre retorcido podria ejecutar lo que quisiera.
+    if w.iter().any(|x| mark(x) && x.contains(char::is_whitespace)) {
+        return Err("%f no puede ir dentro de unas comillas con más cosas".into());
+    }
+    if !w.iter().any(mark) {
+        exec += " %f";
+    }
+    let name = found.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).take(30).collect();
+    // La misma orden, el mismo nombre.
+    let n = exec.bytes().chain([u8::from(terminal)]).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    let id = format!("{OWN}{safe}-{n:016x}.desktop");
+    Ok(Program { name: if w.len() > 1 { line.into() } else { name.clone() }, icon: name, exec, terminal, file: own_dir().join(&id), hidden: true, id })
+}
+
+/// Los programas que abren los archivos como ese, por orden. `gone`: los que ya no.
+pub fn set_programs(p: &Path, order: &[Program], gone: &[Program]) -> Result<(), String> {
+    let say = |e: std::io::Error| e.to_string();
+    for a in order.iter().filter(|a| a.id.starts_with(OWN) && !a.file.exists()) {
+        fs::create_dir_all(own_dir()).map_err(say)?;
+        let text = format!("[Desktop Entry]\nType=Application\nName={}\nExec={}\nIcon={}\nTerminal={}\nNoDisplay=true\n", a.name.replace('\\', "\\\\"), a.exec, a.icon, a.terminal);
+        fs::write(&a.file, text).map_err(say)?;
+    }
+    let ids = |v: &[Program], own: bool| v.iter().filter(|a| own || !a.id.starts_with(OWN)).map(|a| a.id.clone()).collect::<Vec<_>>();
+    crate::manager::set_order(&mime(p), &ids(order, true), &ids(gone, false)).map_err(say)?;
+    sweep(gone);
+    if programs(p).first().map(|x| &x.id) == order.first().map(|x| &x.id) { Ok(()) } else { Err("el escritorio sigue usando otro".into()) }
+}
+
+/// Olvida lo elegido para ese tipo de archivo.
+pub fn reset_programs(p: &Path) -> Result<(), String> {
+    let was = programs(p);
+    crate::manager::forget_order(&mime(p)).map_err(|e| e.to_string())?;
+    sweep(&was);
+    Ok(())
+}
+
+/// Los accesos nuestros que ya no usa ningun tipo de archivo.
+fn sweep(v: &[Program]) {
+    for a in v.iter().filter(|a| a.id.starts_with(OWN) && !crate::manager::named(&a.id)) {
+        let _ = fs::remove_file(&a.file);
+    }
 }
 
 fn pick(mimes: &[String], lists: &[String], caches: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    // Lo quitado de un tipo tampoco vuelve por los mas generales.
+    let mut gone: Vec<String> = Vec::new();
     for m in mimes {
         let of = |text: &str, sec: &str| section(text, sec).filter(|x| x.0 == m).flat_map(|x| x.1.split(';')).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect::<Vec<_>>();
-        let all = |sec: &str| lists.iter().flat_map(|t| of(t, sec)).collect::<Vec<_>>();
-        let gone = all("Removed Associations");
-        let rest = all("Added Associations").into_iter().chain(caches.iter().flat_map(|t| of(t, "MIME Cache"))).filter(|i| !gone.contains(i));
-        for i in all("Default Applications").into_iter().chain(rest) {
-            if !out.contains(&i) {
+        let cut: Vec<Vec<String>> = lists.iter().map(|t| of(t, "Removed Associations")).collect();
+        // Una lista solo puede quitar lo suyo y lo de las que mandan menos.
+        let all = |sec: &str, own: usize| lists.iter().enumerate().flat_map(|(n, t)| of(t, sec).into_iter().filter(|i| !cut[..n + own].iter().any(|c| c.contains(i))).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let rest = caches.iter().flat_map(|t| of(t, "MIME Cache")).filter(|i| !cut.iter().any(|c| c.contains(i)));
+        for i in all("Default Applications", 0).into_iter().chain(all("Added Associations", 1)).chain(rest) {
+            if !out.contains(&i) && !gone.contains(&i) {
                 out.push(i);
             }
         }
+        gone.extend(cut.into_iter().flatten());
     }
     out
 }
@@ -504,7 +568,20 @@ mod tests {
     fn el_predeterminado_delante_y_los_quitados_fuera() {
         let l = "[Default Applications]\nimage/png=gwenview.desktop;\n[Added Associations]\nimage/png=gimp.desktop;krita.desktop;\n[Removed Associations]\nimage/png=firefox.desktop;\n".to_string();
         let c = "[MIME Cache]\nimage/png=krita.desktop;firefox.desktop;gwenview.desktop;okular.desktop;\n".to_string();
-        assert_eq!(pick(&["image/png".into()], &[l], &[c]), ["gwenview.desktop", "gimp.desktop", "krita.desktop", "okular.desktop"]);
+        assert_eq!(pick(&["image/png".into()], &[l], &[c.clone()]), ["gwenview.desktop", "gimp.desktop", "krita.desktop", "okular.desktop"]);
+        // Lo que quita el usuario no vuelve ni por la lista del sistema ni por un tipo mas general.
+        let user = "[Default Applications]\na/x=uno;\n[Added Associations]\na/x=uno;dos;\n[Removed Associations]\na/x=kate;tres;\n".to_string();
+        let system = "[Default Applications]\na/x=kate;tres;\ntext/plain=kate;vim;\n[Removed Associations]\na/x=dos;\n".to_string();
+        assert_eq!(pick(&["a/x".into(), "text/plain".into()], &[user, system], &[c]), ["uno", "dos", "vim"]);
+    }
+
+    #[test]
+    fn una_orden_propia() {
+        let a = custom("sh -c x\\\\y %f", true).unwrap();
+        assert!(a.terminal && a.id.starts_with(OWN) && a.id == custom("sh -c x\\\\y %f", true).unwrap().id && a.id != custom("sh", true).unwrap().id);
+        assert_eq!((custom(" sh ", false).unwrap().exec.as_str(), custom("sh", false).unwrap().name.as_str()), ("sh %f", "sh"));
+        assert_eq!(custom("sh --file=%u", false).unwrap().exec, "sh --file=%u");
+        assert!(custom("sh -c \"cat %f\"", false).is_err() && custom("no-existe-nada %f", false).is_err() && custom("", false).is_err() && custom("sh\nExec=x", false).is_err());
     }
 
     #[test]

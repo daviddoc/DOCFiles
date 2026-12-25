@@ -199,3 +199,25 @@ pub fn flush(files: &[std::path::PathBuf]) -> io::Result<()> {
         Ok(())
     }
 }
+
+/// Windows apunta junto a lo que se baja de internet de donde viene, y avisa antes de ejecutarlo.
+#[cfg(windows)]
+const ZONE: &str = ":Zone.Identifier";
+#[cfg(windows)]
+fn zone(p: &Path) -> std::ffi::OsString {
+    let mut s = p.as_os_str().to_os_string();
+    s.push(ZONE);
+    s
+}
+#[cfg(windows)]
+pub fn marked(p: &Path) -> Option<Vec<u8>> {
+    if core_remote::is_remote(p) {
+        return None;
+    }
+    fs::read(zone(p)).ok().filter(|b| !b.is_empty() && b.len() < 4096)
+}
+/// En un disco que no sabe guardarlo, se queda sin aviso.
+#[cfg(windows)]
+pub fn mark(p: &Path, m: &[u8]) {
+    let _ = fs::write(zone(p), m);
+}

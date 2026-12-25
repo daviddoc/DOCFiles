@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
+use core_remote::guard::Guard;
 use core_remote::Item;
 
 use crate::journal::Journal;
@@ -164,6 +165,7 @@ impl<'a> Cx<'a> {
         let (next, errors) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
         let (p, j) = (self.p, self.j);
         let work = || {
+            let _g = Guard::new();
             while let Some(f) = plan.files.get(next.fetch_add(1, Relaxed)) {
                 match copy_one(f, p, j) {
                     Err(e) if cut(&e) => break,
