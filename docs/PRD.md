@@ -386,14 +386,14 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 
 | Prueba | Resultado |
 | --- | --- |
-| Windows sin tarjeta gráfica: memoria privada tras toda la prueba | 43 MB. Con DirectX 12 eran 145 |
-| Lo mismo, en iconos con miniaturas y tras ver siete vídeos | 35 y 26 MB. Eran 114 y 107 |
+| Windows sin tarjeta gráfica: memoria privada tras toda la prueba | 45 MB. Con DirectX 12 eran 145 |
+| Lo mismo, en iconos con miniaturas y tras ver siete vídeos | 33 y 25 MB. Eran 114 y 107 |
 | Primer fotograma en Windows | 32 ms |
 | Quieto, en Windows y en Linux | No gasta procesador |
 | Cambios seguidos en una carpeta de 100.000 archivos (Linux, sin tarjeta gráfica) | Una cuarta parte de un núcleo. Era uno y medio |
 | Lo mismo con 5.000 archivos | Menos de medio núcleo. Era 0,8 |
 | Perder la tarjeta gráfica con el programa abierto (simulado) | Sigue, con todas sus imágenes |
-| Tamaño del ejecutable | @LINUX MB en Linux y @WIN MB en Windows, de los 20 previstos |
+| Tamaño del ejecutable | 17,4 MB en Linux y 16,29 MB en Windows, de los 20 previstos |
 
 ### Versión 0.13.1 (auditoría)
 
