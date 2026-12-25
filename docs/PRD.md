@@ -392,7 +392,7 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Word de 337 KB con 127 MB de texto dentro | Un aviso, con 344 MB. Antes, 1,6 GB |
 | SVG con efectos sin fin | Se enseña el código al momento. Antes, 40 segundos |
 | Programa cortado a la fuerza 120 veces al mover, sobrescribir o sincronizar | Ningún archivo perdido ni a medias |
-| Tamaño del ejecutable | @LINUX MB en Linux y @WIN MB en Windows, de los 20 previstos |
+| Tamaño del ejecutable | 17,4 MB en Linux y 19,31 MB en Windows, de los 20 previstos |
 
 ### Versión 0.13.0 (propiedades)
 
