@@ -96,12 +96,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "allocator-api2"
-version = "0.2.22"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
-
-[[package]]
 name = "android-activity"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -596,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "core-audio"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "libc",
  "symphonia",
@@ -605,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "core-docs"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "anyhow",
  "image",
@@ -655,7 +649,7 @@ dependencies = [
 
 [[package]]
 name = "core-meta"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "chrono",
  "image",
@@ -665,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "core-ops"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "blake3",
  "core-meta",
@@ -680,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "core-preview"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "calamine",
  "core-audio",
@@ -702,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "core-remote"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "bzip2",
  "chrono",
@@ -720,7 +714,7 @@ dependencies = [
 
 [[package]]
 name = "core-rename"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "chrono",
  "core-meta",
@@ -731,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "core-search"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "chrono",
  "core-remote",
@@ -740,11 +734,11 @@ dependencies = [
 
 [[package]]
 name = "core-solid"
-version = "0.13.1"
+version = "0.13.2"
 
 [[package]]
 name = "core-vfs"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "core-remote",
  "notify",
@@ -752,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "core-video"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "core-audio",
  "windows",
@@ -931,7 +925,7 @@ dependencies = [
 
 [[package]]
 name = "docfiles"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "bytemuck",
  "chrono",
@@ -943,12 +937,16 @@ dependencies = [
  "core-search",
  "core-vfs",
  "eframe",
+ "egui",
+ "egui-winit",
  "epaint_default_fonts",
  "flate2",
  "platform",
+ "raw-window-handle",
  "serde",
  "toml",
- "wgpu",
+ "windows",
+ "winit",
  "winresource",
 ]
 
@@ -1016,7 +1014,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "pollster",
  "profiling",
  "raw-window-handle",
  "send_wrapper",
@@ -1024,7 +1021,6 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "web-time",
- "wgpu",
  "windows-sys 0.61.2",
  "winit",
 ]
@@ -1558,19 +1554,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpu-allocator"
-version = "0.28.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "51255ea7cfaadb6c5f1528d43e92a82acb2b96c43365989a28b2d44ee38f8795"
-dependencies = [
- "hashbrown 0.16.1",
- "log",
- "presser",
- "thiserror 2.0.21",
- "windows",
-]
-
-[[package]]
 name = "guillotiere"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1611,17 +1594,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
  "foldhash 0.1.5",
-]
-
-[[package]]
-name = "hashbrown"
-version = "0.16.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
-dependencies = [
- "allocator-api2",
- "equivalent",
- "foldhash 0.2.0",
 ]
 
 [[package]]
@@ -2661,15 +2633,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ordered-float"
-version = "5.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "os_pipe"
 version = "1.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2805,7 +2768,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "core-remote",
  "libc",
@@ -2845,12 +2808,6 @@ dependencies = [
  "rustix 1.1.7",
  "windows-sys 0.101.0",
 ]
-
-[[package]]
-name = "pollster"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
 
 [[package]]
 name = "polycool"
@@ -2904,12 +2861,6 @@ name = "ppmd-rust"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4edb17caef3dff99bf51ec861740f49c9f101414b977badc7799eaa8e3f5784c"
-
-[[package]]
-name = "presser"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
 name = "proc-macro-crate"
@@ -2997,12 +2948,6 @@ name = "rand_core"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
-
-[[package]]
-name = "range-alloc"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
 name = "rangemap"
@@ -4452,33 +4397,22 @@ version = "30.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a57452fe453658e141aafdb09de1028afa498805fab518238ddf372a518813ff"
 dependencies = [
- "arrayvec",
- "bit-set",
  "bitflags 2.13.2",
- "bytemuck",
  "cfg-if",
  "cfg_aliases",
- "gpu-allocator",
  "hashbrown 0.17.2",
  "libloading",
  "log",
  "naga",
  "naga-types",
- "once_cell",
- "ordered-float",
- "parking_lot",
  "portable-atomic",
  "portable-atomic-util",
- "profiling",
- "range-alloc",
  "raw-window-handle",
  "renderdoc-sys",
  "static_assertions",
  "thiserror 2.0.21",
  "wgpu-naga-bridge",
  "wgpu-types",
- "windows",
- "windows-core",
 ]
 
 [[package]]

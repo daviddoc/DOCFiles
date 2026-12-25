@@ -16,8 +16,6 @@ pub mod dnd;
 pub mod manager;
 pub mod one;
 pub mod stat;
-#[cfg(windows)]
-pub mod gl;
 #[cfg(target_os = "linux")]
 pub mod portal;
 #[cfg(windows)]

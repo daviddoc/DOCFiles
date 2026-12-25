@@ -1,6 +1,6 @@
 //! La barra de botones de arriba y la ventana para cambiarla.
 
-use eframe::egui::{self, pos2, vec2, Align2, Key, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
+use egui::{self, pos2, vec2, Align2, Key, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
 
 use crate::app::{App, Cmd};
 use crate::config::{Action, ACTIONS};

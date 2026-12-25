@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use core_meta::{Change, Clean, Field, Meta};
 use core_ops::{Bits, Progress, Set, Sums, Task};
 use core_preview::{Details, Sum, KINDS};
-use eframe::egui::{self, pos2, vec2, Button, Color32, Key, Modifiers, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit};
+use egui::{self, pos2, vec2, Button, Color32, Key, Modifiers, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit};
 use platform::apps::Program;
 use platform::stat::Stat;
 

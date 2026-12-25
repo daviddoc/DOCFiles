@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use core_search::{folders, fuzzy, Results, Search};
 use core_vfs::plain;
-use eframe::egui::scroll_area::ScrollSource;
-use eframe::egui::{self, pos2, vec2, Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
+use egui::scroll_area::ScrollSource;
+use egui::{self, pos2, vec2, Align2, FontId, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind, UiBuilder};
 
 use crate::app::{plural, view_act, App, Cmd};
 use crate::config::{Action, ACTIONS};

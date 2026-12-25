@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Color32, Key, Modifiers};
+use egui::{Color32, Key, Modifiers};
 use serde::{Deserialize, Serialize};
 
 use crate::paper::Face;

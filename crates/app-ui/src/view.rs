@@ -5,8 +5,8 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::SystemTime;
 
 use core_vfs::Entry;
-use eframe::egui::scroll_area::ScrollSource;
-use eframe::egui::{
+use egui::scroll_area::ScrollSource;
+use egui::{
     self, pos2, text::LayoutJob, text::TextWrapping, vec2, Align2, Color32, CursorIcon, FontId, Painter, PointerButton, Pos2, Rect, ScrollArea, Sense, Stroke,
     StrokeKind, UiBuilder,
 };

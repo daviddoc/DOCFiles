@@ -2,7 +2,7 @@
 
 use std::io::Read;
 
-use eframe::egui::{self, pos2, vec2, Align2, Key, Rect, Sense, Stroke, StrokeKind};
+use egui::{self, pos2, vec2, Align2, Key, Rect, Sense, Stroke, StrokeKind};
 
 use crate::app::App;
 use crate::view::{line, sans, BG2, DIM, TEXT};

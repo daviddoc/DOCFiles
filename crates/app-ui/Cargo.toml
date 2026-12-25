@@ -14,7 +14,8 @@ core-preview = { path = "../core-preview" }
 core-rename = { path = "../core-rename" }
 core-search = { path = "../core-search" }
 platform = { path = "../platform" }
-eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11"] }
+egui = { version = "0.38", default-features = false, features = ["bytemuck"] }
+raw-window-handle = "0.6"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
@@ -27,7 +28,14 @@ flate2 = "1"
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }
 
-# DirectX 12, para los equipos sin OpenGL 2: muchas maquinas virtuales y el escritorio remoto.
+# En Linux, la ventana y el dibujo los pone eframe, con OpenGL.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11"] }
+
+# En Windows, `run.rs` y `dx.rs`, con Direct3D 11.
 [target.'cfg(windows)'.dependencies]
-eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features"] }
-wgpu = { version = "30", default-features = false, features = ["dx12"] }
+egui-winit = { version = "0.38", default-features = false }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+windows = { version = "0.62", features = [
+    "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging",
+] }

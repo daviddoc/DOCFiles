@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Rect, ScrollArea, Sense, Stroke, UiBuilder};
+use egui::{self, pos2, vec2, Color32, CursorIcon, Rect, ScrollArea, Sense, Stroke, UiBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Cmd};

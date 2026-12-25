@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use core_ops::{Conflict, Kind};
 use core_remote::near::{self, Near};
 use core_remote::{arch, is_remote, is_unc, Addr, Cert, Scheme};
-use eframe::egui::{self, pos2, vec2, Align2, Button, Key, Rect, RichText, Sense, Stroke, TextEdit};
+use egui::{self, pos2, vec2, Align2, Button, Key, Rect, RichText, Sense, Stroke, TextEdit};
 
 use crate::app::{App, Msg};
 use crate::panels::{Clash, Meta, RED};

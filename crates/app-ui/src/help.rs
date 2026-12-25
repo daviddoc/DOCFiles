@@ -5,7 +5,7 @@ use std::io::Read;
 use std::sync::Arc;
 
 use core_preview::{Block, Document, Image, Preview, Span, What};
-use eframe::egui::{self, pos2, vec2, Align, Color32, Key, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextureHandle};
+use egui::{self, pos2, vec2, Align, Color32, Key, Rect, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextureHandle};
 
 use crate::app::App;
 use crate::config::{Action, Config, ACTIONS};
@@ -241,6 +241,10 @@ impl Help {
         if let Some(i) = self.found.get(n) {
             self.to(*i);
         }
+    }
+    #[cfg(windows)]
+    pub fn pictures_lost(&mut self) {
+        self.pics.clear();
     }
     fn pic(&mut self, ctx: &egui::Context, name: &str) -> Option<egui::TextureId> {
         self.pics.entry(name.into()).or_insert_with(|| {

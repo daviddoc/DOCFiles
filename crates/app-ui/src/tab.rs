@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use core_search::Filter;
 use core_vfs::{Changed, Entry, View};
@@ -66,6 +67,8 @@ pub struct Listing {
     pub col: u64,
     pub sub: Option<OsString>,
     pub result: std::io::Result<Vec<Entry>>,
+    /// Lo que ha costado leerla. Las de un servidor no cuentan: esas no avisan de sus cambios.
+    pub took: Duration,
 }
 
 /// Lee carpetas en unos pocos hilos. Cerrar una columna cancela su lectura.
@@ -93,6 +96,7 @@ impl Loader {
                 if r.cancel.load(Relaxed) {
                     continue;
                 }
+                let t = Instant::now();
                 let mut result = match r.had.take() {
                     Some((old, names)) => core_vfs::list_again(&r.dir, r.view, &r.cancel, old, &names),
                     None => core_vfs::list_dir(&r.dir, r.view, &r.cancel),
@@ -100,7 +104,7 @@ impl Loader {
                 if let (Some(only), Ok(v)) = (&r.only, &mut result) {
                     v.retain(|e| e.dir || only(&e.label()));
                 }
-                if !r.cancel.load(Relaxed) && done.send(Listing { col: r.col, sub: r.sub, result }).is_ok() {
+                if !r.cancel.load(Relaxed) && done.send(Listing { col: r.col, sub: r.sub, result, took: if core_remote::is_remote(&r.dir) { Duration::ZERO } else { t.elapsed() } }).is_ok() {
                     wake();
                 }
             });

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use core_preview::pdftext::Word;
 use core_preview::{Block, Preview, Span, What};
-use eframe::egui::text::LayoutJob;
-use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Galley, Painter, Pos2, Rect, Response, Sense, Vec2};
+use egui::text::LayoutJob;
+use egui::{self, pos2, vec2, Color32, CursorIcon, Galley, Painter, Pos2, Rect, Response, Sense, Vec2};
 
 use crate::view::TEXT;
 

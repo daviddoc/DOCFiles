@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use core_preview::pdftext::{self, Word, Words};
 use core_preview::{Eye, How, Names, Player, Preview, Previewer, Raster, Rasters, Sheet, Source, Stage, Sum, Tint, Video, What, KINDS};
 use core_vfs::{Changed, View};
-use eframe::egui::scroll_area::ScrollSource;
-use eframe::egui::text::{LayoutJob, LayoutSection, TextFormat};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, ScrollArea, Sense, Stroke, TextureHandle, UiBuilder, Vec2};
+use egui::scroll_area::ScrollSource;
+use egui::text::{LayoutJob, LayoutSection, TextFormat};
+use egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, ScrollArea, Sense, Stroke, TextureHandle, UiBuilder, Vec2};
 
 use crate::app::plural;
 use crate::mark::{Pen, Sel};

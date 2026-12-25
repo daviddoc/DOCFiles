@@ -1,6 +1,6 @@
 //! Lo de los ajustes que no cabe en una linea: los atajos, los elementos del menu y el tema de iconos.
 
-use eframe::egui::{self, pos2, vec2, Align2, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind};
+use egui::{self, pos2, vec2, Align2, Key, Modifiers, Rect, ScrollArea, Sense, Stroke, StrokeKind};
 
 use crate::app::App;
 use crate::config::{plain, shown, Action, Shortcut, ACTIONS};

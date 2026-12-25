@@ -1,8 +1,8 @@
 //! El dibujo de un documento con formato: titulos, listas, tablas e imagenes.
 
 use core_preview::{Block, Image, Span};
-use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, pos2, vec2, Color32, FontData, FontFamily, FontId, Rect, Sense, Stroke};
+use egui::text::{LayoutJob, TextFormat};
+use egui::{self, pos2, vec2, Color32, FontData, FontFamily, FontId, Rect, Sense, Stroke};
 
 use crate::mark::Pen;
 use crate::preview::Kit;

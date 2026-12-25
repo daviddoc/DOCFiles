@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use core_ops::{no_trash, Act, Diff, Op, Progress, Report, Side, State, Task};
-use eframe::egui::{self, pos2, vec2, Align2, Button, Color32, FontId, Key, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind};
+use egui::{self, pos2, vec2, Align2, Button, Color32, FontId, Key, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind};
 
 use crate::app::{plural, App, Msg};
 use crate::panels::RED;

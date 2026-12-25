@@ -743,7 +743,7 @@ Para llevar tus ajustes a otro equipo, cópialos con el programa cerrado. DOCFil
 # Si algo no va bien
 
 ## No se abre
-Mira si hay un `error.txt` junto a la configuración: dice por qué. En Windows, sin controlador gráfico, DOCFiles prueba solo con DirectX. Para obligarlo, pon la variable `DOCFILES_DIBUJO` a `dx` o a `gl`.
+Mira si hay un `error.txt` junto a la configuración: dice por qué. En Windows, si la tarjeta gráfica falla al abrirse, DOCFiles prueba solo sin ella. Para obligarlo, pon la variable `DOCFILES_DIBUJO` a `dx` o a `gl`.
 
 ## No se ve un PDF o un vídeo
 En Linux instala `poppler-utils` y `ffmpeg`. Si no puedes instalar nada, pon los programas en una carpeta `tools` junto a DOCFiles.

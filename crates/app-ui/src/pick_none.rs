@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Key, Modifiers, Rect};
+use egui::{self, Key, Modifiers, Rect};
 
 use crate::app::App;
 use crate::config::Action;

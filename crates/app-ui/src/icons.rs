@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 
-use eframe::egui::{self, pos2, vec2, Color32, Painter, Rect, Shape, Stroke, StrokeKind, TextureHandle};
+use egui::{self, pos2, vec2, Color32, Painter, Rect, Shape, Stroke, StrokeKind, TextureHandle};
 
 use crate::view::{DIM, TEXT};
 
@@ -127,6 +127,12 @@ impl Icons {
             let s = p.map_or(Slot::None, |(size, rgba)| Slot::Ready(ctx.load_texture("icono", egui::ColorImage::from_rgba_unmultiplied(size, &rgba), egui::TextureOptions::LINEAR)));
             m.insert(k, s);
         }
+    }
+
+    /// Todos: ya no estan en la tarjeta grafica.
+    #[cfg(windows)]
+    pub fn lost(&self) {
+        self.map.borrow_mut().clear();
     }
 
     /// Suelta los grandes: al cambiar de tamaño se piden otros.

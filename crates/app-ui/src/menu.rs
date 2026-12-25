@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use core_remote::arch;
 use core_vfs::SortBy;
-use eframe::egui::{self, pos2, vec2, Align2, Key, Pos2, Rect, Sense, Stroke, StrokeKind};
+use egui::{self, pos2, vec2, Align2, Key, Pos2, Rect, Sense, Stroke, StrokeKind};
 use platform::apps::Program;
 
 use crate::app::{App, Cmd};

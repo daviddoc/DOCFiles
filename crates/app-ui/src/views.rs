@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use core_preview::thumb::{has, Thumbs, Want};
 use core_vfs::{Entry, SortBy};
-use eframe::egui::{
+use egui::{
     self, pos2, scroll_area::ScrollSource, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureHandle,
     UiBuilder,
 };

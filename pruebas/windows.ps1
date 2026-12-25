@@ -1,6 +1,6 @@
 # Abre DOCFiles en el escritorio del servidor de compilacion, lo maneja con el raton y comprueba lo que queda en el disco.
-# «dx»: sin OpenGL, como una maquina virtual. «gl»: con el OpenGL de Mesa, como un equipo con tarjeta grafica.
-param([string]$modo = 'dx')
+# El servidor no tiene tarjeta grafica: dibuja el Direct3D 11 por software de Windows, como en una maquina virtual.
+$modo = 'dx'
 $ErrorActionPreference = 'Stop'
 $out = New-Item -ItemType Directory -Force "salida\$modo"
 $dir = New-Item -ItemType Directory -Force "C:\prueba-$modo"
@@ -8,22 +8,6 @@ Copy-Item target\release\docfiles.exe $dir
 New-Item -ItemType File -Force "$dir\portable.flag" | Out-Null
 # Casi todo se prueba en columnas; las demas vistas, al final.
 Set-Content "$dir\sesion.toml" "[ajustes]`nvista = `"columnas`"" -Encoding ascii
-
-if ($modo -eq 'gl') {
-  # El servidor no tiene tarjeta grafica: Mesa pone el OpenGL. Solo para la prueba, no va con el programa.
-  Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
-  7z x mesa.7z -omesa -y | Out-Null
-  # Trae tambien su propio Direct3D, que se cae al dibujar un PDF y aqui no pinta nada.
-  Copy-Item mesa\x64\*.dll $dir -Exclude d3d*
-} else {
-  # Lo que hacia la 0.1.0 en un equipo asi: cerrarse. Ahora deja escrito por que.
-  $env:DOCFILES_DIBUJO = 'gl'
-  $v = Start-Process "$dir\docfiles.exe" -PassThru
-  $v.WaitForExit(20000) | Out-Null
-  $env:DOCFILES_DIBUJO = $null
-  "Solo con OpenGL: cerrado = $($v.HasExited), codigo = $($v.ExitCode)"
-  Get-Content "$dir\error.txt" -Encoding utf8
-}
 
 $a = New-Item -ItemType Directory -Force "C:\datos-$modo\A"; $b = New-Item -ItemType Directory -Force "C:\datos-$modo\B"
 Set-Content "$a\Año 2026.txt" 'hola'; Set-Content "$a\notas.txt" 'dos'
@@ -252,7 +236,7 @@ Comprobar 'Script desde el menu' ((Get-Content "$a\mios\salida.log" -ErrorAction
 Teclas '^k'; Teclas 'zapatero'; Teclas '{ENTER}'; Start-Sleep 5
 Comprobar 'Script desde Ctrl+K' (@(Get-Content "$a\mios\salida.log" -ErrorAction SilentlyContinue).Count -eq 2)
 # Las opciones de otros programas. La ultima son las propiedades, que abren su ventana en el proceso que pregunta.
-Teclas '+{F10}'; Teclas 'm'; Teclas '{ENTER}'; Start-Sleep 6; Foto '9-menu-windows'; if ($modo -eq 'dx') { Contar -solo }; Teclas '{END}'; Teclas '{ENTER}'; Start-Sleep 9; Foto '9-propiedades'
+Teclas '+{F10}'; Teclas 'm'; Teclas '{ENTER}'; Start-Sleep 6; Foto '9-menu-windows'; Contar -solo; Teclas '{END}'; Teclas '{ENTER}'; Start-Sleep 9; Foto '9-propiedades'
 # Sin ninguna ventana suya, a los cuatro segundos se habria cerrado.
 $prop = @(Get-Process docfiles | Where-Object { $_.Id -ne $p.Id })
 Comprobar 'Opciones del Explorador' ($prop.Count -eq 1)
@@ -267,18 +251,18 @@ Comprobar 'Expulsar un disco' (-not (Test-Path Q:\))
 # Las propiedades: quitar la ubicacion de una foto, y deshacerlo.
 $f2 = New-Item -ItemType Directory -Force "C:\datos-$modo\propias"; Copy-Item pruebas\muestras\con-sitio.jpg $f2
 function Sitio { $i = [System.Drawing.Image]::FromFile("$f2\con-sitio.jpg"); $r = $i.PropertyIdList; $i.Dispose(); $r -contains 2 }
-Teclas '^l'; Teclas "$f2{ENTER}"; Start-Sleep 2; Teclas '{HOME}'; Teclas '%{ENTER}'; Start-Sleep 2; Foto '9-propias-1'; if ($modo -eq 'dx') { Contar -solo }
-Teclas '^{PGDN}'; Start-Sleep 1; Foto '9-propias-2'; if ($modo -eq 'dx') { Contar -solo }
+Teclas '^l'; Teclas "$f2{ENTER}"; Start-Sleep 2; Teclas '{HOME}'; Teclas '%{ENTER}'; Start-Sleep 2; Foto '9-propias-1'; Contar -solo
+Teclas '^{PGDN}'; Start-Sleep 1; Foto '9-propias-2'; Contar -solo
 Teclas '^{PGDN}'; Start-Sleep 1; Foto '9-propias-3'
 $z = New-Object U+Q; [U]::GetClientRect($h, [ref]$z) | Out-Null; $izq = [int](($z.W - [math]::Min($z.W - 24, 640)) / 2); $arr = [int](($z.H - [math]::Min($z.H - 24, 620)) / 2)
-$habia = Sitio; [U]::Click((X ($izq + 26)), (Y ($arr + 348))); if ($modo -eq 'dx') { Contar -solo }
+$habia = Sitio; [U]::Click((X ($izq + 26)), (Y ($arr + 348))); Contar -solo
 Teclas '^{ENTER}'; Start-Sleep 3
 Comprobar 'Quitar la ubicacion de una foto' ($habia -and -not (Sitio))
 Teclas '^z'; Start-Sleep 3; Comprobar 'Deshacerlo' (Sitio)
 Teclas '{HOME}'; Teclas '%{ENTER}'; Start-Sleep 1; Teclas '^a'; Teclas 'con otro nombre.jpg'; Teclas '^{ENTER}'; Start-Sleep 2
 Comprobar 'Cambiar el nombre en las propiedades' (Test-Path "$f2\con otro nombre.jpg")
 # La ayuda: se abre, se busca, se elige todo el texto de una linea y se copia.
-[System.Windows.Forms.Clipboard]::Clear(); Teclas '{F1}'; Teclas 'bandeja'; Foto '9-ayuda'; if ($modo -eq 'dx') { Contar -solo }
+[System.Windows.Forms.Clipboard]::Clear(); Teclas '{F1}'; Teclas 'bandeja'; Foto '9-ayuda'; Contar -solo
 $z = New-Object U+Q; [U]::GetClientRect($h, [ref]$z) | Out-Null; $lado = [int][math]::Min(($z.W - 32) * 0.34, 270)
 [U]::Drag((X (16 + $lado + 30)), (Y 80), (X (16 + $lado + 180)), (Y 82)); [U]::Up(); Teclas '^c'
 Comprobar "Ayuda con F1 ($([System.Windows.Forms.Clipboard]::GetText()))" ([System.Windows.Forms.Clipboard]::GetText() -like '*bandeja*')
@@ -320,9 +304,9 @@ function Cuadro($tipo, $busca, $luego) {
   for ($i = 0; $i -lt 40 -and $q -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $q = [U]::FindWindow('#32770', 'PRUEBA') }
   Start-Sleep 2; [U]::SetForegroundWindow($q) | Out-Null; Start-Sleep 2
   Pulsa '^g'; if ($busca) { Pulsa $busca }
-  Foto "9-cuadro-$tipo"; if ($modo -eq 'dx' -and $tipo -in 'guardar', 'carpeta') { Contar -solo }
+  Foto "9-cuadro-$tipo"; if ($tipo -in 'guardar', 'carpeta') { Contar -solo }
   Pulsa '{ENTER}'; Start-Sleep 2; Foto "9-cuadro-$tipo-despues"
-  if ($modo -eq 'dx' -and $tipo -eq 'guardar') { Contar -solo }
+  if ($tipo -eq 'guardar') { Contar -solo }
   Pulsa $luego; Start-Sleep 2
   $r = "$(Get-Content $sale -Encoding utf8 -ErrorAction SilentlyContinue)"
   if (-not $r) { Contar -solo; $c | Stop-Process -Force }
@@ -346,7 +330,7 @@ if (-not (Test-Path "$a2\del-bloc.txt")) { Contar -solo }
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 Set-Content "$a2\pagina.html" '<title>LLEGADO</title>hola'
 Start-Process msedge "--no-first-run --no-default-browser-check --user-data-dir=$env:TEMP\edge-$modo about:blank"; Start-Sleep 9
-Pulsa '^o'; Start-Sleep 4; Pulsa '^g'; Foto '9-edge'; if ($modo -eq 'dx') { Contar -solo }; Pulsa '{ENTER}'; Start-Sleep 2; Pulsa 'pagina.html{ENTER}'; Start-Sleep 4; Foto '9-edge-despues'
+Pulsa '^o'; Start-Sleep 4; Pulsa '^g'; Foto '9-edge'; Contar -solo; Pulsa '{ENTER}'; Start-Sleep 2; Pulsa 'pagina.html{ENTER}'; Start-Sleep 4; Foto '9-edge-despues'
 $titulo = "$((Get-Process msedge -ErrorAction SilentlyContinue).MainWindowTitle)"
 Comprobar "Ctrl+G en Edge ($($titulo.Trim()))" ($titulo -like '*LLEGADO*')
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
@@ -365,11 +349,23 @@ Start-Sleep 1
 if (Test-Path "$dir\informe.txt") { Get-Content "$dir\informe.txt" -Encoding utf8 } else { 'Sin informe' }
 Comprobar 'Sigue abierto' (-not $p.HasExited)
 $p.Refresh(); "Memoria privada: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
+Start-Sleep 4; $p.Refresh(); $antes = $p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 6; $p.Refresh(); $gasto = $p.TotalProcessorTime.TotalMilliseconds - $antes
+Comprobar "Quieto no gasta procesador ($([int]$gasto) ms en 6 s)" ($gasto -lt 200)
+# Una carpeta con muchos archivos a la que no paran de llegar cambios.
+$mucho = New-Item -ItemType Directory -Force "C:\datos-$modo\mucho"; 1..20000 | ForEach-Object { [IO.File]::WriteAllText("$mucho\archivo $_.txt", '') }
+[U]::SetForegroundWindow($h) | Out-Null; Teclas '^l'; Teclas "$mucho{ENTER}"; Start-Sleep 4; $p.Refresh(); $antes = $p.TotalProcessorTime.TotalMilliseconds
+1..60 | ForEach-Object { [IO.File]::AppendAllText("$mucho\bajando.part", 'x'); Start-Sleep -Milliseconds 100 }
+$p.Refresh(); $gasto = $p.TotalProcessorTime.TotalMilliseconds - $antes; "Con cambios seguidos en 20000 archivos: $([int]$gasto) ms de procesador en 6 s"
 $p.CloseMainWindow() | Out-Null
 Comprobar 'Se cierra bien' ($p.WaitForExit(5000) -and $p.ExitCode -eq 0)
 Comprobar 'Guarda la sesion a su lado' (Test-Path "$dir\sesion.toml")
 Get-Content "$dir\sesion.toml" -Encoding utf8 | Select-String 'menu_visto'
 $ex.Quit()
+# Se pierde la tarjeta grafica (en un equipo de verdad, al actualizar su controlador): tiene que seguir, con todas sus imagenes.
+$env:DOCFILES_PERDER = '1'; $q = Start-Process "$dir\docfiles.exe" "$pwd\pruebas\muestras" -PassThru; Start-Sleep 4; $q.Refresh(); $h = $q.MainWindowHandle
+Teclas '^1'; Start-Sleep 4; [U]::Click(400, 300); Teclas '{HOME}'; Teclas '{RIGHT}'; Start-Sleep 3; Contar -solo
+Comprobar 'Sigue tras perder la tarjeta' (-not $q.HasExited); $env:DOCFILES_PERDER = $null
+$q.CloseMainWindow() | Out-Null; $q.WaitForExit(5000) | Out-Null; if (-not $q.HasExited) { $q.Kill() }
 $texto = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\target\release\docfiles.exe"))
 Comprobar 'No necesita Visual C++' ($texto -notmatch '(?i)vcruntime140|msvcp140')
 "Tamano: $([math]::Round((Get-Item target\release\docfiles.exe).Length / 1MB, 2)) MB"

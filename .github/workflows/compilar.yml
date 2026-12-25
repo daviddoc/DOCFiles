@@ -60,13 +60,12 @@ jobs:
         env:
           DOCFILES_MEDIR: 'C:\'
         run: cargo test --release --locked -p core-search medir -- --ignored --nocapture
-      - name: Prueba sin OpenGL (como una máquina virtual)
+      - name: Los programas del dibujo
         shell: pwsh
-        run: ./pruebas/windows.ps1 dx
-      - name: Prueba con OpenGL
-        if: always()
+        run: ./herramientas/sombras.ps1 -comprobar
+      - name: Prueba en el escritorio
         shell: pwsh
-        run: ./pruebas/windows.ps1 gl
+        run: ./pruebas/windows.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

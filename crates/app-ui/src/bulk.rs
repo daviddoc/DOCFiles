@@ -10,7 +10,7 @@ use chrono::NaiveDateTime;
 use core_ops::Task;
 use core_rename::{Case, Count, File, Part, Place, Row, Side, Step, What, When};
 use core_vfs::{Entry, SortBy, View};
-use eframe::egui::{self, pos2, vec2, Button, ComboBox, DragValue, Key, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit};
+use egui::{self, pos2, vec2, Button, ComboBox, DragValue, Key, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{plural, App, Msg};

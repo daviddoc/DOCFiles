@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use core_ops::Task;
 use core_vfs::SortBy;
-use eframe::egui::{self, pos2, vec2, Align2, Key, Modifiers, Rect, RichText, Sense, Stroke, TextEdit, UiBuilder};
+use egui::{self, pos2, vec2, Align2, Key, Modifiers, Rect, RichText, Sense, Stroke, TextEdit, UiBuilder};
 use platform::portal::{Pick, Picked, Want};
 use serde::{Deserialize, Serialize};
 
