@@ -382,6 +382,16 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.14.1 (teléfono en Windows), con un aparato simulado que contesta con las interfaces de Windows
+
+| Prueba | Resultado |
+| --- | --- |
+| La batería de los servidores, y la del teléfono: bloqueado, listas largas, dejar copias a medias, desenchufarlo | Pasan enteras |
+| En la ventana: bloqueado y desbloqueado, copiar en los dos sentidos, borrar y desenchufar | Funciona |
+| Las piezas de Windows para aparatos portátiles | Están y contestan |
+| Tamaño del ejecutable de Windows | 16,36 MB |
+| Con un teléfono de verdad en Windows | Pendiente del equipo del usuario |
+
 ### Versión 0.14.0 (teléfono en Linux), con un `kmtpd` simulado (`pruebas/telefono.py`)
 
 | Prueba | Resultado |
