@@ -382,6 +382,17 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.15.3 (memoria de lo que se abre y del vídeo)
+
+| Prueba | Resultado |
+| --- | --- |
+| **En el equipo real, Linux:** memoria propia de DOCFiles | 30 MB recién abierto; Dolphin, 40 MB |
+| Lo que se abre desde DOCFiles, con systemd | En su grupo desde antes de empezar, con todo lo que abra (se comprueba en cada compilación) |
+| FFmpeg, imagen de 1080p y de 4K: 16 hilos y 4 hilos | 255 y 167 MB; 577 y 293 MB |
+| 4K HEVC de 10 bits a 21 Mbit/s con 4 hilos, en dos núcleos sin tarjeta gráfica | 9,2 s para 8 s de vídeo; con 16 hilos, 8,3 s |
+| Si la imagen no llega a tiempo durante 2 s | Se quita el tope de hilos y sigue por el mismo punto |
+| Un minuto en pausa | FFmpeg se cierra. Al seguir, el sonido empalma sin repetirse ni saltar |
+
 ### Versión 0.15.2 (la ayuda, al día y a la vista)
 
 | Prueba | Resultado |
@@ -738,6 +749,8 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |
 | En la vista detallada, arrastrar fuera del nombre elige varios en vez de llevarse el archivo | Petición del usuario. Es lo que hace Dolphin |
 | Icono nuevo, con degradado. A 16 y 24 píxeles el trazo se encaja en la cuadrícula | Petición del usuario. `herramientas/icono.py` saca el `.ico` y el `.png` del SVG |
+| Cada programa que se abre va en su propio grupo de systemd | El monitor de KDE le sumaba a DOCFiles su memoria: 201 MB cuando ocupaba 37 |
+| FFmpeg, con 4 hilos como mucho y cerrado tras un minuto en pausa | Petición del usuario: que la vista previa de un vídeo gaste menos |
 | «Ayuda» es el primer grupo de los ajustes | Petición del usuario: que no haga falta conocer `F1` |
 | El ejecutable lleva dentro la página de ayuda entera (28 KB más; las capturas ya iban) | Al actualizar solo cambia el ejecutable, y la página de la carpeta se quedaba antigua |
 | El programa se actualiza desde GitHub, solo si se le pide, y publica lo que llega a `main` | Petición del usuario, como en DOClipboard. Se publica solo lo ya probado en los dos sistemas |

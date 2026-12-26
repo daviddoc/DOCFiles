@@ -360,14 +360,22 @@ fn orders(a: &Program, files: &[PathBuf]) -> Vec<Vec<std::ffi::OsString>> {
         .collect()
 }
 
-fn spawn(v: &[std::ffi::OsString], dir: Option<&Path>) -> Result<(), String> {
+/// `who`: como se llama, para el sistema. Vacio, como el programa que se ejecuta.
+fn spawn(v: &[std::ffi::OsString], dir: Option<&Path>, who: &str) -> Result<(), String> {
     let (cmd, args) = v.split_first().ok_or("no se sabe qué programa es")?;
     let mut c = Command::new(cmd);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
     if let Some(d) = dir.filter(|d| d.is_dir()) {
         c.current_dir(d);
     }
-    let mut c = c.spawn().map_err(|e| format!("{}: {}", cmd.to_string_lossy(), if e.kind() == std::io::ErrorKind::NotFound { "no está instalado".into() } else if e.kind() == std::io::ErrorKind::PermissionDenied { "no tiene permiso para ejecutarse, o el disco en el que está no lo deja".into() } else if e.raw_os_error() == Some(8) { "no es un programa para este equipo".into() } else { e.to_string() }))?;
+    let own = Path::new(cmd).file_name().unwrap_or(cmd).to_string_lossy();
+    let who = match (who, &*own) {
+        // El de su acceso directo, que asi el monitor de KDE le pone su icono.
+        ("", "konsole") => "org.kde.konsole",
+        ("", o) => o,
+        (w, _) => w.trim_end_matches(".desktop"),
+    };
+    let mut c = crate::scope::spawn(&mut c, who).map_err(|e| format!("{}: {}", cmd.to_string_lossy(), if e.kind() == std::io::ErrorKind::NotFound { "no está instalado".into() } else if e.kind() == std::io::ErrorKind::PermissionDenied { "no tiene permiso para ejecutarse, o el disco en el que está no lo deja".into() } else if e.raw_os_error() == Some(8) { "no es un programa para este equipo".into() } else { e.to_string() }))?;
     std::thread::spawn(move || c.wait());
     Ok(())
 }
@@ -379,7 +387,7 @@ pub fn launch(a: &Program, files: &[PathBuf]) -> Result<(), String> {
             let (t, how) = console().ok_or("no se encuentra ninguna terminal")?;
             v.splice(0..0, std::iter::once(t.into_os_string()).chain(how.run.iter().map(Into::into)));
         }
-        spawn(&v, dir)?;
+        spawn(&v, dir, if a.terminal { "" } else { &a.id })?;
     }
     Ok(())
 }
@@ -436,20 +444,20 @@ pub fn run(p: &Path, console_too: bool) -> Result<(), String> {
             let (t, how) = console().ok_or("no se encuentra ninguna terminal")?;
             v.splice(0..0, std::iter::once(t.into_os_string()).chain(how.run.iter().map(Into::into)));
         }
-        return spawn(&v, Some(&home()));
+        return spawn(&v, Some(&home()), "");
     }
     let dir = p.parent();
     // Un guion que no dice con que se ejecuta es del interprete normal.
     let bare = runs(p) == Some(Runs::Script) && !shebang(p);
     if !console_too {
-        return if bare { spawn(&["sh".into(), p.into()], dir) } else { spawn(&[p.into()], dir) };
+        return if bare { spawn(&["sh".into(), p.into()], dir, &p.file_name().unwrap_or_default().to_string_lossy()) } else { spawn(&[p.into()], dir, "") };
     }
     let (t, how) = console().ok_or("no se encuentra ninguna terminal")?;
     let mut v = vec![t.into_os_string()];
     v.extend(how.run.iter().map(Into::into));
     let wait = r#"$0 "$1"; r=$?; printf '\n[Ha terminado con el código %s. Pulsa Intro para cerrar]' "$r"; read -r _"#;
     v.extend(["sh".into(), "-c".into(), wait.into(), if bare { "sh" } else { "env" }.into(), p.into()]);
-    spawn(&v, dir)
+    spawn(&v, dir, "")
 }
 
 /// Abre con su programa un archivo que KDE se niega a abrir porque ademas se puede ejecutar.
@@ -517,7 +525,7 @@ pub fn terminal(dir: &Path) -> Result<(), String> {
             v.push(dir.into());
         }
     }
-    spawn(&v, Some(dir))
+    spawn(&v, Some(dir), "")
 }
 
 #[cfg(test)]

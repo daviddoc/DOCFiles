@@ -248,7 +248,7 @@ pub fn launch(a: &Program, files: &[PathBuf]) -> Result<(), String> {
             c.current_dir(d);
         }
         std::os::unix::process::CommandExt::process_group(&mut c, 0);
-        let mut c = c.spawn().map_err(|e| e.to_string())?;
+        let mut c = crate::scope::spawn(&mut c, &a.name).map_err(|e| e.to_string())?;
         std::thread::spawn(move || c.wait());
     }
     Ok(())
@@ -317,12 +317,12 @@ pub fn run(s: &Script, done: impl FnOnce(Result<(), String>) + Send + 'static) -
         };
         v.extend(["env".into(), var("DOCFILES_CARPETA=", s.dir), var("DOCFILES_OTRO=", s.other), "bash".into(), "-c".into(), wait.into(), "docfiles".into()]);
         v.extend(s.files.iter().map(|f| f.clone().into_os_string()));
-        return spawn(&v, Some(s.dir));
+        return spawn(&v, Some(s.dir), "");
     }
     let mut c = Command::new("bash");
     c.arg("-c").arg(line);
     args(&mut c);
-    let mut c = c.stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut c = crate::scope::spawn(c.stdout(Stdio::null()).stderr(Stdio::piped()), "script").map_err(|e| e.to_string())?;
     std::thread::spawn(move || {
         let mut said = Vec::new();
         if let Some(e) = c.stderr.take() {

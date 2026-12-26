@@ -39,12 +39,29 @@ pub(crate) trait Pictures {
     fn seek(&mut self, at: f64, max: Size) -> Result<(), String>;
     /// `None`: el final.
     fn next(&mut self) -> Result<Option<Frame>, String>;
+    /// No llega a tiempo: que use todo el equipo. `true`: hay algo que cambiar, y se nota desde el proximo `seek`.
+    fn hurry(&mut self) -> bool {
+        false
+    }
+    /// Suelta lo que ocupe. `true`: lo ha hecho, y para seguir hace falta un `seek`.
+    fn rest(&mut self) -> bool {
+        false
+    }
 }
 pub(crate) trait Sounds {
     fn seek(&mut self, at: f64) -> Result<(), String>;
     /// Llena `out`; vacio es el final.
     fn next(&mut self, out: &mut Vec<i16>) -> Result<(), String>;
+    /// Como el de la imagen.
+    fn rest(&mut self) -> bool {
+        false
+    }
 }
+
+/// En pausa, cuanto se tienen abiertos los programas que lo leen.
+const REST: Duration = Duration::from_secs(60);
+/// Cuanto puede ir la imagen por detras antes de darle todo el equipo.
+const LATE: Duration = Duration::from_secs(2);
 
 /// Abre un archivo con lo que haya.
 struct Opener {
@@ -126,6 +143,8 @@ struct Shared {
     news: Condvar,
     stop: AtomicBool,
     volume: AtomicU32,
+    rest: Duration,
+    late: Duration,
     wake: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -144,11 +163,16 @@ impl Drop for Video {
 impl Video {
     /// Empieza a verse en un hueco de `view` puntos. `wake` avisa de cada fotograma y de cada cambio.
     pub fn new(path: &Path, ffmpeg: Option<PathBuf>, volume: f32, view: Size, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with(path, ffmpeg, volume, view, (REST, LATE), wake)
+    }
+    fn with(path: &Path, ffmpeg: Option<PathBuf>, volume: f32, view: Size, (rest, late): (Duration, Duration), wake: impl Fn() + Send + Sync + 'static) -> Self {
         let s = Arc::new(Shared {
             s: Mutex::new(State { playing: true, turn: 1, from: 0.0, base: 0.0, since: None, cap: f64::MAX, view: bound(view), ready: 0, over: (false, false), frame: None, error: None, secs: None }),
             news: Condvar::new(),
             stop: AtomicBool::new(false),
             volume: AtomicU32::new(volume.to_bits()),
+            rest,
+            late,
             wake: Box::new(wake),
         });
         let (t, o) = (s.clone(), Opener { path: path.into(), ffmpeg });
@@ -311,7 +335,9 @@ impl Shared {
                 p.seek(from, view)?;
             }
             let mut first = true;
-            loop {
+            // Desde cuando se para, y desde cuando no llega a tiempo.
+            let (mut idle, mut slow): (Option<Instant>, Option<Instant>) = (None, None);
+            'next: loop {
                 let f = p.next()?;
                 if self.stopped() || self.lock().turn != turn {
                     break;
@@ -334,6 +360,24 @@ impl Shared {
                         if self.stopped() || s.turn != turn {
                             break;
                         }
+                        // Una pausa larga: no se tiene abierto lo que lo lee. Lo que se ve se queda.
+                        if !s.playing {
+                            if idle.get_or_insert_with(Instant::now).elapsed() >= self.rest && p.rest() {
+                                while !s.playing && s.turn == turn && !self.stopped() {
+                                    s = self.news.wait(s).unwrap_or_else(|e| e.into_inner());
+                                }
+                                if s.turn != turn || self.stopped() {
+                                    break;
+                                }
+                                let (at, view) = (s.now(), s.view);
+                                drop(s);
+                                idle = None;
+                                p.seek(at, view)?;
+                                continue 'next;
+                            }
+                        } else {
+                            idle = None;
+                        }
                         // Sin sonido, al seguir tras una pausa echa a andar el reloj.
                         if s.playing && s.since.is_none() && (!audio || s.over.1) {
                             s.since = Some(Instant::now());
@@ -344,6 +388,18 @@ impl Shared {
                         }
                         let nap = if s.since.is_some() { left.clamp(0.001, 0.25) } else { 0.25 };
                         s = self.news.wait_timeout(s, Duration::from_secs_f64(nap)).unwrap_or_else(|e| e.into_inner()).0;
+                    }
+                    // Si lleva un rato asi, es que con lo que tiene no le da.
+                    if s.now() - f.at <= 0.12 {
+                        slow = None;
+                    } else if slow.get_or_insert_with(Instant::now).elapsed() > self.late && s.turn == turn {
+                        slow = None;
+                        if p.hurry() {
+                            let (at, view) = (s.now(), s.view);
+                            drop(s);
+                            p.seek(at, view)?;
+                            continue 'next;
+                        }
                     }
                     // Llega tarde: el siguiente estara mas cerca. Uno de cada tanto se enseña igual, que no parezca parado.
                     if s.now() - f.at > 0.12 && s.frame.as_ref().is_some_and(|l| f.at > l.at && f.at - l.at < 0.4) {
@@ -396,7 +452,21 @@ impl Shared {
                         sent -= (left / 2) as u64;
                         buf = recent.split_off(recent.len() - left);
                         s = self.lock();
-                        s = self.news.wait_while(s, |s| !s.playing && s.turn == turn && !self.stopped()).unwrap_or_else(|e| e.into_inner());
+                        let paused = |s: &mut State| !s.playing && s.turn == turn && !self.stopped();
+                        let (g, t) = self.news.wait_timeout_while(s, self.rest, paused).unwrap_or_else(|e| e.into_inner());
+                        s = g;
+                        if t.timed_out() && p.rest() {
+                            s = self.news.wait_while(s, paused).unwrap_or_else(|e| e.into_inner());
+                            if s.turn == turn && !self.stopped() {
+                                // Detras de lo que ya estaba leido y no se ha oido.
+                                let read = sent + (buf.len() + ahead.as_ref().map_or(0, Vec::len)) as u64 / 2;
+                                p.seek(from + read as f64 / f64::from(RATE))?;
+                                // Tarda en abrirse: lo primero se lee ya, que no se quede sin nada que sonar.
+                                let mut more = Vec::new();
+                                p.next(&mut more)?;
+                                ahead.get_or_insert_with(Vec::new).extend(more);
+                            }
+                        }
                         drop(s);
                     } else {
                         drop(s);

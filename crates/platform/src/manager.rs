@@ -377,7 +377,7 @@ pub fn relay(config: Option<&Path>) -> io::Result<()> {
         if !c.token.is_empty() {
             p.env("XDG_ACTIVATION_TOKEN", &c.token);
         }
-        if let Ok(mut p) = p.spawn() {
+        if let Ok(mut p) = crate::window(&mut p) {
             std::thread::spawn(move || p.wait());
             for _ in 0..100 {
                 std::thread::sleep(Duration::from_millis(100));

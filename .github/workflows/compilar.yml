@@ -124,6 +124,13 @@ jobs:
         env:
           DOCFILES_FTP: 'ftp://ana:clave@127.0.0.1:2123'
           DOCFILES_FTPS: 'ftps://ana:clave@127.0.0.1:2124'
+      - name: Cada programa en su grupo, con systemd de verdad
+        # Dentro de la sesion del usuario, que es donde esta DOCFiles cuando se abre desde el escritorio.
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+          for i in $(seq 20); do systemctl --user is-active basic.target && break; sleep 1; done
+          systemd-run --user --wait --pipe --collect -d -E PATH="$PATH" -E HOME="$HOME" -E DOCFILES_SYSTEMD=1 "$(command -v cargo)" test --locked -p platform scope -- --nocapture
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v4
         with:

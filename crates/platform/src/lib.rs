@@ -19,6 +19,8 @@ pub mod stat;
 pub mod update;
 #[cfg(target_os = "linux")]
 pub mod portal;
+#[cfg(target_os = "linux")]
+mod scope;
 #[cfg(windows)]
 pub mod shell;
 #[cfg(windows)]
@@ -156,7 +158,7 @@ pub fn open(p: &Path) -> Result<(), String> {
     if p.is_dir() && manager::elsewhere(p) {
         return Ok(());
     }
-    let mut c = Command::new("xdg-open").arg(p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("xdg-open: {e}"))?;
+    let mut c = scope::spawn(Command::new("xdg-open").arg(p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()), "xdg-open").map_err(|e| format!("xdg-open: {e}"))?;
     std::thread::spawn(move || c.wait());
     Ok(())
 }
@@ -226,7 +228,8 @@ pub fn play(url: &str, ext: &str) -> bool {
     use std::process::{Command, Stdio};
     let Some(v) = player(ext) else { return false };
     let v: Vec<&str> = v.iter().map(|w| if w == "%u" { url } else { w }).collect();
-    let Ok(mut c) = Command::new(v[0]).args(&v[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
+    let who = v[0].rsplit('/').next().unwrap_or(v[0]);
+    let Ok(mut c) = scope::spawn(Command::new(v[0]).args(&v[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()), who) else { return false };
     std::thread::spawn(move || c.wait());
     true
 }
@@ -235,6 +238,14 @@ pub fn play(url: &str, ext: &str) -> bool {
 pub fn private_bytes() -> Option<u64> {
     let s = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
     Some(s.lines().filter(|l| l.starts_with("Private_")).filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).sum::<u64>() * 1024)
+}
+
+/// Abre otra ventana de DOCFiles.
+pub fn window(c: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    #[cfg(target_os = "linux")]
+    return scope::spawn(c, "docfiles");
+    #[cfg(not(target_os = "linux"))]
+    c.spawn()
 }
 
 /// Acaba el programa, con todo ya guardado.

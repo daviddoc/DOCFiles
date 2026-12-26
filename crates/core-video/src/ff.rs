@@ -110,22 +110,28 @@ pub struct Movie {
     n: u64,
     /// Con ayuda de la tarjeta grafica. Si asi no sale nada, sin ella.
     help: bool,
+    /// Sin limite de hilos. Cada uno guarda sus imagenes: con uno por nucleo, un 4K llega a 600 MB.
+    free: bool,
     max: Size,
 }
 
 const FPS: f64 = 30.0;
+const THREADS: &str = "4";
 
 impl Movie {
     pub fn new(exe: &Path, path: &Path, max: Size) -> Self {
-        Self { exe: exe.into(), path: path.into(), run: None, from: 0.0, n: 0, help: true, max }
+        Self { exe: exe.into(), path: path.into(), run: None, from: 0.0, n: 0, help: true, free: false, max }
     }
     fn go(&mut self) -> Result<(), String> {
         // A ritmo fijo, el numero de fotograma dice su hora. Las medidas las dice cada uno, ya girado si el movil lo grabo de lado.
         let (w, h) = self.max;
         let vf = format!("fps={FPS},scale=w='min({w},iw)':h='min({h},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bilinear");
-        let help: &[&str] = if self.help { &["-hwaccel", "auto"] } else { &[] };
+        let mut help: Vec<&str> = if self.help { vec!["-hwaccel", "auto"] } else { Vec::new() };
+        if !self.free {
+            help.extend(["-threads", THREADS]);
+        }
         self.n = 0;
-        self.run = Some(start(&self.exe, help, &self.path, self.from, &["-map", "0:V:0", "-an", "-sn", "-vf", &vf, "-pix_fmt", "rgba", "-c:v", "pam", "-f", "image2pipe"])?);
+        self.run = Some(start(&self.exe, &help, &self.path, self.from, &["-map", "0:V:0", "-an", "-sn", "-vf", &vf, "-pix_fmt", "rgba", "-c:v", "pam", "-f", "image2pipe"])?);
         Ok(())
     }
 }
@@ -155,6 +161,12 @@ fn pam(r: &mut impl BufRead) -> Option<([usize; 2], Vec<u8>)> {
 }
 
 impl Pictures for Movie {
+    fn hurry(&mut self) -> bool {
+        !std::mem::replace(&mut self.free, true)
+    }
+    fn rest(&mut self) -> bool {
+        self.run.take().is_some()
+    }
     fn seek(&mut self, at: f64, max: Size) -> Result<(), String> {
         (self.from, self.max) = (at, max);
         self.run = None;
@@ -194,6 +206,9 @@ impl Track {
 }
 
 impl Sounds for Track {
+    fn rest(&mut self) -> bool {
+        self.run.take().is_some()
+    }
     fn seek(&mut self, at: f64) -> Result<(), String> {
         self.from = at;
         self.run = None;

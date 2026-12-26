@@ -125,3 +125,74 @@ fn de_principio_a_fin() {
     v.toggle();
     until("otra vez", &|| v.playing() && v.pos() < 1.0 && v.frame().is_some_and(|f| second(&f) == 0));
 }
+
+/// Un FFmpeg que apunta como lo llaman, y que con el tope de hilos da la imagen a dos fotogramas por segundo.
+#[cfg(unix)]
+fn fake(name: &str, slow: bool) -> Option<(PathBuf, PathBuf)> {
+    use std::os::unix::fs::PermissionsExt;
+    let d = std::env::temp_dir().join(format!("docfiles-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let (exe, log) = (d.join("ffmpeg"), d.join("dicho"));
+    let real = ffmpeg()?;
+    let lag = if slow { format!("case \"$*\" in *'-threads 4'*) '{}' \"$@\" | for i in $(seq 40); do head -c 57700; sleep 0.5; done; exit;; esac\n", real.display()) } else { String::new() };
+    std::fs::write(&exe, format!("#!/bin/sh\necho \"$*\" >> '{}'\n{lag}export DOCFILES_FALSO='{}'\nexec '{}' \"$@\"\n", log.display(), exe.display(), real.display())).unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Some((exe, log))
+}
+#[cfg(unix)]
+fn wait(what: &str, secs: u64, f: &dyn Fn() -> bool) {
+    let t = Instant::now();
+    while !f() {
+        assert!(t.elapsed() < Duration::from_secs(secs), "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Si hay abierto alguno de los que ha lanzado ese guion: lleva su carpeta en el entorno.
+#[cfg(target_os = "linux")]
+fn running(x: &Path) -> bool {
+    let mark = format!("DOCFILES_FALSO={}", x.display());
+    std::fs::read_dir("/proc").unwrap().flatten().filter_map(|d| std::fs::read(d.path().join("environ")).ok()).any(|e| String::from_utf8_lossy(&e).contains(&mark))
+}
+
+#[cfg(unix)]
+#[test]
+fn en_pausa_se_cierra_y_sigue_por_donde_iba() {
+    let Some((x, log)) = fake("pausa", false) else { return };
+    let v = Video::with(&sample("colores.mp4"), Some(x.clone()), 0.0, MAX, (Duration::from_millis(400), LATE), || {});
+    wait("empezar", 15, &|| v.pos() > 1.2 && v.frame().is_some());
+    v.toggle();
+    std::thread::sleep(Duration::from_millis(100));
+    let (at, lines) = (v.pos(), || std::fs::read_to_string(&log).unwrap());
+    let before = lines().lines().count();
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(v.frame().is_some() && (v.pos() - at).abs() < 0.01 && lines().lines().count() == before);
+    #[cfg(target_os = "linux")]
+    assert!(!running(&x), "sigue abierto");
+    v.toggle();
+    #[cfg(target_os = "linux")]
+    wait("abrirse", 5, &|| running(&x));
+    wait("seguir", 15, &|| v.pos() > at + 0.5);
+    let f = v.frame().unwrap();
+    assert!(f.at >= at - 0.1 && (f.at - v.pos()).abs() < 0.6, "{} en {}", f.at, v.pos());
+    let said = lines();
+    let again = said.lines().skip(before).find(|l| l.contains("image2pipe")).expect("no se ha vuelto a abrir");
+    let from: f64 = again.split("-ss ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    assert!((from - at).abs() < 0.1, "{from} y {at}");
+    wait("final", 15, &|| !v.playing());
+    assert!(v.error().is_none() && v.pos() > 2.8);
+    std::fs::remove_dir_all(x.parent().unwrap()).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn si_no_llega_a_tiempo_se_quita_el_tope() {
+    let Some((x, log)) = fake("lento", true) else { return };
+    let v = Video::with(&sample("colores.mp4"), Some(x.clone()), 0.0, (160, 90), (REST, Duration::from_millis(500)), || {});
+    wait("final", 25, &|| !v.playing());
+    let said = std::fs::read_to_string(&log).unwrap();
+    let pics: Vec<&str> = said.lines().filter(|l| l.contains("image2pipe")).collect();
+    assert!(pics.len() == 2 && pics[0].contains("-threads 4") && !pics[1].contains("-threads"), "{pics:?}");
+    assert!(v.error().is_none() && v.frame().is_some_and(|f| f.at > 2.5));
+    std::fs::remove_dir_all(x.parent().unwrap()).unwrap();
+}

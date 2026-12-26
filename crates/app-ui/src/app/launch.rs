@@ -182,7 +182,7 @@ impl App {
     /// Otra ventana, con la carpeta en la que se esta.
     pub(super) fn new_window(&mut self) {
         let d = self.tab().dir().to_path_buf();
-        let r = platform::update::exe().and_then(|e| std::process::Command::new(e).arg(crate::start::NEW).arg(d).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn());
+        let r = platform::update::exe().and_then(|e| platform::window(std::process::Command::new(e).arg(crate::start::NEW).arg(d).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())));
         match r {
             Ok(mut c) => drop(std::thread::spawn(move || c.wait())),
             Err(e) => self.note(format!("No se pudo abrir otra ventana: {e}")),

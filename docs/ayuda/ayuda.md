@@ -474,6 +474,8 @@ Arrastra con el ratón y pulsa {{copiar}}. Sirve en texto, código, documentos, 
 @ reproducir
 {{reproducir}} reproduce o para. [[Ctrl+←]] y [[Ctrl+→]] atrasan o adelantan 5 segundos. Hay barra de tiempo y volumen.
 
+Con FFmpeg, tras un minuto en pausa se libera la memoria del vídeo. Al seguir, continúa por el mismo punto.
+
 ## Ver el código
 @ ver_codigo
 En un SVG enseña su código, y en un CSV, su texto. Otra vez vuelve al dibujo o a la cuadrícula.
@@ -578,6 +580,7 @@ Con el menú del botón derecho, si tienes un programa para ello: Ark en Linux, 
 ## Ejecutar programas (Linux)
 - Un programa se ejecuta al abrirlo. Si no tiene permiso, pregunta si dárselo.
 - Con un guion (`.sh` y similares) pregunta si abrirlo, ejecutarlo, o ejecutarlo en una terminal.
+- Lo que abras va aparte: su memoria no cuenta como de DOCFiles en el monitor del sistema, si el equipo usa systemd.
 - Con un acceso directo (`.desktop`), si ejecutarlo o verlo como texto.
 - Los programas de Windows necesitan Wine.
 
