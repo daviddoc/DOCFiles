@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.16.0] - 2026-12-26
+
 ### Nuevas funcionalidades
 
 - **Versiones con número y con notas.** El aviso de la barra de abajo dice qué versión hay. Al pulsar en él, o en Ajustes, «Novedades de la versión nueva», se ve qué trae, de qué día es y cuánto ocupa.
