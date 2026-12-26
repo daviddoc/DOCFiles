@@ -382,6 +382,15 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.15.0 (actualizaciones)
+
+| Prueba | Resultado |
+| --- | --- |
+| Linux (KDE): aviso, descarga, sustituir el ejecutable en marcha y reiniciar | Vuelve a la misma carpeta |
+| Cancelar la descarga a medias, y una descarga cambiada, corta o larga | Sigue la versión de antes, sin restos |
+| Windows, con escritorio: apartar el `.exe`, reiniciar esperando al anterior y borrar el apartado | Pasa en cada compilación (`pruebas/actualizar.ps1`) |
+| Tamaño | 0,4 MB más |
+
 ### Versión 0.14.1 (teléfono en Windows), con un aparato simulado que contesta con las interfaces de Windows
 
 | Prueba | Resultado |
@@ -711,3 +720,4 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | Nuevo apartado de seguridad de los datos | Es el principal riesgo de un gestor de archivos nuevo |
 | Reutilización de módulos de rustyfiles | Solo donde ahorra trabajo de verdad: ver «Código reutilizado» |
 | El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |
+| El programa se actualiza desde GitHub, solo si se le pide, y publica lo que llega a `main` | Petición del usuario, como en DOClipboard. Se publica solo lo ya probado en los dos sistemas |

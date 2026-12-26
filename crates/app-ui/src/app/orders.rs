@@ -208,6 +208,7 @@ impl App {
                 let v = self.chosen().into_iter().map(|x| x.0).collect();
                 self.open_props(v);
             }
+            Action::Update => self.look_updates(true),
             Action::Licences => self.about = Some(crate::about::About::new()),
             Action::Keys => self.tune = Some(crate::tune::Tune::keys()),
             Action::MenuItems => self.tune = Some(crate::tune::Tune::items(self)),

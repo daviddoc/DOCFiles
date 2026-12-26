@@ -35,6 +35,7 @@ mod keys;
 mod launch;
 mod news;
 mod orders;
+pub mod update;
 
 pub use keys::view_act;
 #[cfg(target_os = "linux")]
@@ -51,6 +52,10 @@ pub enum Msg {
     Drives(Vec<Drive>),
     Phones(Vec<core_remote::phone::Phone>),
     Families(Vec<(String, bool)>),
+    /// Si hay una version nueva, y si lo ha preguntado el usuario.
+    Checked(bool, Result<Option<platform::update::New>, String>),
+    /// La version nueva esta puesta en lugar de esta.
+    Updated(Result<PathBuf, String>),
     /// La letra elegida, con su archivo: la de los paneles o la de la interfaz.
     Face(bool, Option<Face>),
     Go { side: usize, path: PathBuf, file: bool },
@@ -263,6 +268,7 @@ pub struct App {
     pub phones: Vec<core_remote::phone::Phone>,
     /// Cuando se probo por ultima vez con un movil bloqueado.
     phone_try: Instant,
+    pub update: update::Update,
     pub menu: Option<crate::menu::Menu>,
     /// Donde esta lo elegido, para abrir ahi el menu.
     pub menu_at: Option<Pos2>,
@@ -408,7 +414,7 @@ impl App {
             cfg.notices.push(e);
             Vec::new()
         });
-        let extra = begin.extra;
+        let (extra, back) = (begin.extra, begin.back);
         if own && !extra {
             std::thread::spawn(core_remote::sweep);
         }
@@ -428,7 +434,8 @@ impl App {
             focus = 0;
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(p.title()));
         }
-        if prefs.abrir_inicio && own && !extra {
+        // Tras actualizar se vuelve a donde se estaba, diga lo que diga el ajuste.
+        if prefs.abrir_inicio && own && !extra && !back {
             // Las pestañas fijadas son para que esten siempre.
             panes.iter_mut().for_each(|p| p.tabs.retain(|t| t.pinned));
             if arg.is_none() || panes.iter().all(|p| p.tabs.is_empty()) {
@@ -523,7 +530,7 @@ impl App {
         let mut a = Self {
             typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
-            drives: Vec::new(), phones: Vec::new(), phone_try: Instant::now(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
+            drives: Vec::new(), phones: Vec::new(), phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
@@ -550,6 +557,9 @@ impl App {
         if let Some(p) = &a.pick {
             a.dnd.parent(&p.p.parent);
             a.frequent.read_only();
+        }
+        if back {
+            a.note(format!("DOCFiles se ha actualizado: {}", platform::update::text()));
         }
         for n in std::mem::take(&mut a.cfg.notices) {
             a.note(n);
@@ -753,6 +763,7 @@ impl App {
         self.watcher.set(watch);
         self.watch_opened();
         self.wait_phone();
+        self.watch_updates();
         self.save(false);
 
         let busy = !self.queue.jobs().is_empty();

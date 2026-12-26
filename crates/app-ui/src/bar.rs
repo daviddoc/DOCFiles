@@ -32,7 +32,7 @@ pub fn tool(a: Action) -> Tool {
         Split | OtherPane | InPane => Tool::Split,
         EditPath => Tool::Text,
         Hidden => Tool::Eye,
-        Reload => Tool::Reload,
+        Reload | Update => Tool::Reload,
         SelectAll => Tool::All,
         Home => Tool::Home,
         Side => Tool::Side,

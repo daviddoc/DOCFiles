@@ -342,7 +342,7 @@ fn handle(m: &Message) -> String {
 fn show(m: Message, p: Pick, out: Sender, open: Open, passed: Passed, config: Option<OsString>) {
     let id = handle(&m);
     let start = || -> io::Result<Child> {
-        let mut c = Command::new(std::env::current_exe()?);
+        let mut c = Command::new(crate::update::exe()?);
         c.arg(PICK).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         if let Some(d) = config.filter(|d| Path::new(d).is_dir()) {
             c.env(CONFIG, d);
@@ -461,8 +461,12 @@ impl Setup {
         };
         write(&f, &prefer(&old))
     }
+    /// La version y el numero de compilacion: con las actualizaciones, la primera puede no cambiar.
+    fn edition() -> String {
+        format!("{}.{}", env!("CARGO_PKG_VERSION"), crate::update::build().unwrap_or(0))
+    }
     fn copy_program(&self) -> io::Result<()> {
-        let (from, to) = (std::env::current_exe()?, self.copy());
+        let (from, to) = (crate::update::exe()?, self.copy());
         if from == to {
             return Ok(());
         }
@@ -470,13 +474,13 @@ impl Setup {
         let tmp = to.with_extension("nuevo");
         std::fs::copy(&from, &tmp)?;
         std::fs::rename(&tmp, &to)?;
-        std::fs::write(to.with_file_name("version"), env!("CARGO_PKG_VERSION"))
+        std::fs::write(to.with_file_name("version"), Self::edition())
     }
     /// Al arrancar una version mas nueva, la copia se pone al dia. Tambien si la configuracion ha cambiado de sitio.
     pub fn refresh(&self, config: Option<&Path>) {
         let was = std::fs::read_to_string(self.copy().with_file_name("version")).unwrap_or_default();
         let n = |v: &str| v.trim().split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
-        if self.service().is_file() && self.portal().is_file() && n(env!("CARGO_PKG_VERSION")) > n(&was) {
+        if self.service().is_file() && self.portal().is_file() && n(&Self::edition()) > n(&was) {
             let _ = self.put(config);
         }
     }

@@ -16,6 +16,7 @@ pub mod dnd;
 pub mod manager;
 pub mod one;
 pub mod stat;
+pub mod update;
 #[cfg(target_os = "linux")]
 pub mod portal;
 #[cfg(windows)]
@@ -89,7 +90,7 @@ fn space(p: &Path) -> (u64, u64) {
 pub fn menu_entry(svg: &str) {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let Some(data) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or(home.map(|h| h.join(".local/share"))) else { return };
-    if let Ok(exe) = std::env::current_exe() {
+    if let Ok(exe) = update::exe() {
         let _ = entry(&data, &exe, svg);
     }
 }

@@ -3,8 +3,8 @@ name: Compilar
 on:
   workflow_dispatch:
   push:
-    # En main no: llega siempre desde una rama ya compilada y probada.
-    branches: ["fase-*"]
+    # Las ramas `fase-*` solo se compilan y se prueban. Lo que llega a `main` ademas se publica, y DOCFiles lo ofrece como actualizacion.
+    branches: ["fase-*", "main"]
     paths: ["crates/**", "Cargo.*", "pruebas/**", ".github/workflows/compilar.yml"]
 
 concurrency:
@@ -81,8 +81,11 @@ jobs:
       - name: El teléfono de mentira en la ventana
         shell: pwsh
         run: |
-          cargo build --locked -p docfiles --features core-remote/pega
+          cargo build --locked -p docfiles --features core-remote/pega,pega
           ./pruebas/telefono.ps1
+      - name: Actualizarse en Windows
+        shell: pwsh
+        run: ./pruebas/actualizar.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -126,3 +129,30 @@ jobs:
         with:
           name: DOCFiles-linux
           path: target/release/docfiles
+
+  publicar:
+    # Solo si todo lo anterior ha ido bien. Una sola release, «ultima», y cada version sustituye a la de antes.
+    if: github.ref == 'refs/heads/main'
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: hecho
+      - name: Publicar en la release «ultima»
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist
+          mv hecho/DOCFiles-linux/docfiles dist/DOCFiles-linux
+          chmod 755 dist/DOCFiles-linux
+          cp hecho/DOCFiles-windows/docfiles.exe dist/DOCFiles.exe
+          mv hecho/DOCFiles-windows hecho/DOCFiles
+          (cd hecho && zip -qr ../dist/DOCFiles-windows.zip DOCFiles)
+          herramientas/publicar.sh dist/DOCFiles-linux linux
+          herramientas/publicar.sh dist/DOCFiles.exe windows
+          gh release upload ultima dist/DOCFiles-windows.zip --clobber

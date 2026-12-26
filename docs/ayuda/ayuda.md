@@ -710,9 +710,23 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 | --- | --- |
 | Gestor de archivos predeterminado | Solo en Linux. Mira «Gestor de archivos predeterminado (Linux)» |
 | Abrir y guardar con la ventana de DOCFiles | Solo en Linux. Mira «Usar la ventana de DOCFiles (Linux)» |
+| Versión instalada | Mira «Actualizar DOCFiles». Al pulsarla se copia |
+| Buscar actualizaciones | Si hay una nueva, aquí pone «Actualizar y reiniciar» |
+| Mirar al abrir DOCFiles si hay una versión nueva | Quítalo si no quieres que se conecte a GitHub |
 | Comprobar cada copia leyéndola de nuevo (tarda más) | Mira «Comprobar las copias» |
 | Color de realce y otras cosas: abrir config.toml | Mira «Color y otras cosas» |
 | Licencias de lo que lleva dentro el programa | La lista entera |
+
+## Actualizar DOCFiles
+@ actualizaciones
+Al abrirlo, y al volver a él si han pasado más de 6 horas, DOCFiles mira si hay una versión nueva. Si la hay, lo dice en la barra de abajo. **No se actualiza hasta que pulsas «Actualizar y reiniciar».** La equis quita el aviso hasta la siguiente.
+
+- Descarga el programa, comprueba que ha llegado bien, lo cambia y vuelve a abrirse con tus pestañas. Tus ajustes no se tocan.
+- Con una copia en marcha no se reinicia: espera a que acabe.
+- Para mirarlo en el momento, «Buscar actualizaciones», en Ajustes o con {{ordenes}}.
+- La versión que tienes está en Ajustes. Si pone «compilación local», no la ha hecho GitHub y no se actualiza: descarga una de la página del programa.
+- Si dice que no se puede escribir en la carpeta, mueve DOCFiles a una tuya, como Descargas o tu carpeta personal.
+- Las ventanas que abras con «Ventana nueva» siguen con la versión de antes hasta que las cierres.
 
 ## La barra de botones
 @ botones
@@ -754,7 +768,7 @@ Todos están en la carpeta del programa o en la de configuración:
 | `frecuentes.txt` | Las carpetas y archivos que más usas |
 | `equipos.txt` | Dónde estaba cada equipo de la red |
 
-Para llevar tus ajustes a otro equipo, cópialos con el programa cerrado. DOCFiles no envía nada a Internet.
+Para llevar tus ajustes a otro equipo, cópialos con el programa cerrado. DOCFiles no envía tus datos a Internet. Solo mira en GitHub si hay una versión nueva, y se puede quitar.
 
 # Si algo no va bien
 

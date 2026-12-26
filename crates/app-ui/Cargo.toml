@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Para las pruebas: buscar las actualizaciones en otro sitio.
+pega = ["platform/pega"]
+
 [dependencies]
 bytemuck = "1"
 core-vfs = { path = "../core-vfs" }

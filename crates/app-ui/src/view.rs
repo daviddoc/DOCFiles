@@ -636,6 +636,7 @@ impl App {
             let g = p.text(pos2(right, y), Align2::RIGHT_CENTER, s, sans(12.5), DIM);
             right = g.left() - 14.0;
         }
+        right = self.update_bar(ui, r, right);
         let (_, cut) = line(&p, pos2(r.left() + 12.0, y), &self.status, sans(12.5), DIM, right - r.left() - 12.0);
         if cut {
             ui.interact(r.with_max_x(right), ui.scope_id().with("estado"), Sense::hover()).on_hover_text(&self.status);
@@ -693,7 +694,7 @@ impl App {
             egui::Frame::new().fill(BG2).stroke(Stroke::new(1.0, LINE)).inner_margin(12.0).show(ui, |ui| {
                 ui.set_width(270.0);
                 let mb = |b: u64| format!("{:.0} MB", b as f64 / 1048576.0);
-                ui.label(format!("DOCFiles {}{}", env!("CARGO_PKG_VERSION"), if self.cfg.portable { ", portable" } else { "" }));
+                ui.label(format!("DOCFiles {}{}", platform::update::text(), if self.cfg.portable { ", portable" } else { "" }));
                 let dim = |s: String| egui::RichText::new(s).size(12.0).color(DIM);
                 ui.label(dim(format!("Primer fotograma: {:.0} ms", self.first_ms.unwrap_or(0.0))));
                 ui.label(dim(format!("Memoria privada: {}", self.memory.map_or("?".into(), mb))));

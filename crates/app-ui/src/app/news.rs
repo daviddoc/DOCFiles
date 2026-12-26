@@ -40,6 +40,8 @@ impl App {
                 Msg::Families(v) => self.families = v,
                 Msg::Face(list, f) => self.set_font(list, f),
                 Msg::Drives(d) => self.drives = d,
+                Msg::Checked(asked, r) => self.updates_checked(asked, r),
+                Msg::Updated(r) => self.updated(r),
                 Msg::Phones(v) => {
                     // Al darle permiso en su pantalla vuelve a conectarse: lo que estuviera esperando se lee otra vez.
                     let ids = |v: &[core_remote::phone::Phone]| v.iter().map(|p| (p.host.clone(), p.id.clone())).collect::<Vec<_>>();

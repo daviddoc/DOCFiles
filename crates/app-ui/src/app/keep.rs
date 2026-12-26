@@ -66,7 +66,7 @@ impl App {
         let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "-".into());
         let mut s = format!(
             "INFORME DOCFILES {}\nSistema: {} {} | escritorio: {} | sesión: {} | GPU: {}\nEscala: {}\nPortable: {}\nArrastre del sistema: {}\nPrimer fotograma: {:.0} ms\nMemoria privada: {}\n",
-            env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, env("XDG_CURRENT_DESKTOP"), env("XDG_SESSION_TYPE"), self.gpu,
+            platform::update::text(), std::env::consts::OS, std::env::consts::ARCH, env("XDG_CURRENT_DESKTOP"), env("XDG_SESSION_TYPE"), self.gpu,
             self.ctx.pixels_per_point(), if self.cfg.portable { "sí" } else { "no" }, self.dnd.error().map_or("sí".into(), |e| format!("NO ({e})")),
             self.first_ms.unwrap_or(0.0), platform::private_bytes().map_or("?".into(), |m| format!("{:.0} MB", m as f64 / 1048576.0)),
         );

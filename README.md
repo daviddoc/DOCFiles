@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.14.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.15.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -11,6 +11,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Propiedades (`Alt+Intro`) de uno o varios archivos: permisos, dueño, programas con los que se abren y en qué orden, datos de fotos, música, vídeos, PDF y documentos, y huellas para comprobar descargas.
 - Quitar la ubicación y los datos personales de fotos y documentos, muchos a la vez, sin perder calidad.
 - Ayuda dentro del programa con `F1`, con buscador, capturas y tus propios atajos. Se abre por lo que estés haciendo.
+- Se actualiza solo cuando se lo pides: avisa si hay una versión nueva, la descarga, la comprueba y vuelve a abrirse donde estabas.
 - El móvil por USB, en Windows y en Linux con KDE: sale en Dispositivos, y se mira y se copia como una carpeta más.
 - En KDE puede ser el gestor de archivos predeterminado: se pone y se quita en los ajustes.
 - En Windows, `Ctrl+G` sobre el cuadro de abrir o guardar de otro programa lo lleva a una de tus carpetas.
@@ -310,6 +311,27 @@ Se cambian en los ajustes (`Ctrl+,`, «Atajos de teclado»): `Intro` y la combin
 ## Modo portable
 
 Si junto al ejecutable hay un archivo `portable.flag` o `config.toml`, todo se guarda ahí. Si no, en `~/.config/docfiles` (Linux) o `%APPDATA%\DOCFiles` (Windows).
+
+## Actualizaciones
+
+La última versión está siempre en la [release «ultima»](https://github.com/daviddoc/DOCFiles/releases/tag/ultima). No se acumulan: cada una sustituye a la anterior.
+
+**La primera vez** se descarga a mano. En Windows, `DOCFiles-windows.zip`, que trae la carpeta portable. En Linux, `DOCFiles-linux`; hay que darle permiso para ejecutarse (`chmod +x DOCFiles-linux`) y se puede cambiar de nombre.
+
+**Después**, al abrir DOCFiles, y al volver a su ventana si han pasado más de 6 horas, se mira si hay una más nueva. Si la hay, sale en la barra de abajo con «Actualizar y reiniciar». Nunca se actualiza sin pedirlo. Se puede buscar a mano, y quitar la comprobación, en Ajustes, «Actualizaciones». Ahí está también la versión instalada: `0.15.0 · compilación N · commit`, o `compilación local` si no la ha hecho GitHub. Una local no se actualiza.
+
+Al actualizar:
+
+1. Descarga el ejecutable nuevo en la misma carpeta, como `.DOCFiles.nuevo`. Si ahí no se puede escribir, lo dice y no hace nada más.
+2. Comprueba que el tamaño y el SHA-256 son los publicados.
+3. Lo pone en lugar del que hay, con el mismo nombre. En Linux le da permiso de ejecución y lo cambia aunque esté en marcha. En Windows, el que está en marcha se aparta como `.exe.old`, y se borra al abrir el nuevo.
+4. Abre el nuevo con `--esperar` y el número del proceso anterior, que se cierra. El nuevo espera hasta 15 segundos a que termine, y vuelve a tus pestañas.
+
+Los ajustes y lo demás no se tocan. Con una copia en marcha no se reinicia. Las ventanas abiertas con «Ventana nueva» siguen con la versión de antes hasta que se cierran. Si DOCFiles es el cuadro de abrir y guardar en Linux, su copia se pone al día sola. La página `ayuda.html` de la carpeta no cambia; la ayuda de dentro del programa, sí.
+
+**Cómo se publica.** `.github/workflows/compilar.yml` compila y prueba las ramas `fase-*` y `main`. Solo lo que llega a `main`, y solo si pasan todas las pruebas de los dos sistemas, se publica con `herramientas/publicar.sh`: `DOCFiles-linux`, `DOCFiles.exe`, un `.json` de cada uno (versión, compilación, commit, fecha, tamaño y SHA-256) y el ZIP de Windows. Si solo cambia la documentación, no se publica nada.
+
+**Lo que protege.** La conexión es HTTPS con GitHub, y el SHA-256 detecta una descarga dañada o a medias. No hay una firma propia: quien pudiera escribir en el repositorio podría publicar lo que quisiera.
 
 ## Compilar
 

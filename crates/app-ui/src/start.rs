@@ -44,6 +44,8 @@ pub struct Begin {
     pub ear: Option<Ear>,
     /// Una ventana de mas: empieza con una sola pestaña, y las suyas no se recuerdan.
     pub extra: bool,
+    /// Se vuelve a abrir despues de actualizarse.
+    pub back: bool,
 }
 
 /// `None`: ya lo enseña la ventana que habia.
@@ -52,6 +54,11 @@ pub fn begin(own: bool) -> Option<Begin> {
         return Some(Begin::default());
     }
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let back = args.first().is_some_and(|a| a == platform::update::WAIT);
+    if back {
+        // Ya ha esperado, en `main`. Detras va el numero del proceso.
+        args.drain(..args.len().min(2));
+    }
     let extra = args.first().is_some_and(|a| a == NEW);
     if extra {
         args.remove(0);
@@ -65,11 +72,14 @@ pub fn begin(own: bool) -> Option<Begin> {
     }
     let call = Call { open, show: Vec::new(), token };
     if extra {
-        return Some(Begin { call, ear: None, extra });
+        return Some(Begin { call, ear: None, extra, back });
     }
     match platform::one::first(crate::config::place().0.as_deref(), &call) {
         First::Sent => None,
-        First::Alone(ear) => Some(Begin { call, ear, extra }),
+        First::Alone(ear) => {
+            platform::update::clean();
+            Some(Begin { call, ear, extra, back })
+        }
     }
 }
 
@@ -104,11 +114,11 @@ pub fn soft() -> bool {
 /// Anota el fallo y, si aun no se veia nada, prueba sin la tarjeta grafica o avisa.
 pub fn failed(what: &str) {
     let f = crate::config::place().0.unwrap_or_else(std::env::temp_dir).join("error.txt");
-    let _ = std::fs::write(&f, format!("DOCFiles {} ({})\n{what}\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS));
+    let _ = std::fs::write(&f, format!("DOCFiles {} ({})\n{what}\n", platform::update::text(), std::env::consts::OS));
     eprintln!("{what}");
     #[cfg(windows)]
     if !STARTED.load(std::sync::atomic::Ordering::Relaxed) {
-        if let (Ok(e), None) = (std::env::current_exe(), std::env::var_os(VAR)) {
+        if let (Ok(e), None) = (platform::update::exe(), std::env::var_os(VAR)) {
             if std::process::Command::new(e).args(std::env::args_os().skip(1)).env(VAR, SOFT).spawn().is_ok() {
                 return;
             }

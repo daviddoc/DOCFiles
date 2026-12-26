@@ -195,7 +195,7 @@ impl Setup {
         if self.renew() {
             self.tell();
         }
-        let (Ok(exe), Ok(t)) = (std::env::current_exe(), std::fs::read_to_string(self.service())) else { return };
+        let (Ok(exe), Ok(t)) = (crate::update::exe(), std::fs::read_to_string(self.service())) else { return };
         let was = t.lines().find_map(|l| l.strip_prefix("Exec='")?.strip_suffix(&format!("' {SERVE}"))).map(|e| e.replace("'\\''", "'"));
         if was.is_some_and(|w| Path::new(&w) != exe && !Path::new(&w).exists()) {
             if let Ok(l) = Self::line(&exe) {
@@ -224,7 +224,7 @@ impl Setup {
 pub fn switch(on: bool) -> Result<(), String> {
     let s = Setup::new().ok_or("no se sabe cuál es la carpeta personal")?;
     if on {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = crate::update::exe().map_err(|e| e.to_string())?;
         // El del sistema, si no se habia elegido ninguno.
         let sys = s.other().map(|a| a.id);
         s.put(&exe, sys.as_deref()).map_err(|e| {
@@ -371,7 +371,7 @@ pub fn relay(config: Option<&Path>) -> io::Result<()> {
         if crate::one::send(dir.as_deref(), &c).is_ok() {
             return;
         }
-        let Ok(exe) = std::env::current_exe() else { return };
+        let Ok(exe) = crate::update::exe() else { return };
         let mut p = Command::new(exe);
         p.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         if !c.token.is_empty() {

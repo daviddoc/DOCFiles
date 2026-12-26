@@ -35,6 +35,9 @@ enum Set {
     MenuItems,
     Scripts,
     Licences,
+    Build,
+    Check,
+    AutoCheck,
     Keys,
     FoundDirs,
     Hidden,
@@ -117,6 +120,15 @@ impl App {
             r.push(yes(Set::Manager, "Otros programas", "Gestor de archivos predeterminado", self.manager));
             r.push(yes(Set::Portal, "Otros programas", "Abrir y guardar con la ventana de DOCFiles", self.portal));
         }
+        if !self.picking() {
+            let u = &self.update;
+            let (what, state) = match (&u.ready, &u.new) {
+                (Some(_), _) => ("Reiniciar con la versión nueva", String::new()),
+                (_, Some(n)) => ("Actualizar y reiniciar", format!("compilación {}", n.compilacion)),
+                _ => ("Buscar actualizaciones", u.said.clone()),
+            };
+            r.extend([(Set::Build, "Actualizaciones", "Versión instalada".into(), Val::Open(platform::update::text())), (Set::Check, "Actualizaciones", what.into(), Val::Open(state)), yes(Set::AutoCheck, "Actualizaciones", "Mirar al abrir DOCFiles si hay una versión nueva", self.prefs.actualizaciones)]);
+        }
         r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new())), (Set::Licences, "Lo demás", "Licencias de lo que lleva dentro el programa".into(), Val::Open(String::new()))]);
         r
     }
@@ -159,6 +171,7 @@ impl App {
             Set::LastCol => self.last_col ^= true,
             Set::SideLook => p.vista_previa_lado ^= true,
             Set::Minis => p.miniaturas ^= true,
+            Set::AutoCheck => p.actualizaciones ^= true,
             Set::FarMinis => p.miniaturas_red ^= true,
             Set::Mode => {
                 let i = MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0) as i32;
@@ -185,6 +198,12 @@ impl App {
             }
             #[cfg(target_os = "linux")]
             Set::Theme => self.tune = Some(Tune::themes(&self.prefs)),
+            Set::Build => {
+                self.ctx.copy_text(platform::update::text());
+                self.note("Versión copiada");
+            }
+            Set::Check if self.update.new.is_some() || self.update.ready.is_some() => self.update_now(),
+            Set::Check => self.look_updates(true),
             Set::Buttons => self.open_bar(),
             Set::MenuItems => self.tune = Some(Tune::items(self)),
             Set::Scripts => self.editor = Some(Default::default()),

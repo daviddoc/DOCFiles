@@ -44,6 +44,8 @@ fn main() {
     if platform::shell_menu::serve() {
         return;
     }
+    // Recien actualizado: antes de nada, que acabe el de antes.
+    platform::update::wait();
     let t0 = std::time::Instant::now();
     start::memory();
     // El que atiende a los demas programas, sin ventana; y el que enseña la suya para uno.

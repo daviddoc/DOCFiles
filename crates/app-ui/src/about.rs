@@ -53,7 +53,7 @@ impl App {
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
             p.rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
-            line(&p, pos2(r.left() + 14.0, r.top() + 18.0), &format!("DOCFiles {}: licencias", env!("CARGO_PKG_VERSION")), sans(13.5), TEXT, 400.0);
+            line(&p, pos2(r.left() + 14.0, r.top() + 18.0), &format!("DOCFiles {}: licencias", platform::update::text()), sans(13.5), TEXT, 400.0);
             p.text(pos2(r.right() - 14.0, r.top() + 18.0), Align2::RIGHT_CENTER, "Esc: cerrar", sans(12.0), DIM);
             let p = p.with_clip_rect(list);
             let first = (a.off / ROW) as usize;
