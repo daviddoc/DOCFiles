@@ -8,7 +8,7 @@ Descomprime la carpeta donde quieras y abre `docfiles` (en Windows, `docfiles.ex
 
 - En Linux, la primera vez se añade él solo al menú de aplicaciones, con su icono. Si luego mueves la carpeta, ábrelo desde el sitio nuevo y el acceso se corrige.
 - Hacen falta Windows 10 u 11 de 64 bits, o Linux de 64 bits.
-- Para cambiar de versión, sustituye el ejecutable. Tu configuración se queda.
+- Las versiones nuevas se ponen desde el propio programa: «Actualizar y reiniciar», en la barra de abajo. Tu configuración se queda.
 - Se le puede pasar una carpeta o una dirección al abrirlo: `docfiles /home/ana/Documentos` o `docfiles smb://nas`. Se abre en una pestaña más.
 
 ## Llevarlo en una memoria USB
@@ -143,7 +143,8 @@ Enseña o esconde los archivos ocultos en todas las carpetas. El buscador hace l
 ## Elegir varios
 @ seleccionar_todo
 - [[Ctrl]] y clic añade o quita uno. [[Mayús]] y clic, o [[Mayús]] y flechas, elige un tramo.
-- En las vistas de lista e iconos, arrastra un recuadro desde un hueco. Con [[Ctrl]] se suma a lo que ya había.
+- Con el ratón, arrastra un recuadro desde un hueco en las vistas detallada, de lista y de iconos. Con [[Ctrl]] se suma a lo que ya había.
+- En la detallada también vale empezar en la misma fila, a la derecha del nombre. Para arrastrar los archivos, tira del nombre o del icono.
 - {{seleccionar_todo}} elige todo lo que se ve. Con un filtro puesto, solo lo filtrado.
 
 ## Filtrar la carpeta
@@ -203,7 +204,8 @@ En los dos buscadores, sin cerrarlos:
 | Tecla | Qué hace |
 | --- | --- |
 | [[Intro]] / [[Ctrl+Intro]] | Abrirlo / verlo en su carpeta |
-| [[Tab]] | Pasar del texto a la lista, y al revés |
+| [[Tab]] | Pasar del texto a la lista, y al revés. Al volver, el texto queda marcado, para escribir otra cosa |
+| [[↑]], en el primero de la lista | Volver al texto |
 | [[Espacio]], en la lista | Vista previa |
 | {{copiar}} / {{cortar}} | Copiarlo o cortarlo |
 | {{pegar}} | Pegar archivos en esa carpeta o, si es un archivo, en la suya |
@@ -556,6 +558,7 @@ En Linux, un vídeo de un servidor se abre en tu reproductor sin traerlo antes, 
 ## Entrar en un ZIP
 Los ZIP, 7Z, RAR, CBZ, CBR, CB7 y TAR (también con GZ, BZ2, XZ y ZST) se abren como carpetas con [[Intro]], doble clic o la flecha derecha. Dentro puedes filtrar, buscar, ver con [[Espacio]] y sacar archivos copiando o arrastrando.
 
+- Se nota que estás dentro por el icono del comprimido en la pestaña y en la ruta, la línea ámbar y «Solo lectura».
 - Son de solo lectura: no se puede meter, borrar ni cambiar nada dentro.
 - Si tiene contraseña, la pide y la recuerda hasta cerrar el programa.
 - Arrastrar a otro programa llega hasta 300 MB. Para más, sácalo antes a una carpeta.
@@ -773,7 +776,7 @@ Para llevar tus ajustes a otro equipo, cópialos con el programa cerrado. DOCFil
 # Si algo no va bien
 
 ## No se abre
-Mira si hay un `error.txt` junto a la configuración: dice por qué. En Windows, si la tarjeta gráfica falla al abrirse, DOCFiles prueba solo sin ella. Para obligarlo, pon la variable `DOCFILES_DIBUJO` a `dx` o a `gl`.
+Mira si hay un `error.txt` junto a la configuración: dice por qué. En Windows, si la tarjeta gráfica falla al abrirse, DOCFiles prueba solo sin ella. Para obligarlo, pon la variable `DOCFILES_DIBUJO` a `procesador`.
 
 ## No se ve un PDF o un vídeo
 En Linux instala `poppler-utils` y `ffmpeg`. Si no puedes instalar nada, pon los programas en una carpeta `tools` junto a DOCFiles.

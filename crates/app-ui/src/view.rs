@@ -13,6 +13,7 @@ use egui::{
 
 use crate::app::{plural, App, Cmd};
 use crate::config::Action;
+use crate::panels::AMBER;
 use crate::tab::{name_of, Column, Mode, PaneLayout, TabGroup};
 
 pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
@@ -41,7 +42,8 @@ pub fn style(ctx: &egui::Context, accent: Color32) {
     v.selection.bg_fill = accent.gamma_multiply(0.6);
     v.extreme_bg_color = BG;
     // Esquinas rectas y foco del color elegido, tambien en cuadros y botones.
-    v.selection.stroke = Stroke::new(1.0, accent);
+    // Egui escribe con el lo que esta marcado: aclarado, para que se lea sobre su propio fondo.
+    v.selection.stroke = Stroke::new(1.0, accent.lerp_to_gamma(Color32::WHITE, 0.5));
     v.menu_corner_radius = 0.into();
     v.window_corner_radius = 0.into();
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
@@ -246,11 +248,17 @@ impl App {
             p.vline(tr.right() - 0.5, tr.y_range(), Stroke::new(1.0, LINE));
             let title = t.title();
             let color = if on { TEXT } else { DIM };
+            let ark = crate::icons::arch(t.dir());
             if t.pinned {
                 let short: String = title.chars().filter(|c| c.is_alphanumeric()).take(2).collect();
-                p.text(tr.center(), Align2::CENTER_CENTER, if short.is_empty() { "/" } else { &short }, sans(13.0), color);
+                p.text(tr.center(), Align2::CENTER_CENTER, if short.is_empty() { "/" } else { &short }, sans(13.0), if ark.is_some() { AMBER } else { color });
             } else {
-                line(&p, pos2(tr.left() + 10.0, tr.center().y), &title, sans(13.0), color, tr.width() - 34.0);
+                let mut x = 10.0;
+                if let Some(i) = ark.filter(|_| tr.width() > 50.0) {
+                    self.icons.draw(&p, pos2(tr.left() + 17.0, tr.center().y), 16.0, i, false);
+                    x = 30.0;
+                }
+                line(&p, pos2(tr.left() + x, tr.center().y), &title, sans(13.0), color, tr.width() - x - 24.0);
                 if tr.width() > 50.0 {
                     let cr = Rect::from_center_size(pos2(tr.right() - 14.0, tr.center().y), vec2(20.0, 20.0));
                     let c = ui.interact(cr, id.with("cerrar"), Sense::click());
@@ -320,11 +328,27 @@ impl App {
         let p = ui.painter().with_clip_rect(r);
         let dir = self.layout.group(side).tab().dir().to_path_buf();
         let parts: Vec<std::path::PathBuf> = std::iter::successors(Some(dir), |d| core_vfs::up(d)).collect();
+        // Dentro de un comprimido: cual es, y que ahi no se cambia nada.
+        let ark = crate::icons::arch(&parts[0]);
+        // El trozo que es el archivo mismo.
+        let root = parts.iter().rposition(|a| core_remote::arch::is_arch(a));
+        let mut room = r.width() - 24.0;
+        if ark.is_some() {
+            p.hline(r.x_range(), r.bottom() - 1.0, Stroke::new(2.0, AMBER.gamma_multiply(0.75)));
+            let g = p.layout_no_wrap("Solo lectura".into(), sans(12.0), AMBER);
+            // En un panel muy estrecho hace mas falta la ruta.
+            if r.width() > 320.0 {
+                let b = Rect::from_min_size(pos2(r.right() - g.size().x - 22.0, r.top()), vec2(g.size().x + 22.0, r.height() - 2.0));
+                room -= b.width();
+                p.galley(pos2(b.left() + 10.0, (b.center().y - g.size().y / 2.0).round()), g, AMBER);
+                ui.interact(b, ui.scope_id().with(("lectura", side)), Sense::hover()).on_hover_text("Estás dentro de un archivo comprimido. Puedes ver, abrir y copiar fuera lo que tiene, pero no cambiarlo");
+            }
+        }
         // De derecha a izquierda: si no cabe todo, se ven las ultimas carpetas.
-        let widths: Vec<f32> = parts.iter().map(|a| p.layout_no_wrap(name_of(a), sans(12.5), DIM).size().x + 16.0).collect();
+        let widths: Vec<f32> = parts.iter().enumerate().map(|(i, a)| p.layout_no_wrap(name_of(a), sans(12.5), DIM).size().x + if Some(i) == root { 36.0 } else { 16.0 }).collect();
         let mut shown = 0;
         let mut total = 6.0;
-        while shown < parts.len() && (shown == 0 || total + widths[shown] < r.width() - 24.0) {
+        while shown < parts.len() && (shown == 0 || total + widths[shown] < room) {
             total += widths[shown];
             shown += 1;
         }
@@ -336,7 +360,13 @@ impl App {
         for i in (0..shown).rev() {
             let sr = Rect::from_min_size(pos2(x, r.top()), vec2(widths[i], r.height() - 1.0));
             let resp = ui.interact(sr, ui.scope_id().with(("trozo", side, i)), Sense::click());
-            line(&p, pos2(x + 4.0, r.center().y), &name_of(&parts[i]), sans(12.5), if i == 0 || resp.hovered() { TEXT } else { DIM }, r.right() - x);
+            let mut at = x + 4.0;
+            let mut color = if i == 0 || resp.hovered() { TEXT } else { DIM };
+            if let (true, Some(k)) = (Some(i) == root, &ark) {
+                self.icons.draw(&p, pos2(at + 8.0, r.center().y), 16.0, k.clone(), false);
+                (at, color) = (at + 20.0, AMBER);
+            }
+            line(&p, pos2(at, r.center().y), &name_of(&parts[i]), sans(12.5), color, r.left() + 6.0 + room - at);
             x += widths[i];
             if i > 0 {
                 let c = pos2(x - 5.0, r.center().y);

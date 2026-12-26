@@ -382,6 +382,15 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.15.1 (comprimidos a la vista, selección con ratón e icono)
+
+| Prueba | Resultado |
+| --- | --- |
+| Buscador: `Tab` y `↑` vuelven al texto, con todo marcado, en `Ctrl+F` y `Ctrl+Mayús+F`; lo escrito justo detrás lo sustituye | Funciona. Antes el foco volvía, pero no se dibujaba hasta la tecla siguiente |
+| Vista detallada: recuadro desde una fila o desde un hueco, sumar con `Ctrl`, y seguir al llegar al borde (301 archivos) | Funciona |
+| Arrastrar varios desde el nombre | Igual que antes |
+| Marcas de comprimido en detallada, columnas, dos pestañas y dos paneles | Se ven |
+
 ### Versión 0.15.0 (actualizaciones)
 
 | Prueba | Resultado |
@@ -720,4 +729,6 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | Nuevo apartado de seguridad de los datos | Es el principal riesgo de un gestor de archivos nuevo |
 | Reutilización de módulos de rustyfiles | Solo donde ahorra trabajo de verdad: ver «Código reutilizado» |
 | El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |
+| En la vista detallada, arrastrar fuera del nombre elige varios en vez de llevarse el archivo | Petición del usuario. Es lo que hace Dolphin |
+| Icono nuevo, con degradado. A 16 y 24 píxeles el trazo se encaja en la cuadrícula | Petición del usuario. `herramientas/icono.py` saca el `.ico` y el `.png` del SVG |
 | El programa se actualiza desde GitHub, solo si se le pide, y publica lo que llega a `main` | Petición del usuario, como en DOClipboard. Se publica solo lo ya probado en los dos sistemas |

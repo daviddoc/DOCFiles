@@ -274,7 +274,7 @@ impl App {
             }
         }
 
-        let bg = bare(ui, list, side, 0, col, if mode == Mode::Detail { Sense::click() } else { Sense::click_and_drag() }, &mut self.cmds, accent);
+        let bg = bare(ui, list, side, 0, col, Sense::click_and_drag(), &mut self.cmds, accent);
         let n = col.entries.len();
 
         // Las medidas de cada vista: cuantos por linea, y donde va cada uno.
@@ -343,7 +343,7 @@ impl App {
         }
         col.off = col.off.clamp(0.0, max_off);
 
-        // El recuadro para elegir varios.
+        // El recuadro para elegir varios. Lo que empieza en una fila de la detallada se sabe al dibujarla, mas abajo.
         let origin = if across { list.min - vec2(col.off, 0.0) } else { list.min - vec2(0.0, col.off) };
         let mut band = None;
         if bg.drag_started_by(egui::PointerButton::Primary) {
@@ -389,6 +389,7 @@ impl App {
 
         let clip = list.intersect(area);
         let mut rename = None;
+        let mut begin = None;
         let mut pics = Vec::new();
         col.off = scroll(ui, (col_id, mode), list, across, content, col.off, |ui, o| {
             for i in seen {
@@ -422,6 +423,8 @@ impl App {
                 let color = if gone { DIM.gamma_multiply(0.7) } else { TEXT };
                 let editing = self.input.as_ref().is_some_and(|x| x.col == col_id && x.from.as_ref() == Some(&e.name));
                 let mut cut = false;
+                // Hasta donde llega lo que se arrastra: el icono y el nombre.
+                let mut grip = rr.right();
                 if mode == Mode::Icons {
                     let c = pos2(rr.center().x, rr.top() + 6.0 + pic / 2.0);
                     let tex = if mini && !e.dir && has(e.name.as_ref()) { self.minis.get(want(e, &col.dir), true) } else { None };
@@ -470,7 +473,11 @@ impl App {
                     if editing {
                         rename = Some(Rect::from_min_max(pos2(x - 5.0, rr.top() + 1.0), pos2(end.max(x + 170.0), rr.top() + 1.0)).with_max_y(rr.bottom() - 1.0));
                     } else {
-                        cut = line(&p, pos2(x, y), &label, font.clone(), color, end - x - 8.0).1;
+                        let (w, short) = line(&p, pos2(x, y), &label, font.clone(), color, end - x - 8.0);
+                        cut = short;
+                        if mode == Mode::Detail {
+                            grip = x + w + 6.0;
+                        }
                     }
                     if mode == Mode::Detail {
                         let mut a = end;
@@ -492,7 +499,13 @@ impl App {
                 if e.dir {
                     self.targets.push((vis, path));
                 }
-                acts(ui, &resp, side, 0, i, col, sel, true, true, &mut self.cmds);
+                // Desde lo vacio de la fila no se arrastra el archivo: se eligen varios, como en Dolphin.
+                let from = ui.input(|i| i.pointer.press_origin()).filter(|p| p.x > grip && resp.drag_started_by(egui::PointerButton::Primary));
+                if from.is_some() {
+                    begin = from;
+                } else {
+                    acts(ui, &resp, side, 0, i, col, sel, true, true, &mut self.cmds);
+                }
                 if cut && !busy {
                     resp.on_hover_text(label);
                 }
@@ -511,6 +524,12 @@ impl App {
                 ui.painter().with_clip_rect(clip).rect(b.translate(o.to_vec2()), 0.0, accent.gamma_multiply(0.15), Stroke::new(1.0, accent), StrokeKind::Inside);
             }
         });
+
+        if let Some(p) = begin {
+            let base = if ui.input(|i| i.modifiers.command) { col.sel.clone() } else { BTreeSet::new() };
+            self.band = Some(Band { col: col_id, from: p - origin.to_vec2(), base });
+            ui.ctx().request_repaint();
+        }
 
         // Ctrl y la rueda.
         let over = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| list.contains(p));

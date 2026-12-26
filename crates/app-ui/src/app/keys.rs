@@ -351,10 +351,12 @@ impl App {
                     egui::Event::Key { key, pressed, modifiers, .. } if self.finder_wants(modifiers, key, list, empty) => {
                         if pressed {
                             eat = key == Key::Space;
+                            // Si vuelve al texto, lo que se escriba detras espera a que lo tenga.
+                            let back = list && (key == Key::Tab || key == Key::ArrowUp && self.finder.as_ref().is_some_and(|f| f.sel == 0));
                             // Tambien vale si el espacio llega en este mismo fotograma.
                             list |= matches!(key, Key::ArrowDown | Key::ArrowUp | Key::PageDown | Key::PageUp | Key::Tab);
                             // Estas cierran o cambian el cuadro: lo que venga detras, para el fotograma siguiente.
-                            later = matches!(key, Key::Enter | Key::Escape) || matches!(self.cfg.action(modifiers, key), Some(Action::Jump | Action::Search | Action::Commands | Action::SearchIn));
+                            later = back || matches!(key, Key::Enter | Key::Escape) || matches!(self.cfg.action(modifiers, key), Some(Action::Jump | Action::Search | Action::Commands | Action::SearchIn));
                             self.keys.push(Press::Key(modifiers, key));
                         }
                     }

@@ -51,7 +51,7 @@ pub struct Finder {
     items: Vec<Item>,
     /// Con que texto se hizo `items`.
     made: Option<String>,
-    sel: usize,
+    pub sel: usize,
     /// El usuario ha movido la seleccion: hay que respetarla cuando lleguen mas resultados.
     moved: bool,
     reveal: bool,
@@ -357,7 +357,9 @@ impl App {
         let last = f.items.len().saturating_sub(1);
         f.sel = match k {
             Key::ArrowDown => (f.sel + 1).min(last),
-            Key::ArrowUp => f.sel.saturating_sub(1),
+            // Por encima del primero esta el texto.
+            Key::ArrowUp if f.sel == 0 => return if f.list { self.finder_text() },
+            Key::ArrowUp => f.sel - 1,
             Key::PageDown => (f.sel + ROWS - 1).min(last),
             Key::PageUp => f.sel.saturating_sub(ROWS - 1),
             Key::Enter => {
@@ -376,14 +378,28 @@ impl App {
                 self.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("buscar-al-final"), ()));
                 return;
             }
+            Key::Tab if f.list => return self.finder_text(),
             Key::Tab => {
-                f.list = !f.list && !matches!(f.mode, Mode::Commands | Mode::Places) && !f.items.is_empty();
+                f.list = !matches!(f.mode, Mode::Commands | Mode::Places) && !f.items.is_empty();
                 return;
             }
             _ => return,
         };
         (f.moved, f.reveal) = (true, true);
         f.list = !matches!(f.mode, Mode::Commands | Mode::Places) && !f.items.is_empty();
+    }
+
+    /// De la lista al texto, con todo marcado: lo siguiente que se escriba lo sustituye.
+    fn finder_text(&mut self) {
+        let Some(f) = &mut self.finder else { return };
+        f.list = false;
+        let id = egui::Id::unique("buscar");
+        let mut st = egui::TextEdit::load_state(&self.ctx, id).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(f.text.chars().count()))));
+        st.store(&self.ctx, id);
+        self.ctx.memory_mut(|m| m.request_focus(id));
+        // Con esta tecla no cambia nada mas: sin pedirlo, no se veria hasta la siguiente.
+        self.ctx.request_repaint();
     }
 
     /// Si una tecla es de la lista, o cambia de modo, y no del texto que se escribe.
@@ -495,12 +511,14 @@ impl App {
                 resp.surrender_focus();
             } else if !resp.has_focus() {
                 resp.request_focus();
+                ui.ctx().request_repaint();
             }
             if std::mem::take(&mut f.fresh) {
                 let mut st = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
                 let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(f.text.chars().count()));
                 st.cursor.set_char_range(Some(all));
                 st.store(ui.ctx(), resp.id);
+                ui.ctx().request_repaint();
             }
             let mut list = Rect::from_min_size(pos2(r.left(), r.top() + 38.0), vec2(w, rows as f32 * ROW));
             if show {
@@ -600,7 +618,9 @@ impl App {
                 }
                 right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), DIM).left() - 14.0;
             }
-            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Places { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { if f.list || f.text.is_empty() {
+            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Places { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { if f.list {
+                "Tab: al texto   Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
+            } else if f.text.is_empty() {
                 "Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
             } else {
                 "Tab: a la lista   Intro: abrir   Ctrl+Intro: en su carpeta"

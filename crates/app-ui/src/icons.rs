@@ -96,6 +96,12 @@ pub struct Icons {
     got: Receiver<(Key, Option<Pixels>)>,
 }
 
+/// El del comprimido en el que esta esa carpeta.
+pub fn arch(dir: &std::path::Path) -> Option<Icon> {
+    let (f, _) = core_remote::arch::split(dir)?;
+    Some(of(&crate::tab::name_of(&f), false))
+}
+
 impl Icons {
     /// `theme`: la carpeta del tema elegido. `None`: el del escritorio.
     pub fn new(ctx: &egui::Context, theme: Option<String>) -> Rc<Self> {

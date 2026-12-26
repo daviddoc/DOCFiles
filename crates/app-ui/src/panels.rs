@@ -13,6 +13,8 @@ use crate::preview::Look;
 use crate::tab::name_of;
 use crate::view::{date, line, sans, size, BG, BG2, DIM, HOVER, LINE, TEXT};
 
+/// Lo que esta dentro de un comprimido.
+pub const AMBER: Color32 = Color32::from_rgb(0xFB, 0xBF, 0x24);
 pub const RED: Color32 = Color32::from_rgb(0xF8, 0x71, 0x71);
 
 #[derive(Clone, Copy, Default)]

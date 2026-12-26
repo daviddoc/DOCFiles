@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.15.0 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.15.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -110,6 +110,7 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 
 `Intro`, doble clic o la flecha derecha entran en el archivo. Dentro se puede filtrar, buscar, ver con `Espacio`, y sacar cosas copiando y pegando o arrastrando, también a otros programas (hasta 300 MB cada vez; para más, sácalo a una carpeta).
 
+- Dentro, la pestaña y la ruta llevan el icono del comprimido, y la ruta, una línea ámbar y «Solo lectura».
 - Es de solo lectura: todavía no se puede meter, borrar ni cambiar nada dentro.
 - Si tiene contraseña, la pide, y la recuerda hasta cerrar el programa.
 - Los enlaces no se sacan, y lo que intente escribirse fuera de su carpeta no aparece.
@@ -176,7 +177,7 @@ Muchos servidores FTP ponen a cada archivo la fecha en que se subió. Por eso, s
 
 Cada carpeta recuerda la vista que se elige en ella. Las demás se abren en la detallada, o en la que se ponga en los ajustes. Desde las columnas se sigue en columnas al entrar y al subir.
 
-El tamaño de los iconos se cambia con `Ctrl` y la rueda, con `Ctrl` y `+` o `-`, o con el mando de abajo a la derecha. En lista e iconos se pueden elegir varios arrastrando un recuadro desde un hueco.
+El tamaño de los iconos se cambia con `Ctrl` y la rueda, con `Ctrl` y `+` o `-`, o con el mando de abajo a la derecha. Se pueden elegir varios arrastrando un recuadro desde un hueco; en la detallada, también desde la misma fila, a la derecha del nombre (del nombre o del icono se arrastran los archivos).
 
 Las miniaturas se guardan solo en la memoria, y solo las de lo que se ve y poco más. En Linux se aprovechan las que ya hayan hecho Dolphin u otros programas, y en Windows, las del Explorador. En los servidores vienen quitadas, porque para hacerlas hay que traer cada foto entera; se activan en los ajustes, y nunca se hacen de los vídeos.
 
@@ -299,7 +300,7 @@ En `Ctrl+F` y `Ctrl+P`, con lo elegido:
 | Tecla | Acción |
 | --- | --- |
 | `Intro` / `Ctrl+Intro` | Abrirlo / verlo en su carpeta |
-| `Tab` | Pasar del texto a la lista, y al revés |
+| `Tab` | Pasar del texto a la lista, y al revés. Al volver, el texto queda marcado. También se vuelve con `↑` en el primero |
 | `Espacio`, en la lista | Vista previa |
 | `Ctrl+C` / `Ctrl+X` | Copiarlo o cortarlo |
 | `Ctrl+V` | Pegar archivos en la carpeta elegida o, si es un archivo, en la suya |
