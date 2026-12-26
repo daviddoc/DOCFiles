@@ -382,6 +382,13 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.15.2 (la ayuda, al día y a la vista)
+
+| Prueba | Resultado |
+| --- | --- |
+| `ayuda.html` y `LICENCIAS.txt` antiguos junto al programa | Se ponen al día al abrir. Si no están, no se crean; si no son de DOCFiles, no se tocan |
+| Ayuda desde los ajustes: abrirla, «Primeros pasos» y «Todos los atajos» | Funciona, y al cerrarla se vuelve a los ajustes |
+
 ### Versión 0.15.1 (comprimidos a la vista, selección con ratón e icono)
 
 | Prueba | Resultado |
@@ -731,4 +738,6 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |
 | En la vista detallada, arrastrar fuera del nombre elige varios en vez de llevarse el archivo | Petición del usuario. Es lo que hace Dolphin |
 | Icono nuevo, con degradado. A 16 y 24 píxeles el trazo se encaja en la cuadrícula | Petición del usuario. `herramientas/icono.py` saca el `.ico` y el `.png` del SVG |
+| «Ayuda» es el primer grupo de los ajustes | Petición del usuario: que no haga falta conocer `F1` |
+| El ejecutable lleva dentro la página de ayuda entera (28 KB más; las capturas ya iban) | Al actualizar solo cambia el ejecutable, y la página de la carpeta se quedaba antigua |
 | El programa se actualiza desde GitHub, solo si se le pide, y publica lo que llega a `main` | Petición del usuario, como en DOClipboard. Se publica solo lo ya probado en los dos sistemas |

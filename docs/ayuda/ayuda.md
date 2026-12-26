@@ -40,13 +40,13 @@ Si no recuerdas un atajo, {{ordenes}} lo enseña junto a cada orden.
 
 ## Esta ayuda
 @ ayuda
-Se abre por el apartado de lo que estés haciendo: en los ajustes, por «Los ajustes»; al renombrar en bloque, por esa parte. Si no, por donde la dejaste.
+Se abre con {{ayuda}} o desde los ajustes, donde es lo primero que sale. Con la tecla, empieza por el apartado de lo que estés haciendo: en los ajustes, por «Los ajustes»; al renombrar en bloque, por esa parte. Si no, por donde la dejaste.
 
 - Escribe para buscar. [[↑]] y [[↓]] pasan de un apartado a otro, y [[AvPág]] y [[RePág]] desplazan el texto.
 - Enseña los atajos que tengas puestos, aunque los hayas cambiado.
 - El texto se puede elegir con el ratón y copiar.
 - [[Esc]] borra la búsqueda y, si no hay nada escrito, cierra.
-- Es la misma que la de `ayuda.html`, el archivo que viene en la carpeta y se abre con el navegador.
+- Es la misma que la de `ayuda.html`, el archivo que viene en la carpeta y se abre con el navegador. Al actualizar DOCFiles se pone al día también.
 
 # Moverse
 
@@ -232,6 +232,7 @@ Copia un texto o una imagen en cualquier programa y pulsa {{pegar}} en una carpe
 ## Arrastrar
 Entre paneles, a una carpeta, a la ruta, a una pestaña, a la barra lateral, y hacia o desde otros programas.
 
+- En la vista detallada, tira del nombre o del icono. Desde el resto de la fila se eligen varios.
 - Al soltar pregunta: [[M]] mueve, [[C]] copia y [[Esc]] lo deja. Con [[Ctrl]] copia sin preguntar y con [[Mayús]] mueve.
 - En `config.toml` puedes hacer que copie o mueva siempre, sin preguntar.
 - Una imagen arrastrada desde el navegador se guarda como archivo.
@@ -564,6 +565,8 @@ Los ZIP, 7Z, RAR, CBZ, CBR, CB7 y TAR (también con GZ, BZ2, XZ y ZST) se abren 
 - Arrastrar a otro programa llega hasta 300 MB. Para más, sácalo antes a una carpeta.
 - De un servidor, hay que traerlo entero: hasta 300 MB.
 
+![Dentro de un comprimido](comprimido)
+
 ## Comprimir y extraer
 Con el menú del botón derecho, si tienes un programa para ello: Ark en Linux, o 7-Zip y los demás de Windows en «Más opciones de Windows». También puedes hacerte un script.
 
@@ -665,6 +668,12 @@ En los ajustes, «Gestor de archivos predeterminado». Desde entonces, las carpe
 ## Los ajustes
 @ ajustes
 Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican en el momento. Están todos aquí:
+
+| Ayuda | |
+| --- | --- |
+| Abrir la ayuda | Por donde la dejaste. También con {{ayuda}} |
+| Primeros pasos | Para empezar |
+| Todos los atajos | La lista entera |
 
 | Al abrir | |
 | --- | --- |

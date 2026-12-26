@@ -17,7 +17,7 @@ const TEXT_Z: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ayuda"));
 macro_rules! shots {
     ($($n:literal),*) => { [$(($n, include_bytes!(concat!("../../../docs/ayuda/", $n, ".webp")) as &[u8])),*] };
 }
-const SHOTS: [(&str, &[u8]); 11] = shots!("barra", "bloque", "buscar", "comparar", "conectar", "guardar", "iconos", "programas", "propiedades", "script", "ventana");
+pub const SHOTS: [(&str, &[u8]); 12] = shots!("barra", "bloque", "buscar", "comparar", "comprimido", "conectar", "guardar", "iconos", "programas", "propiedades", "script", "ventana");
 
 /// Las acciones con atajo que solo hay en el otro sistema, y que la ayuda nombra igual.
 const OTHER: [(&str, &str); 1] = [("ir_desde_cuadro", "Ctrl+G")];
@@ -427,10 +427,14 @@ impl App {
         if self.help.is_some() {
             return self.close_help();
         }
+        let t = self.topic().map(String::from).or_else(|| self.help_at.clone());
+        self.help_on(t);
+    }
+    /// Por ese apartado o, si no se dice, por el primero.
+    pub fn help_on(&mut self, title: Option<String>) {
         let mut h = Help::new(&self.cfg);
         crate::paper::bold(&self.ctx);
-        let t = self.topic().map(String::from).or_else(|| self.help_at.clone());
-        if let Some(t) = t {
+        if let Some(t) = title {
             h.open(&t);
         }
         self.help = Some(h);

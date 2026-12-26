@@ -4,6 +4,7 @@
 mod about;
 mod app;
 mod bar;
+mod beside;
 mod bulk;
 mod config;
 #[cfg(windows)]

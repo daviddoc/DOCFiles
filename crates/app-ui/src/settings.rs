@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use egui::{self, pos2, vec2, Align2, Key, Rect, ScrollArea, Sense, Stroke, StrokeKind};
 
 use crate::app::{App, Cmd, Msg};
+use crate::config::Action;
 use crate::paper::{Face, OWN};
 use crate::side::SECTIONS;
 use crate::tab::Mode;
@@ -17,6 +18,9 @@ pub const ICONS: [u32; 4] = [16, 22, 32, 48];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Set {
+    Help,
+    FirstSteps,
+    AllKeys,
     Start,
     Panes,
     Home,
@@ -81,7 +85,13 @@ impl App {
         let (v, p) = (self.loader.view, &self.prefs);
         let font = |f: &Option<Face>, own: &str| f.as_ref().map_or(own.to_string(), |f| f.nombre.clone());
         let yes = |s: Set, g, t: &str, on| (s, g, t.to_string(), Val::Yes(on));
-        let mut r = vec![(Set::Start, "Al abrir", "Empezar con".into(), Val::Pick(if p.abrir_inicio { "la carpeta de inicio" } else { "lo que había la última vez" }.into()))];
+        let mut r = Vec::new();
+        if !self.picking() {
+            // Lo primero que se ve: quien no la conoce no sabe que esta en F1.
+            let key = self.cfg.keys_of(Action::Help).first().map_or(String::new(), |k| crate::config::shown(*k));
+            r.extend([(Set::Help, "Ayuda", "Abrir la ayuda".into(), Val::Open(key)), (Set::FirstSteps, "Ayuda", "Primeros pasos".into(), Val::Open(String::new())), (Set::AllKeys, "Ayuda", "Todos los atajos".into(), Val::Open(String::new()))]);
+        }
+        r.push((Set::Start, "Al abrir", "Empezar con".into(), Val::Pick(if p.abrir_inicio { "la carpeta de inicio" } else { "lo que había la última vez" }.into())));
         if p.abrir_inicio {
             r.push((Set::Panes, "Al abrir", "Paneles".into(), Val::Pick(if p.abrir_dos { "dos" } else { "uno" }.into())));
         }
@@ -181,6 +191,10 @@ impl App {
             Set::Verify => drop(self.queue.verify.fetch_xor(true, Relaxed)),
             // Lo que abre algo no se abre con las flechas.
             _ if by != 0 => {}
+            // Al cerrarla se vuelve aqui.
+            Set::Help => self.help_on(self.help_at.clone()),
+            Set::FirstSteps => self.help_on(Some("Primeros pasos".into())),
+            Set::AllKeys => self.help_on(Some("Todos los atajos".into())),
             Set::Home => {
                 let here = self.tab().dir().to_path_buf();
                 // Otra vez sobre la misma: vuelve a ser la personal.

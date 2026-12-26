@@ -78,6 +78,7 @@ pub fn begin(own: bool) -> Option<Begin> {
         First::Sent => None,
         First::Alone(ear) => {
             platform::update::clean();
+            crate::beside::refresh();
             Some(Begin { call, ear, extra, back })
         }
     }

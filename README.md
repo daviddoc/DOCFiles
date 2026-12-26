@@ -2,7 +2,7 @@
 
 Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rust con `egui`.
 
-**Estado:** versión 0.15.1 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
+**Estado:** versión 0.15.2 (fase 7). Copia, mueve, renombra, crea, borra y busca. Es reciente: **pruébala antes con archivos de los que tengas copia.**
 
 ## Qué hace
 
@@ -328,7 +328,7 @@ Al actualizar:
 3. Lo pone en lugar del que hay, con el mismo nombre. En Linux le da permiso de ejecución y lo cambia aunque esté en marcha. En Windows, el que está en marcha se aparta como `.exe.old`, y se borra al abrir el nuevo.
 4. Abre el nuevo con `--esperar` y el número del proceso anterior, que se cierra. El nuevo espera hasta 15 segundos a que termine, y vuelve a tus pestañas.
 
-Los ajustes y lo demás no se tocan. Con una copia en marcha no se reinicia. Las ventanas abiertas con «Ventana nueva» siguen con la versión de antes hasta que se cierran. Si DOCFiles es el cuadro de abrir y guardar en Linux, su copia se pone al día sola. La página `ayuda.html` de la carpeta no cambia; la ayuda de dentro del programa, sí.
+Los ajustes y lo demás no se tocan. Con una copia en marcha no se reinicia. Las ventanas abiertas con «Ventana nueva» siguen con la versión de antes hasta que se cierran. Si DOCFiles es el cuadro de abrir y guardar en Linux, su copia se pone al día sola. Si `ayuda.html` y `LICENCIAS.txt` siguen junto al programa, también se ponen al día al abrir el nuevo; si los has quitado, no vuelven.
 
 **Cómo se publica.** `.github/workflows/compilar.yml` compila y prueba las ramas `fase-*` y `main`. Solo lo que llega a `main`, y solo si pasan todas las pruebas de los dos sistemas, se publica con `herramientas/publicar.sh`: `DOCFiles-linux`, `DOCFiles.exe`, un `.json` de cada uno (versión, compilación, commit, fecha, tamaño y SHA-256) y el ZIP de Windows. Si solo cambia la documentación, no se publica nada.
 

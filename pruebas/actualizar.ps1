@@ -45,7 +45,8 @@ Start-Process "$d\docfiles.exe" "$pwd\docs"; Listo
 Actualizar; Foto
 Comprobar 'Sin permiso en la carpeta, sigue la de antes' ((Suma "$d\docfiles.exe") -eq $vieja -and (Vivo))
 icacls $d /remove:d $env:USERNAME | Out-Null
-# La buena.
+# La buena. Al lado, una ayuda de otra version.
+Set-Content "$d\ayuda.html" '<title>Ayuda de DOCFiles</title> vieja'
 $antes = (Vivo).Id
 Actualizar; Listo
 Foto
@@ -53,6 +54,8 @@ Comprobar 'La nueva esta en su sitio' ((Suma "$d\docfiles.exe") -eq $nueva)
 Comprobar 'Se ha vuelto a abrir, y la de antes ha acabado' ((Vivo) -and (Vivo).Id -ne $antes -and -not (Get-Process -Id $antes -ErrorAction SilentlyContinue))
 Comprobar 'Hay una sola' (@(Get-Process docfiles | Where-Object MainWindowHandle -ne 0).Count -eq 1)
 Comprobar 'No queda nada apartado' (-not (Get-ChildItem $d -Force | Where-Object Name -match '\.old|\.nuevo'))
+$lf = { param($f) [IO.File]::ReadAllText($f) -replace "`r`n", "`n" }
+Comprobar 'La ayuda de la carpeta se pone al dia' ((& $lf "$d\ayuda.html") -ceq (& $lf "$pwd\docs\ayuda.html") -and -not (Test-Path "$d\LICENCIAS.txt"))
 Comprobar 'Conserva la configuracion' (Test-Path "$d\sesion.toml")
 Get-ChildItem $d -Force | ForEach-Object Name
 Get-Process docfiles -ErrorAction SilentlyContinue | Stop-Process; $web | Stop-Process

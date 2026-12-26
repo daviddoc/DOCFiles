@@ -15,7 +15,7 @@ pub struct About {
     off: f32,
 }
 
-fn text() -> String {
+pub fn text() -> String {
     let mut s = String::new();
     let _ = flate2::read::ZlibDecoder::new(TEXT_Z).read_to_string(&mut s);
     s
