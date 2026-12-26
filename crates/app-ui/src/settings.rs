@@ -41,6 +41,8 @@ enum Set {
     Licences,
     Build,
     Check,
+    News,
+    Versions,
     AutoCheck,
     Keys,
     FoundDirs,
@@ -134,10 +136,15 @@ impl App {
             let u = &self.update;
             let (what, state) = match (&u.ready, &u.new) {
                 (Some(_), _) => ("Reiniciar con la versión nueva", String::new()),
-                (_, Some(n)) => ("Actualizar y reiniciar", format!("compilación {}", n.compilacion)),
+                (_, Some(n)) => ("Actualizar y reiniciar", format!("versión {}", n.version)),
                 _ => ("Buscar actualizaciones", u.said.clone()),
             };
-            r.extend([(Set::Build, "Actualizaciones", "Versión instalada".into(), Val::Open(platform::update::text())), (Set::Check, "Actualizaciones", what.into(), Val::Open(state)), yes(Set::AutoCheck, "Actualizaciones", "Mirar al abrir DOCFiles si hay una versión nueva", self.prefs.actualizaciones)]);
+            r.extend([(Set::Build, "Actualizaciones", "Versión instalada".into(), Val::Open(platform::update::text())), (Set::Check, "Actualizaciones", what.into(), Val::Open(state))]);
+            if let Some(n) = &u.new {
+                let when = crate::app::update::day(&n.date).map_or(String::new(), |d| format!("{d}, "));
+                r.push((Set::News, "Actualizaciones", "Novedades de la versión nueva".into(), Val::Open(format!("{when}{}", crate::view::size(n.size)))));
+            }
+            r.extend([(Set::Versions, "Actualizaciones", "Ver las versiones en GitHub".into(), Val::Open(String::new())), yes(Set::AutoCheck, "Actualizaciones", "Mirar al abrir DOCFiles si hay una versión nueva", self.prefs.actualizaciones)]);
         }
         r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new())), (Set::Licences, "Lo demás", "Licencias de lo que lleva dentro el programa".into(), Val::Open(String::new()))]);
         r
@@ -216,6 +223,8 @@ impl App {
                 self.ctx.copy_text(platform::update::text());
                 self.note("Versión copiada");
             }
+            Set::News => self.show_news(),
+            Set::Versions => self.versions_page(),
             Set::Check if self.update.new.is_some() || self.update.ready.is_some() => self.update_now(),
             Set::Check => self.look_updates(true),
             Set::Buttons => self.open_bar(),

@@ -1,0 +1,97 @@
+name: Publicar versión
+
+# Solo a mano: Actions > «Publicar versión» > Run workflow. Antes, «Linux» y «Windows» sobre main tienen que haber ido bien.
+#   parche: 0.16.0 → 0.16.1   menor: 0.16.0 → 0.17.0   mayor: 0.16.0 → 1.0.0
+# Si falla por algo pasajero, «Re-run failed jobs» lo reintenta con la misma versión. No se lanza otra vez entero: subiría otra.
+# Si falla por el código, se arregla en main y se publica un parche. La que falló se queda en borrador y nadie la ve.
+on:
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: Qué sube
+        type: choice
+        options: [parche, menor, mayor]
+        default: parche
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Solo desde main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - name: Subir la versión
+        id: v
+        run: |
+          set -o pipefail
+          python3 scripts/version.py subir ${{ inputs.tipo }} | tee -a "$GITHUB_OUTPUT"
+      - name: Commit, etiqueta y borrador
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then echo "La etiqueta $TAG ya existe"; exit 1; fi
+          python3 scripts/version.py notas "$VERSION" | tee notas.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Versión $VERSION"
+          git tag -a "$TAG" -m "DOCFiles $VERSION"
+          git push --atomic origin HEAD:main "$TAG"
+          gh release create "$TAG" --draft --verify-tag --title "DOCFiles $VERSION" --notes-file notas.md
+
+  linux:
+    needs: preparar
+    permissions:
+      contents: write
+    uses: ./.github/workflows/linux.yml
+    with:
+      tag: ${{ needs.preparar.outputs.tag }}
+
+  windows:
+    needs: preparar
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows.yml
+    with:
+      tag: ${{ needs.preparar.outputs.tag }}
+
+  publicar:
+    needs: [preparar, linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.preparar.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparar.outputs.tag }}
+      - name: Está todo
+        run: python3 scripts/publicar.py comprobar "$TAG"
+      - name: Publicarla
+        run: |
+          # La «ultima» de antes no debe contar como la última versión.
+          if gh release view ultima > /dev/null 2>&1; then gh release edit ultima --prerelease --latest=false; fi
+          gh release edit "$TAG" --draft=false --latest
+      - name: Que las instalaciones antiguas pasen al sistema nuevo
+        # Se quita cuando ya no haya ninguna con la 0.15.3 o anterior, y se borre la release «ultima».
+        run: python3 scripts/publicar.py transicion "$TAG"

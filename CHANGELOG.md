@@ -1,0 +1,41 @@
+# Cambios
+
+Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/releases) con estas mismas notas. Lo que se está preparando va en «Sin publicar»: al publicar, pasa a su número (ver [Publicar una versión](README.md#publicar-una-versión)).
+
+## [Sin publicar]
+
+### Nuevas funcionalidades
+
+- **Versiones con número y con notas.** El aviso de la barra de abajo dice qué versión hay. Al pulsar en él, o en Ajustes, «Novedades de la versión nueva», se ve qué trae, de qué día es y cuánto ocupa.
+- En Ajustes, «Ver las versiones en GitHub» lleva a la página con todas las versiones.
+
+### Mejoras
+
+- Antes de ofrecer una versión se comprueba más: que sea posterior a la tuya, de tu sistema, y que el archivo sea el publicado.
+- Si GitHub no contesta por haber recibido demasiadas consultas desde tu conexión, lo dice.
+
+### Problemas conocidos
+
+- Si vienes de la 0.15.3 o de una anterior, el aviso dice «compilación 1000000». Es normal, y solo pasa esta vez.
+
+## [0.15.3] - 2026-12-26
+
+Hasta aquí, las versiones no tenían su propia release.
+
+- Lo que abres desde DOCFiles va en su propio grupo: el monitor del sistema ya no le suma su memoria (Linux).
+- La vista previa de vídeo gasta menos memoria, y la suelta tras un minuto en pausa.
+
+## [0.15.2] - 2026-12-26
+
+- La ayuda se abre también desde los ajustes, y la de la carpeta se pone al día al actualizar.
+
+## [0.15.1] - 2026-12-26
+
+- Dentro de un comprimido, la pestaña y la ruta lo indican.
+- En los buscadores, `Tab` y `↑` vuelven al texto, con todo marcado.
+- En la vista detallada se eligen varios arrastrando con el ratón.
+- Icono nuevo.
+
+## [0.15.0] - 2026-12-26
+
+- DOCFiles se actualiza solo, cuando se le pide.

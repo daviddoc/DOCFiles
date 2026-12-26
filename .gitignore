@@ -2,3 +2,4 @@ target/
 prueba-docfiles/
 ftp-prueba/
 ftp?.txt
+__pycache__/

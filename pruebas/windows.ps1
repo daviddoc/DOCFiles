@@ -222,7 +222,7 @@ Comprobar 'Cambiar la barra' ([bool](Select-String -Path "$dir\sesion.toml" -Pat
 Teclas '^k'; Teclas 'cambiar los botones'; Teclas '{ENTER}'; Teclas '{F5}'; Teclas '{ESC}'; Start-Sleep 2
 Comprobar 'La barra de siempre' (-not (Select-String -Path "$dir\sesion.toml" -Pattern '^barra = ' -Quiet))
 # Un atajo cambiado desde los ajustes queda apuntado y sirve en el momento.
-Teclas '^,'; Teclas '{END}'; Teclas '{UP 6}'; Teclas '{ENTER}'; Teclas 'ocultos'; Teclas '{ENTER}'; Teclas '^j'; Foto '9-atajos'
+Teclas '^,'; Teclas '{END}'; Teclas '{UP 7}'; Teclas '{ENTER}'; Teclas 'ocultos'; Teclas '{ENTER}'; Teclas '^j'; Foto '9-atajos'
 Comprobar 'Cambiar un atajo' ([bool](Select-String -Path "$dir\config.toml" -Pattern '^ocultos = "Ctrl\+J"' -Quiet))
 Teclas '{F5}'; Comprobar 'Volver al de siempre' (-not (Select-String -Path "$dir\config.toml" -Pattern '^ocultos = ' -Quiet))
 Teclas '{ESC}'; Teclas '{ESC}'; Teclas '{ESC}'

@@ -315,11 +315,14 @@ Si junto al ejecutable hay un archivo `portable.flag` o `config.toml`, todo se g
 
 ## Actualizaciones
 
-La última versión está siempre en la [release «ultima»](https://github.com/daviddoc/DOCFiles/releases/tag/ultima). No se acumulan: cada una sustituye a la anterior.
+Cada versión tiene su número y su [release en GitHub](https://github.com/daviddoc/DOCFiles/releases), con lo que trae. También está en [CHANGELOG.md](CHANGELOG.md).
 
-**La primera vez** se descarga a mano. En Windows, `DOCFiles-windows.zip`, que trae la carpeta portable. En Linux, `DOCFiles-linux`; hay que darle permiso para ejecutarse (`chmod +x DOCFiles-linux`) y se puede cambiar de nombre.
+| Sistema | Para actualizarse | La primera vez |
+| --- | --- | --- |
+| Linux | `DOCFiles-X.Y.Z-linux-x86_64` y `DOCFiles-linux-x86_64.json` | El mismo ejecutable, con permiso para ejecutarse (`chmod +x`). Se puede cambiar de nombre |
+| Windows | `DOCFiles-X.Y.Z-windows-x64.exe` y `DOCFiles-windows-x64.json` | `DOCFiles-X.Y.Z-windows-x64.zip`, que trae la carpeta portable |
 
-**Después**, al abrir DOCFiles, y al volver a su ventana si han pasado más de 6 horas, se mira si hay una más nueva. Si la hay, sale en la barra de abajo con «Actualizar y reiniciar». Nunca se actualiza sin pedirlo. Se puede buscar a mano, y quitar la comprobación, en Ajustes, «Actualizaciones». Ahí está también la versión instalada: `0.15.0 · compilación N · commit`, o `compilación local` si no la ha hecho GitHub. Una local no se actualiza.
+**Después**, al abrir DOCFiles, y al volver a su ventana si han pasado más de 6 horas, se pregunta a GitHub por la última. Si es más nueva y todos sus datos cuadran, sale en la barra de abajo con «Actualizar y reiniciar»; al pulsar en el texto se ven sus novedades. Nunca se actualiza sin pedirlo. Se puede buscar a mano, y quitar la comprobación, en Ajustes, «Actualizaciones». Ahí está también la versión instalada: `0.16.0 · compilación N · commit`, o `compilación local` si no la ha hecho GitHub. Una local no se actualiza.
 
 Al actualizar:
 
@@ -330,9 +333,20 @@ Al actualizar:
 
 Los ajustes y lo demás no se tocan. Con una copia en marcha no se reinicia. Las ventanas abiertas con «Ventana nueva» siguen con la versión de antes hasta que se cierran. Si DOCFiles es el cuadro de abrir y guardar en Linux, su copia se pone al día sola. Si `ayuda.html` y `LICENCIAS.txt` siguen junto al programa, también se ponen al día al abrir el nuevo; si los has quitado, no vuelven.
 
-**Cómo se publica.** `.github/workflows/compilar.yml` compila y prueba las ramas `fase-*` y `main`. Solo lo que llega a `main`, y solo si pasan todas las pruebas de los dos sistemas, se publica con `herramientas/publicar.sh`: `DOCFiles-linux`, `DOCFiles.exe`, un `.json` de cada uno (versión, compilación, commit, fecha, tamaño y SHA-256) y el ZIP de Windows. Si solo cambia la documentación, no se publica nada.
-
 **Lo que protege.** La conexión es HTTPS con GitHub, y el SHA-256 detecta una descarga dañada o a medias. No hay una firma propia: quien pudiera escribir en el repositorio podría publicar lo que quisiera.
+
+## Publicar una versión
+
+Subir algo a `main` no compila ni publica nada.
+
+1. Lo que cambia se apunta en [CHANGELOG.md](CHANGELOG.md), en «Sin publicar».
+2. En Actions se lanzan **Linux** y **Windows** sobre `main`. Compilan y pasan todas las pruebas. Tienen que acabar bien: si el fallo está en el código, la versión se pierde.
+3. En Actions, **Publicar versión**, y se elige qué sube: parche, menor o mayor. Pone el número (la única fuente es `Cargo.toml`), pasa las notas a su versión, crea la etiqueta y una release en borrador, vuelve a compilar y probar, y solo si está todo la publica.
+4. `git pull`, que ha dejado un commit en `main`.
+
+Si algo falla, la release se queda en borrador y nadie la ve. Por algo pasajero, **Re-run failed jobs**, y no el flujo entero, que subiría otra versión. Si es del código, se arregla y se publica un parche. Una versión publicada no se cambia nunca.
+
+Lo hacen `scripts/version.py` y `scripts/publicar.py`. Mientras haya instalaciones con la 0.15.3 o anterior, que solo leen la release «ultima», cada versión se deja también allí. Cuando no quede ninguna, se borra esa release y el último paso de `publicar.yml`.
 
 ## Compilar
 
@@ -344,6 +358,7 @@ cargo build --release
 ## Documentos
 
 - [Ayuda](docs/ayuda.html): todas las funciones, en un solo archivo HTML. Se escribe en `docs/ayuda/ayuda.md` y se hace con `python3 herramientas/ayuda.py`, que avisa si falta por explicar alguna acción, ajuste o elemento del menú.
+- [Cambios de cada versión](CHANGELOG.md)
 - [Requisitos (PRD)](docs/PRD.md)
 - [Prototipo de la fase 0](prototipos/fase0)
 

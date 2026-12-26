@@ -1,25 +1,28 @@
-name: Compilar
+name: Windows
 
+# A mano, compila y pasa todas las pruebas, y no publica nada. Con una etiqueta, lo llama «Publicar versión» y además sube lo compilado.
 on:
   workflow_dispatch:
-  push:
-    # Las ramas `fase-*` solo se compilan y se prueban. Lo que llega a `main` ademas se publica, y DOCFiles lo ofrece como actualizacion.
-    branches: ["fase-*", "main"]
-    paths: ["crates/**", "Cargo.*", "pruebas/**", ".github/workflows/compilar.yml"]
-
-concurrency:
-  group: compilar-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  windows:
+  compilar:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: El commit que se compila
+        shell: bash
+        run: echo "DOC_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - name: Servidores de prueba
         shell: bash
@@ -67,8 +70,8 @@ jobs:
         run: tail -n 60 ftp1.txt ftp2.txt
       - run: cargo build --release --locked
       - name: Medir la búsqueda en un disco entero
-        # Tarda varios minutos: solo si se pide a mano.
-        if: github.event_name == 'workflow_dispatch'
+        # Tarda varios minutos: solo con la variable MEDIR_BUSQUEDA del repositorio puesta a «si».
+        if: vars.MEDIR_BUSQUEDA == 'si'
         env:
           DOCFILES_MEDIR: 'C:\'
         run: cargo test --release --locked -p core-search medir -- --ignored --nocapture
@@ -100,67 +103,27 @@ jobs:
           name: DOCFiles-windows
           path: DOCFiles/
 
-  linux:
-    # La version mas antigua disponible, para que el ejecutable sirva en mas distribuciones.
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
-      - name: Servidores de prueba
-        shell: bash
-        run: |
-          pip install pyftpdlib pyopenssl
-          export MSYS_NO_PATHCONV=1
-          (python pruebas/ftp.py ftp-prueba/a > ftp1.txt 2>&1 &)
-          (python pruebas/ftp.py ftp-prueba/b tls > ftp2.txt 2>&1 &)
-          for p in 2123 2124; do for i in $(seq 40); do (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null && break; sleep 0.5; done; done
-          cat ftp1.txt ftp2.txt
-      - name: La lista de licencias está al día
-        run: python3 herramientas/licencias.py --comprobar
-      - name: La ayuda está completa y al día
-        run: python3 herramientas/ayuda.py --comprobar
-      - run: cargo test --workspace --locked
-        env:
-          DOCFILES_FTP: 'ftp://ana:clave@127.0.0.1:2123'
-          DOCFILES_FTPS: 'ftps://ana:clave@127.0.0.1:2124'
-      - name: Cada programa en su grupo, con systemd de verdad
-        # Dentro de la sesion del usuario, que es donde esta DOCFiles cuando se abre desde el escritorio.
-        run: |
-          sudo loginctl enable-linger "$USER"
-          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
-          for i in $(seq 20); do systemctl --user is-active basic.target && break; sleep 1; done
-          prueba=$(cargo test --workspace --locked --no-run --message-format=json 2>/dev/null | jq -r 'select(.target.name? == "platform" and .profile.test and .executable) | .executable')
-          systemd-run --user --wait --pipe --collect -E PATH="$PATH" -E HOME="$HOME" -E DOCFILES_SYSTEMD=1 "$prueba" scope --nocapture
-      - run: cargo build --release --locked
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DOCFiles-linux
-          path: target/release/docfiles
-
-  publicar:
-    # Solo si todo lo anterior ha ido bien. Una sola release, «ultima», y cada version sustituye a la de antes.
-    if: github.ref == 'refs/heads/main'
-    needs: [windows, linux]
+  subir:
+    if: inputs.tag != ''
+    needs: compilar
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
       - uses: actions/download-artifact@v4
         with:
-          path: hecho
-      - name: Publicar en la release «ultima»
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir dist
-          mv hecho/DOCFiles-linux/docfiles dist/DOCFiles-linux
-          chmod 755 dist/DOCFiles-linux
-          cp hecho/DOCFiles-windows/docfiles.exe dist/DOCFiles.exe
-          mv hecho/DOCFiles-windows hecho/DOCFiles
-          (cd hecho && zip -qr ../dist/DOCFiles-windows.zip DOCFiles)
-          herramientas/publicar.sh dist/DOCFiles-linux linux
-          herramientas/publicar.sh dist/DOCFiles.exe windows
-          gh release upload ultima dist/DOCFiles-windows.zip --clobber
+          name: DOCFiles-windows
+          path: hecho/DOCFiles
+      - run: |
+          (cd hecho && zip -qr windows.zip DOCFiles)
+          mv hecho/DOCFiles/docfiles.exe hecho/
+          python3 scripts/publicar.py paquete hecho/windows.zip "$TAG"
+          python3 scripts/publicar.py subir hecho/docfiles.exe windows x64 "$TAG"

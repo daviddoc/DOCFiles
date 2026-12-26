@@ -12,6 +12,7 @@ pega = []
 core-remote = { path = "../core-remote" }
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
+semver = "1"
 serde_json = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2 = "0.11"

@@ -2810,6 +2810,7 @@ dependencies = [
  "raw-window-handle",
  "roxmltree",
  "rustls",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.3",

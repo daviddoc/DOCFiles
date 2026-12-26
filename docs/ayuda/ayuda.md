@@ -727,6 +727,8 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 | Abrir y guardar con la ventana de DOCFiles | Solo en Linux. Mira «Usar la ventana de DOCFiles (Linux)» |
 | Versión instalada | Mira «Actualizar DOCFiles». Al pulsarla se copia |
 | Buscar actualizaciones | Si hay una nueva, aquí pone «Actualizar y reiniciar» |
+| Novedades de la versión nueva | Qué trae, de qué día es y cuánto ocupa. Solo sale si la hay |
+| Ver las versiones en GitHub | Todas, en el navegador |
 | Mirar al abrir DOCFiles si hay una versión nueva | Quítalo si no quieres que se conecte a GitHub |
 | Comprobar cada copia leyéndola de nuevo (tarda más) | Mira «Comprobar las copias» |
 | Color de realce y otras cosas: abrir config.toml | Mira «Color y otras cosas» |
@@ -734,7 +736,7 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 
 ## Actualizar DOCFiles
 @ actualizaciones
-Al abrirlo, y al volver a él si han pasado más de 6 horas, DOCFiles mira si hay una versión nueva. Si la hay, lo dice en la barra de abajo. **No se actualiza hasta que pulsas «Actualizar y reiniciar».** La equis quita el aviso hasta la siguiente.
+Al abrirlo, y al volver a él si han pasado más de 6 horas, DOCFiles mira si hay una versión nueva. Si la hay, lo dice en la barra de abajo, y al pulsar en el texto se ven sus novedades. **No se actualiza hasta que pulsas «Actualizar y reiniciar».** La equis quita el aviso hasta la siguiente.
 
 - Descarga el programa, comprueba que ha llegado bien, lo cambia y vuelve a abrirse con tus pestañas. Tus ajustes no se tocan.
 - Con una copia en marcha no se reinicia: espera a que acabe.

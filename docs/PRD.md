@@ -382,6 +382,14 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.16.0 (versiones numeradas)
+
+| Prueba | Resultado |
+| --- | --- |
+| Qué versión es más nueva, y datos que no cuadran: otra etiqueta, otro sistema, otro tamaño, otra dirección, sin suma | No se ofrece nada |
+| Subir la versión y publicar, con un `gh` simulado: borrador, ya publicada, incompleta | Solo se sube a un borrador |
+| Windows, con escritorio: buscar, descargar, sustituir y reiniciar | Pasa en cada compilación (`pruebas/actualizar.ps1`) |
+
 ### Versión 0.15.3 (memoria de lo que se abre y del vídeo)
 
 | Prueba | Resultado |
@@ -749,6 +757,7 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |
 | En la vista detallada, arrastrar fuera del nombre elige varios en vez de llevarse el archivo | Petición del usuario. Es lo que hace Dolphin |
 | Icono nuevo, con degradado. A 16 y 24 píxeles el trazo se encaja en la cuadrícula | Petición del usuario. `herramientas/icono.py` saca el `.ico` y el `.png` del SVG |
+| Una release por versión, con notas y publicada solo cuando se pide, en lugar de «ultima» | Petición del usuario: el mismo sistema en todas sus aplicaciones. Subir a `main` ya no publica |
 | Cada programa que se abre va en su propio grupo de systemd | El monitor de KDE le sumaba a DOCFiles su memoria: 201 MB cuando ocupaba 37 |
 | FFmpeg, con 4 hilos como mucho y cerrado tras un minuto en pausa | Petición del usuario: que la vista previa de un vídeo gaste menos |
 | «Ayuda» es el primer grupo de los ajustes | Petición del usuario: que no haga falta conocer `F1` |

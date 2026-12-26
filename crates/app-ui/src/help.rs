@@ -38,6 +38,11 @@ struct Chapter {
 }
 
 pub struct Help {
+    /// Lo que pone arriba. Con las novedades de una version, no es la ayuda.
+    head: String,
+    news: bool,
+    /// Recien abierta: el clic que la ha abierto no cuenta como uno fuera.
+    fresh: bool,
     chapters: Vec<Chapter>,
     parts: Vec<Part>,
     query: String,
@@ -113,6 +118,34 @@ fn spans(t: &str, cfg: &Config, titles: &[String]) -> Vec<Span> {
         rest = &tail[j + end.len()..];
     }
     put(rest, bold, &mut out);
+    out
+}
+
+/// Las notas de una release, escritas como la ayuda. Lo que alli tiene un significado especial, aqui es texto.
+fn news(version: &str, about: &str, notes: &str) -> String {
+    let mut out = format!("# DOCFiles {version}\n\n## Esta versión\n\n{about}\n");
+    let mut full = false;
+    for l in notes.lines() {
+        let l = l.replace("{{", "{ {").replace("[[", "[ [");
+        let t = l.trim();
+        full |= !t.is_empty();
+        if t.starts_with('#') {
+            out += &format!("\n## {}\n", t.trim_start_matches('#').trim());
+        } else if let Some(i) = t.strip_prefix("- ").or(t.strip_prefix("* ")) {
+            out += &format!("\n- {i}");
+        } else if l.starts_with(' ') && !t.is_empty() && !out.ends_with('\n') {
+            // Sigue lo de la linea de antes.
+            out += &format!(" {t}");
+        } else if t.is_empty() {
+            out += "\n";
+        } else {
+            let t = t.trim_start_matches(['|', '@', '!']);
+            out += &format!("\n{}", if t.starts_with('{') { format!(" {t}") } else { t.into() });
+        }
+    }
+    if !full {
+        out += "\nEsta versión no trae notas.\n";
+    }
     out
 }
 
@@ -203,8 +236,11 @@ fn read(src: &str, cfg: &Config) -> (Vec<Chapter>, Vec<Part>) {
 
 impl Help {
     pub fn new(cfg: &Config) -> Self {
-        let (chapters, parts) = read(&text(), cfg);
-        Self { found: (0..parts.len()).collect(), chapters, parts, query: String::new(), at: 0, go: true, show: true, sel: Sel::default(), pics: HashMap::new() }
+        Self::from(&text(), cfg, concat!("Ayuda de DOCFiles ", env!("CARGO_PKG_VERSION")).into(), false)
+    }
+    fn from(src: &str, cfg: &Config, head: String, news: bool) -> Self {
+        let (chapters, parts) = read(src, cfg);
+        Self { head, news, fresh: true, found: (0..parts.len()).collect(), chapters, parts, query: String::new(), at: 0, go: true, show: true, sel: Sel::default(), pics: HashMap::new() }
     }
     fn find(&self, title: &str) -> Option<usize> {
         // El titulo de un capitulo lleva a su primer apartado.
@@ -439,10 +475,17 @@ impl App {
         }
         self.help = Some(h);
     }
+    /// Las notas de una version, con la misma ventana que la ayuda.
+    pub fn open_news(&mut self, version: &str, about: &str, notes: &str) {
+        crate::paper::bold(&self.ctx);
+        self.help = Some(Help::from(&news(version, about, notes), &self.cfg, format!("Novedades de DOCFiles {version}"), true));
+    }
     fn close_help(&mut self) {
         if let Some(h) = self.help.take() {
             // La proxima vez, por donde iba.
-            self.help_at = Some(h.parts[h.at].title.clone());
+            if !h.news {
+                self.help_at = Some(h.parts[h.at].title.clone());
+            }
             // egui suelta sus textos y las capturas unos fotogramas despues: entonces se le devuelve la memoria al sistema.
             let ctx = self.ctx.clone();
             std::thread::spawn(move || {
@@ -482,7 +525,7 @@ impl App {
                 let v = Preview { path: "ayuda".into(), file: "ayuda".into(), dir: false, size: 0, modified: None, extra: String::new(), code: false, video: false, what: What::Doc(c.doc.clone()) };
                 copy = h.sel.copy(&v, 0);
             }
-            close |= i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p));
+            close |= !std::mem::take(&mut h.fresh) && i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p));
         });
         if let Some(t) = copy {
             ui.ctx().copy_text(t);
@@ -497,7 +540,7 @@ impl App {
             p.hline(r.x_range(), body.top(), Stroke::new(1.0, LINE));
             p.vline(list.right(), body.y_range(), Stroke::new(1.0, LINE));
             let f = Rect::from_min_max(r.min + vec2(7.0, 7.0), pos2(list.right() - 7.0, body.top() - 7.0));
-            let t = ui.put(f, TextEdit::singleline(&mut h.query).id(egui::Id::unique("ayuda-buscar")).font(sans(13.5)).hint_text("Buscar en la ayuda").margin(egui::Margin::symmetric(6, 4)).background_color(BG));
+            let t = ui.put(f, TextEdit::singleline(&mut h.query).id(egui::Id::unique("ayuda-buscar")).font(sans(13.5)).hint_text(if h.news { "Buscar en las novedades" } else { "Buscar en la ayuda" }).margin(egui::Margin::symmetric(6, 4)).background_color(BG));
             if t.changed() {
                 h.search();
                 if let Some(i) = h.found.first().copied().filter(|_| !h.query.trim().is_empty()) {
@@ -508,7 +551,7 @@ impl App {
             if !t.has_focus() {
                 t.request_focus();
             }
-            line(&p, pos2(page.left() + 24.0, f.center().y), concat!("Ayuda de DOCFiles ", env!("CARGO_PKG_VERSION")), sans(13.5), TEXT, page.width() * 0.5);
+            line(&p, pos2(page.left() + 24.0, f.center().y), &h.head, sans(13.5), TEXT, page.width() * 0.5);
             if page.width() > 560.0 {
                 p.text(pos2(r.right() - 44.0, f.center().y), egui::Align2::RIGHT_CENTER, "↑ ↓ apartado   AvPág bajar   Esc cerrar", sans(12.0), DIM);
             }
@@ -568,6 +611,23 @@ mod tests {
         h.search();
         h.step(1);
         assert!(h.found.is_empty());
+    }
+
+    #[test]
+    fn las_novedades() {
+        let cfg = Config::from_dir(None, false);
+        let n = "### Mejoras\n\n- **Una** cosa con `código`\n  que sigue abajo.\n- Otra con {{buscar}} y <b>html</b>\n\n### Correcciones de errores\n\n| raro |\n{menu}\nTexto.";
+        let h = Help::from(&news("9.0.0", "26 de diciembre", n), &cfg, String::new(), true);
+        assert_eq!(h.parts.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Esta versión", "Mejoras", "Correcciones de errores"]);
+        let blocks = &h.chapters[0].doc.blocks;
+        let list: Vec<_> = blocks.iter().filter_map(|b| if let Block::List { items, .. } = b { Some(items) } else { None }).collect();
+        assert!(list.len() == 1 && list[0].len() == 2 && !blocks.iter().any(|b| matches!(b, Block::Table { .. })), "{}", list.len());
+        let mut t = String::new();
+        blocks.iter().for_each(|b| plain_text(b, &mut t));
+        assert!(t.contains("Una cosa con código que sigue abajo.") && t.contains("{ {buscar}}") && t.contains("<b>html</b>") && t.contains("{menu}"), "{t}");
+        for n in ["", "\n\n", "@ buscar", "###"] {
+            assert!(!Help::from(&news("9.0.0", "", n), &cfg, String::new(), true).parts.is_empty());
+        }
     }
 
     #[test]

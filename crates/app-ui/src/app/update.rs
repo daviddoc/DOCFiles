@@ -21,14 +21,14 @@ pub struct Update {
     /// Lo que se dijo la ultima vez que se busco a mano.
     pub said: String,
     /// El aviso se ha apartado: que no salga mas para esa.
-    pub hidden: u64,
+    pub hidden: String,
     asking: bool,
     /// La hora de verdad, que tambien corre con el equipo dormido.
     last: SystemTime,
 }
 impl Default for Update {
     fn default() -> Self {
-        Self { new: None, way: None, ready: None, said: String::new(), hidden: 0, asking: false, last: SystemTime::UNIX_EPOCH }
+        Self { new: None, way: None, ready: None, said: String::new(), hidden: String::new(), asking: false, last: SystemTime::UNIX_EPOCH }
     }
 }
 
@@ -74,7 +74,7 @@ impl App {
         std::thread::spawn(move || {
             if !asked {
                 // Al abrir, lo primero es la carpeta.
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(Duration::from_secs(5));
             }
             let _ = tx.send(Msg::Checked(asked, update::check()));
             ctx.request_repaint();
@@ -84,13 +84,13 @@ impl App {
     pub(super) fn updates_checked(&mut self, asked: bool, r: Result<Option<New>, String>) {
         self.update.asking = false;
         let say = match &r {
-            Ok(Some(n)) => format!("Hay una versión nueva: {}, compilación {}", n.version, n.compilacion),
-            Ok(None) => "DOCFiles está al día".into(),
+            Ok(Some(n)) => format!("Hay una versión nueva: la {}", n.version),
+            Ok(None) => format!("Tienes la última versión ({})", update::VERSION),
             Err(e) => format!("No se ha podido buscar: {e}"),
         };
         if asked {
             self.update.said = say.clone();
-            self.update.hidden = 0;
+            self.update.hidden.clear();
             self.note(say);
         } else {
             // Sin red no se molesta a nadie, pero queda en el informe.
@@ -98,6 +98,22 @@ impl App {
         }
         if let Ok(n) = r {
             self.update.new = n;
+        }
+    }
+
+    /// Lo que trae la version nueva.
+    pub fn show_news(&mut self) {
+        let Some(n) = &self.update.new else { return };
+        let when = day(&n.date).map_or(String::new(), |d| format!("{d} · "));
+        let head = format!("{when}{} · instalada: {}", crate::view::size(n.size), update::VERSION);
+        self.open_news(&n.version.clone(), &head, &n.notes.clone());
+    }
+
+    /// Las versiones, en el navegador: la nueva si la hay.
+    pub fn versions_page(&mut self) {
+        let page = self.update.new.as_ref().map_or(update::PAGE.to_string(), |n| n.page.clone());
+        if let Err(e) = platform::open(Path::new(&page)) {
+            self.note(format!("No se ha podido abrir el navegador: {e}"));
         }
     }
 
@@ -120,7 +136,7 @@ impl App {
         let Some(n) = self.update.new.clone().filter(|_| self.update.way.is_none()) else { return };
         let way = Arc::new(Way::default());
         self.update.way = Some(way.clone());
-        self.note(format!("Descargando la compilación {}…", n.compilacion));
+        self.note(format!("Descargando la versión {}…", n.version));
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let _ = tx.send(Msg::Updated(update::install(&n, &way)));
@@ -174,7 +190,7 @@ impl App {
                 w.stop.store(true, Relaxed);
             }
             ui.ctx().request_repaint_after(Duration::from_millis(200));
-            let part = w.done.load(Relaxed) as f32 / self.update.new.as_ref().map_or(1, |n| n.tamano.max(1)) as f32;
+            let part = w.done.load(Relaxed) as f32 / self.update.new.as_ref().map_or(1, |n| n.size.max(1)) as f32;
             let bar = Rect::from_min_size(pos2(right - 130.0, y - 4.0), vec2(110.0, 8.0));
             p.rect_filled(bar, 0.0, TRAIL);
             p.rect_filled(bar.with_max_x(bar.left() + bar.width() * part.min(1.0)), 0.0, accent);
@@ -182,13 +198,13 @@ impl App {
         }
         let (text, button) = match (&self.update.ready, &self.update.new) {
             (Some(_), _) => ("La versión nueva está puesta".to_string(), "Reiniciar"),
-            (None, Some(n)) if n.compilacion != self.update.hidden => (format!("Compilación {} disponible", n.compilacion), "Actualizar y reiniciar"),
+            (None, Some(n)) if n.version != self.update.hidden => (format!("Versión {} disponible", n.version), "Actualizar y reiniciar"),
             _ => return right,
         };
         let mut x = right;
         if self.update.ready.is_none() {
             if cross(ui, "Ahora no") {
-                self.update.hidden = self.update.new.as_ref().map_or(0, |n| n.compilacion);
+                self.update.hidden = self.update.new.as_ref().map_or(String::new(), |n| n.version.clone());
             }
             x -= 22.0;
         }
@@ -201,6 +217,38 @@ impl App {
         if hit.clicked() {
             self.update_now();
         }
-        p.text(pos2(b.left() - 10.0, y), Align2::RIGHT_CENTER, text, sans(12.5), TEXT).left() - 14.0
+        let g = p.layout_no_wrap(text, sans(12.5), TEXT);
+        let t = Rect::from_min_size(pos2(b.left() - 10.0 - g.size().x, r.top()), vec2(g.size().x, r.height()));
+        p.galley(pos2(t.left(), y - g.size().y / 2.0), g, TEXT);
+        // El texto lleva a lo que trae.
+        if self.update.new.is_some() {
+            let hit = ui.interact(t, ui.scope_id().with("novedades"), Sense::click()).on_hover_text("Ver las novedades");
+            if hit.hovered() {
+                p.hline(t.x_range(), y + 8.0, Stroke::new(1.0, accent));
+            }
+            if hit.clicked() {
+                self.show_news();
+            }
+        }
+        t.left() - 14.0
+    }
+}
+
+/// `2026-12-26T19:33:37Z`, como se dice.
+pub fn day(t: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+    let mut p = t.get(..10)?.split('-').map(|n| n.parse::<usize>().ok());
+    let (y, m, d) = (p.next()??, p.next()??, p.next()??);
+    Some(format!("{d} de {} de {y}", MONTHS.get(m.checked_sub(1)?)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_fecha() {
+        assert_eq!(day("2026-12-06T19:33:37Z").as_deref(), Some("6 de diciembre de 2026"));
+        assert!(day("").is_none() && day("2026-13-06T").is_none() && day("2026-00-06").is_none() && day("26 de diciembre").is_none());
     }
 }
