@@ -130,7 +130,8 @@ jobs:
           sudo loginctl enable-linger "$USER"
           export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
           for i in $(seq 20); do systemctl --user is-active basic.target && break; sleep 1; done
-          systemd-run --user --wait --pipe --collect -d -E PATH="$PATH" -E HOME="$HOME" -E DOCFILES_SYSTEMD=1 "$(command -v cargo)" test --locked -p platform scope -- --nocapture
+          prueba=$(cargo test --workspace --locked --no-run --message-format=json 2>/dev/null | jq -r 'select(.target.name? == "platform" and .profile.test and .executable) | .executable')
+          systemd-run --user --wait --pipe --collect -E PATH="$PATH" -E HOME="$HOME" -E DOCFILES_SYSTEMD=1 "$prueba" scope --nocapture
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v4
         with:
