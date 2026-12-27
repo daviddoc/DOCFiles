@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use core_ops::Task;
-use core_vfs::SortBy;
 use egui::{self, pos2, vec2, Align2, Key, Modifiers, Rect, RichText, Sense, Stroke, TextEdit, UiBuilder};
 use platform::portal::{Pick, Picked, Want};
 use serde::{Deserialize, Serialize};
@@ -287,7 +286,7 @@ fn free(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// Lo que no pinta nada en este cuadro.
 pub fn blocked(a: Action) -> bool {
     use Action::*;
-    matches!(a, NewTab | NewWindow | CloseTab | Reopen | Theme | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Dupes | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Help | Props | Bar | Dolphin)
+    matches!(a, NewTab | NewWindow | CloseTab | Reopen | Theme | Days | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Dupes | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Help | Props | Bar | Dolphin)
 }
 /// Los elementos del menu contextual que tampoco.
 const NOT: [&str; 12] = ["pestana", "otro_panel", "sistema", "ejecutar", "terminal", "bandeja", "bloque", "dos_paneles", "comparar", "ajustes", "ensenar", "con"];
@@ -527,13 +526,7 @@ impl App {
             (k.ancho, k.alto) = ((r.width() * zoom).round(), (r.height() * zoom).round());
         }
         k.vista = Some(mode);
-        k.orden = match v.by {
-            SortBy::Name => "nombre",
-            SortBy::Size => "tamano",
-            SortBy::Date => "fecha",
-            SortBy::Type => "tipo",
-        }
-        .into();
+        k.orden = crate::config::order_name(v.by).into();
         (k.descendente, k.ocultos) = (v.desc, v.hidden);
         (k.vista_previa, k.barra_lateral) = (self.prefs.vista_previa_lado, self.prefs.barra_lateral);
         if p.answer.is_some() && !p.copy && !core_remote::is_remote(&at) {
@@ -599,15 +592,10 @@ impl App {
         ui.interact(r, ui.scope_id().with("elegir fondo"), Sense::click_and_drag());
         let (mut go, mut close, mut filter) = (false, false, None);
         if let Some(f) = &p.over {
-            let text = format!("Ya existe «{}». ¿Reemplazarlo?", name_of(f));
-            line(ui.painter(), pos2(r.left() + 14.0, r.top() + 26.0), &text, sans(13.5), *TEXT, r.width() - 28.0);
-            let mut no = false;
-            ui.scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 12.0, r.top() + 42.0), vec2(r.width() - 24.0, 28.0))), |ui| {
-                ui.horizontal(|ui| {
-                    go = ui.button("Reemplazar (Intro)").clicked();
-                    no = ui.button("No (Esc)").clicked();
-                });
-            });
+            let dir = f.parent().map_or(String::new(), |d| format!("Ya está en {}.", d.display()));
+            let n = crate::panels::modal(ui.ctx(), ui.ctx().content_rect(), "reemplazar", false, "¿Reemplazar el que ya existe?", &[name_of(f)], &dir, &["No (Esc)", "Reemplazar (Intro)"]);
+            let no = n == Some(0);
+            go = n == Some(1);
             if go {
                 let f = p.over.take().unwrap();
                 self.pick_done(vec![f]);

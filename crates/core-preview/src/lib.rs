@@ -646,7 +646,7 @@ mod tests {
     use core_vfs::SortBy;
     use std::time::{Duration, Instant};
 
-    const V: View = View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false };
+    const V: View = View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false, days: false };
 
     fn see(p: &Path) -> What {
         make(p, V, How::default(), &[], &|| false).what

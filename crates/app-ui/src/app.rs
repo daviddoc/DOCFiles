@@ -114,6 +114,8 @@ pub enum Cmd {
     Close(usize, usize),
     Pin(usize, usize),
     Sort(SortBy),
+    /// Vuelve al orden de las demas carpetas.
+    Unsort,
     Do(Action),
     Favorite(PathBuf),
     Unfavorite(PathBuf),
@@ -329,6 +331,8 @@ pub struct App {
     pub bulk: Option<crate::bulk::Bulk>,
     pub compare: Option<crate::sync::Compare>,
     pub dupes: Option<crate::dupes::Dupes>,
+    /// Hoy, para los grupos por fecha.
+    day: chrono::NaiveDate,
     /// La que se ha dejado para ir a ver una carpeta.
     pub dupes_kept: Option<crate::dupes::Dupes>,
     /// Los pasos de la ultima vez.
@@ -402,14 +406,9 @@ impl App {
             move || c.request_repaint()
         };
         let (tx, rx) = std::sync::mpsc::channel();
-        let by = match s.orden.as_str() {
-            "tamano" => SortBy::Size,
-            "fecha" => SortBy::Date,
-            "tipo" => SortBy::Type,
-            _ => SortBy::Name,
-        };
-        let mut loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero, dirs_az: s.ajustes.carpetas_az }, wake.clone());
-        loader.views = Views { normal: prefs.vista, seen: s.vistas.iter().map(|v| (v.carpeta.clone(), v.vista)).collect() };
+        let by = crate::config::order_of(&s.orden).map_or(SortBy::Name, |o| o.0);
+        let mut loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero, dirs_az: s.ajustes.carpetas_az, days: false }, wake.clone());
+        loader.views = Views { normal: prefs.vista, seen: s.vistas.iter().map(Into::into).collect() };
         let mut panes: Vec<TabGroup> = s
             .paneles
             .iter()
@@ -537,7 +536,7 @@ impl App {
         }
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
-            typing: None, compare: None, dupes: None, dupes_kept: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
+            typing: None, compare: None, dupes: None, dupes_kept: None, day: core_vfs::today(), bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
@@ -598,6 +597,14 @@ impl App {
 
     pub fn tab(&mut self) -> &mut Tab {
         self.layout.group(self.focus).tab()
+    }
+
+    /// Lee otra vez esa carpeta alli donde este abierta.
+    pub fn reload_dir(&mut self, d: &Path) {
+        for c in self.layout.tabs_mut().flat_map(|t| &mut t.cols).filter(|c| c.dir == d) {
+            c.reload(&self.loader);
+            c.reveal = true;
+        }
     }
 
     pub fn reload_all(&mut self) {
@@ -767,6 +774,11 @@ impl App {
         self.focus = self.focus.min(self.layout.count() - 1);
         for g in 0..self.layout.count() {
             self.layout.group(g).tab().track();
+        }
+        // Al pasar de medianoche, lo de hoy ya es de ayer.
+        if std::mem::replace(&mut self.day, core_vfs::today()) != self.day {
+            let l = &self.loader;
+            self.layout.tabs_mut().flat_map(|t| &mut t.cols).filter(|c| c.by_days()).for_each(|c| c.reload(l));
         }
 
         self.count_visit();

@@ -110,7 +110,7 @@ Las carpetas de tu equipo se actualizan solas cuando algo cambia. En los servido
 | Iconos | Iconos grandes, con miniaturas | En las cuatro direcciones |
 | Columnas | Cada carpeta en su columna, y la vista previa en la última | [[→]] entra; [[←]] sube |
 
-Cada carpeta recuerda la vista que elijas en ella (las 500 últimas). Las demás se abren con la que pongas en los ajustes. Si estás en columnas, sigues en columnas al entrar y al subir.
+Cada carpeta recuerda la vista y el orden que elijas en ella (las 500 últimas). Las demás se abren con la que pongas en los ajustes. Si estás en columnas, sigues en columnas al entrar y al subir.
 
 ![La vista de iconos, con miniaturas](iconos)
 
@@ -118,8 +118,21 @@ Cada carpeta recuerda la vista que elijas en ella (las 500 últimas). Las demás
 @ ordenar_nombre ordenar_tamano ordenar_fecha ordenar_tipo
 - En la vista detallada, pulsa la cabecera. Otra vez, al revés.
 - En las demás, botón derecho en un hueco y «Ordenar por», o {{ordenes}}.
+- Cada carpeta recuerda su orden. El de las que no has tocado se elige en los ajustes, «Listas».
+- «Ordenar por», «Como las demás carpetas», olvida lo que habías elegido en esa.
+- Lo modificado hace menos de una hora dice «Ahora mismo» o «Hace 7 minutos», y después la fecha.
 - El orden vale para todas las carpetas.
 - En los nombres, los números se ordenan por su valor: `foto 2` va antes que `foto 10`.
+
+## Agrupar por fecha
+@ agrupar_fecha
+Muy cómodo en Descargas: reparte la carpeta en Hoy, Ayer, Esta semana, La semana pasada, Este mes, El mes pasado y, más atrás, por meses, con lo último arriba.
+
+- Botón derecho en un hueco, en la cabecera o en un título, y «Agrupar por fecha». Otra vez, lo quita. También está en {{ordenes}}, y puedes ponerle un botón en la barra o un atajo.
+- Es de cada carpeta, y se recuerda.
+- Dentro de cada grupo, las carpetas van mezcladas con los archivos. Pulsando la cabecera cambias el orden dentro de los grupos.
+- Un clic en un título elige todo el grupo.
+- Funciona en detallada, lista e iconos. En columnas no salen los títulos.
 
 ## Carpetas delante
 En los ajustes puedes pedir «Carpetas primero en las listas» y «Carpetas siempre por orden alfabético, delante de los archivos». Con lo segundo, los archivos pueden ir por fecha y las carpetas seguir de la A a la Z.
@@ -256,7 +269,7 @@ Se cambia en la propia lista, con el nombre ya elegido y sin la extensión. Para
 ## Papelera y borrado
 @ papelera borrar
 - {{papelera}} los lleva a la papelera del sistema.
-- {{borrar}} los borra para siempre, y antes pregunta.
+- {{borrar}} los borra para siempre. Antes pregunta en el centro del panel, con sus nombres, y los marca en rojo: [[Intro]] borra y [[Esc]] cancela.
 - En los servidores no hay papelera: borrar pregunta siempre y no tiene vuelta atrás.
 - DOCFiles no borra un disco entero, tu carpeta personal ni las que la contienen.
 - «Papelera», en Lugares, abre la del sistema.
@@ -266,7 +279,7 @@ Se cambia en la propia lista, con el nombre ya elegido y sin la extensión. Para
 Vuelve atrás las últimas 50 operaciones: copiar, mover, renombrar (también en bloque), crear, llevar a la papelera y sincronizar. Se olvidan al cerrar el programa. Lo hecho en un servidor no se deshace, salvo renombrar o mover dentro del mismo.
 
 ## Nombres repetidos
-Nunca se sobrescribe nada sin preguntarte. Los repetidos se apartan, el resto de la copia sigue, y al final decides abajo, viendo los dos (tamaño, fecha, cuál es más nuevo y, si son fotos, la imagen):
+Nunca se sobrescribe nada sin preguntarte. Los repetidos se apartan, el resto de la copia sigue, y al final decides en un recuadro, viendo los dos (tamaño, fecha, cuál es más nuevo y, si son fotos, la imagen):
 
 - **Conservar los dos:** el que llega se llama «acta (2)».
 - **Sobrescribir si es más nuevo.**
@@ -525,7 +538,8 @@ Pulsa un título para plegar la sección. Con el botón derecho se ocultan secci
 ## Lugares
 @ a_lugares lugares_dolphin
 - Para añadir una carpeta, arrástrala al título o entre dos lugares, donde sale una línea. También con el botón derecho, «Añadir a Lugares».
-- Arrástralos para ordenarlos. El botón derecho les cambia el nombre o los quita (la carpeta no se borra).
+- El botón derecho los abre en otra pestaña o en el otro panel. Si solo hay un panel, crea el segundo.
+- Arrástralos para ordenarlos. El botón derecho también les cambia el nombre o los quita (la carpeta no se borra).
 - Soltar archivos encima de un lugar los lleva dentro.
 - En Linux se pueden importar los de Dolphin. A Dolphin no se le cambia nada.
 
@@ -727,6 +741,7 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 | Listas | |
 | --- | --- |
 | Vista de las carpetas en las que no has elegido otra | Detallada, lista, iconos o columnas |
+| Orden de las carpetas en las que no has elegido otro | Por nombre, fecha, tamaño o tipo, en los dos sentidos |
 | Carpetas primero en las listas | Delante de los archivos |
 | Carpetas siempre por orden alfabético, delante de los archivos | Aunque los archivos vayan por fecha, tamaño o tipo |
 | Filas de dos tonos en la vista detallada | Una más clara y otra más oscura |

@@ -2,6 +2,7 @@
 
 use std::sync::atomic::Ordering::Relaxed;
 
+use core_vfs::SortBy;
 use egui::{self, pos2, vec2, Align2, Key, Rect, ScrollArea, Sense, Stroke, StrokeKind};
 
 use crate::app::{App, Cmd, Msg};
@@ -50,6 +51,7 @@ enum Set {
     Hidden,
     LastCol,
     Mode,
+    Order,
     SideLook,
     Minis,
     FarMinis,
@@ -83,6 +85,17 @@ pub struct Fonts {
     reveal: bool,
 }
 
+const SORTS: [((SortBy, bool), &str); 8] = [
+    ((SortBy::Name, false), "nombre, de la A a la Z"),
+    ((SortBy::Name, true), "nombre, de la Z a la A"),
+    ((SortBy::Date, true), "lo más reciente primero"),
+    ((SortBy::Date, false), "lo más antiguo primero"),
+    ((SortBy::Size, true), "lo más grande primero"),
+    ((SortBy::Size, false), "lo más pequeño primero"),
+    ((SortBy::Type, false), "tipo, de la A a la Z"),
+    ((SortBy::Type, true), "tipo, de la Z a la A"),
+];
+
 impl App {
     fn rows(&self) -> Vec<(Set, &'static str, String, Val)> {
         let (v, p) = (self.loader.view, &self.prefs);
@@ -109,6 +122,7 @@ impl App {
             (Set::Buttons, "Aspecto", "Qué botones tiene la barra".into(), Val::Open(if p.barra.is_some() { "los tuyos" } else { "los de siempre" }.into())),
             yes(Set::Dim, "Aspecto", "Con dos paneles, apagar un poco el que no se usa", p.apagar_panel),
             (Set::Mode, "Listas", "Vista de las carpetas en las que no has elegido otra".into(), Val::Pick(MODES[MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0)].1.into())),
+            (Set::Order, "Listas", "Orden de las carpetas en las que no has elegido otro".into(), Val::Pick(SORTS[SORTS.iter().position(|s| s.0 == (v.by, v.desc)).unwrap_or(0)].1.into())),
             yes(Set::DirsFirst, "Listas", "Carpetas primero en las listas", v.dirs_first),
             yes(Set::DirsAz, "Listas", "Carpetas siempre por orden alfabético, delante de los archivos", v.dirs_az),
             yes(Set::Stripes, "Listas", "Filas de dos tonos en la vista detallada", p.filas_alternas),
@@ -196,6 +210,12 @@ impl App {
                 let i = MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0) as i32;
                 p.vista = MODES[(i + if by == 0 { 1 } else { by }).rem_euclid(4) as usize].0;
                 self.loader.views.normal = p.vista;
+            }
+            Set::Order => {
+                let v = &mut self.loader.view;
+                let i = SORTS.iter().position(|s| s.0 == (v.by, v.desc)).unwrap_or(0) as i32;
+                (v.by, v.desc) = SORTS[(i + if by == 0 { 1 } else { by }).rem_euclid(SORTS.len() as i32) as usize].0;
+                self.reload_all();
             }
             Set::Verify => drop(self.queue.verify.fetch_xor(true, Relaxed)),
             // Lo que abre algo no se abre con las flechas.

@@ -385,6 +385,15 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.18.0 (grupos por fecha, orden por carpeta y preguntas a la vista)
+
+| Prueba | Resultado |
+| --- | --- |
+| Grupos por fecha con cualquier día de hoy (test, 40 días seguidos) | Nunca se repite ni se desordena un título |
+| Colocación de los grupos en detallada, lista e iconos (test) | Nada se pisa, y se dibuja todo lo que se ve |
+| Modificar un archivo antiguo con la carpeta abierta | Pasa solo a «Hoy», el primero, con «Ahora mismo» |
+| Pulsar en el otro panel el elemento que ya estaba elegido | Pasa el foco |
+
 ### Versión 0.17.1 (color de las carpetas)
 
 | Prueba | Resultado |
@@ -778,6 +787,8 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |
 | En la vista detallada, arrastrar fuera del nombre elige varios en vez de llevarse el archivo | Petición del usuario. Es lo que hace Dolphin |
 | Icono nuevo, con degradado. A 16 y 24 píxeles el trazo se encaja en la cuadrícula | Petición del usuario. `herramientas/icono.py` saca el `.ico` y el `.png` del SVG |
+| El orden es de cada carpeta, y no uno para todas | Petición del usuario, junto con agrupar por fecha: Descargas por fecha y el resto como estaba |
+| Las preguntas salen en el centro, y no en una franja abajo | El usuario no las veía. La de subir un archivo cambiado sigue abajo, porque sale sola |
 | Buscador de archivos duplicados, por contenido, en una carpeta o entre dos pestañas | Petición del usuario. No marca nada solo, y siempre queda una copia |
 | Tema claro, además del oscuro | Petición del usuario. Los colores se eligen al usarlos (`ink.rs`), y los iconos de un trazo se vuelven a pintar |
 | Volver a abrir pestañas con `Ctrl+Shift+W` | `Ctrl+Shift+T`, lo habitual, ya era la terminal |

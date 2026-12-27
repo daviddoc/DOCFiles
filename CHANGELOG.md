@@ -4,6 +4,22 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Nuevas funcionalidades
+
+- **Agrupar por fecha**, carpeta a carpeta: Hoy, Ayer, Esta semana, La semana pasada, Este mes, El mes pasado y, más atrás, por meses. Está en el menú del botón derecho, también sobre la cabecera, y en `Ctrl+K`. Cada carpeta lo recuerda. Pulsar un título elige todo el grupo.
+- **Cada carpeta recuerda su orden**, además de su vista. El de las demás se elige en Ajustes, «Listas».
+- En la barra lateral, el botón derecho abre un lugar, un servidor, un reciente o un disco **en el otro panel**.
+
+### Mejoras
+
+- La pregunta antes de borrar para siempre sale en el centro del panel, grande y en rojo, con los nombres. Lo que se va a borrar se marca en rojo en la lista.
+- Los nombres repetidos al copiar y «¿Reemplazar?» al guardar salen también en el centro.
+- En la vista detallada, lo modificado hace menos de una hora dice «Ahora mismo» o «Hace 7 minutos».
+
+### Correcciones de errores
+
+- Con dos paneles, pulsar un elemento que ya estaba elegido en el otro no pasaba a ese panel. Ahora basta con pulsar en cualquier sitio de él.
+
 ## [0.17.1] - 2026-12-27
 
 ### Correcciones de errores

@@ -13,7 +13,7 @@ impl App {
             let ask = l.result.as_ref().err().and_then(Ask::of);
             let mut r = Some(l.result);
             for t in self.layout.tabs_mut() {
-                if t.fill(l.col, l.sub.as_deref(), &mut r, &self.loader) {
+                if t.fill(l.col, l.sub.as_deref(), &mut r, l.days, &self.loader) {
                     fail = fail.or(t.fail.take());
                     if let (true, Some(c)) = (failed, t.cols.iter().find(|c| c.id == l.col)) {
                         self.watcher.forget(&c.dir);

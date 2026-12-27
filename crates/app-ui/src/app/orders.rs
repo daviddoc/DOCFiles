@@ -60,6 +60,16 @@ impl App {
                 t.cols[c].sel = (0..t.cols[c].entries.len()).collect();
                 t.follow(c, l);
             }
+            Action::Days if self.picking() => {}
+            Action::Days => {
+                let d = self.tab().dir().to_path_buf();
+                // Dentro de cada dia, lo ultimo arriba.
+                self.loader.views.remember(&d, |o| o.days = if o.days.is_none() { Some((SortBy::Date, true)) } else { None });
+                self.reload_dir(&d);
+                if self.tab().mode == Show::Columns && self.loader.view_of(&d).days {
+                    self.note("Agrupada por fecha. En la vista de columnas no se ven los títulos");
+                }
+            }
             Action::Invert => {
                 let l = &self.loader;
                 let t = self.layout.group(f).tab();
@@ -108,7 +118,7 @@ impl App {
                 let t = self.layout.group(f).tab();
                 t.set_mode(m, &self.loader);
                 let d = t.dir().to_path_buf();
-                self.loader.views.remember(&d, m);
+                self.loader.views.remember(&d, |o| o.mode = Some(m));
                 self.icons.trim();
                 self.typing = None;
             }
@@ -447,10 +457,21 @@ impl App {
             }
             Cmd::Pin(side, i) => self.layout.group(side).toggle_pin(i),
             Cmd::Sort(by) => {
-                let v = &mut self.loader.view;
-                v.desc = if v.by == by { !v.desc } else { matches!(by, SortBy::Size | SortBy::Date) };
-                v.by = by;
-                self.reload_all();
+                let d = self.tab().dir().to_path_buf();
+                let v = self.loader.view_of(&d);
+                let new = (by, if v.by == by { !v.desc } else { matches!(by, SortBy::Size | SortBy::Date) });
+                if self.picking() {
+                    // El cuadro de abrir tiene un orden para todo.
+                    (self.loader.view.by, self.loader.view.desc) = new;
+                    return self.reload_all();
+                }
+                self.loader.views.remember(&d, |o| if v.days { o.days = Some(new) } else { o.order = Some(new) });
+                self.reload_dir(&d);
+            }
+            Cmd::Unsort => {
+                let d = self.tab().dir().to_path_buf();
+                self.loader.views.remember(&d, |o| (o.order, o.days) = (None, None));
+                self.reload_dir(&d);
             }
             Cmd::Do(a) => self.act(a),
             Cmd::Favorite(p) => {

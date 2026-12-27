@@ -8,12 +8,13 @@ use core_preview::thumb::{has, Thumbs, Want};
 use core_vfs::{Entry, SortBy};
 use egui::{
     self, pos2, scroll_area::ScrollSource, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureHandle,
-    UiBuilder,
+    UiBuilder, Vec2,
 };
 
 use crate::app::{App, Cmd};
+use crate::ink::RED;
 use crate::tab::{depth, join, Column, Mode};
-use crate::view::{acts, bare, date, info_card, input_box, line, sans, size, top_bars, BG, BG2, DIM, HOVER, LINE, TEXT, TRAIL};
+use crate::view::{acts, bare, fresh, info_card, input_box, line, sans, size, top_bars, BG, BG2, DIM, HOVER, LINE, TEXT, TRAIL};
 
 /// Los tamaños de los iconos en cada vista.
 pub const SMALL: [u32; 5] = [16, 22, 32, 48, 64];
@@ -126,15 +127,113 @@ fn scroll(ui: &mut egui::Ui, id: (u64, Mode), r: Rect, across: bool, content: f3
     end
 }
 
-/// Los elementos de cada columna de la lista, segun lo largos que son sus nombres.
+/// Los elementos de cada columna de la lista, segun lo largos que son sus nombres. Cada grupo empieza columna.
 fn widths(col: &mut Column, per: usize, char_w: f32, extra: f32, most: f32) {
     let key = (col.stamp, per, (char_w * 64.0) as u32 ^ (extra as u32) << 16);
     if col.widths.0 != key || col.widths.1.is_empty() {
-        let w = col.entries.chunks(per).map(|c| {
-            let n = c.iter().map(|e| e.label().chars().count()).max().unwrap_or(0);
-            (n as f32 * char_w + extra).clamp(90.0, most).round()
-        });
-        col.widths = (key, w.collect());
+        let n = col.entries.len();
+        let ends = col.heads.iter().skip(1).map(|h| h.0).chain([n]);
+        let mut from = 0;
+        let mut w = Vec::new();
+        // Con titulos, que quepa «La semana pasada».
+        let least = if col.heads.is_empty() { 90.0 } else { 170.0f32.min(most) };
+        for to in ends {
+            w.extend(col.entries[from..to].chunks(per).map(|c| {
+                let n = c.iter().map(|e| e.label().chars().count()).max().unwrap_or(0);
+                (n as f32 * char_w + extra).clamp(least, most).round()
+            }));
+            from = to;
+        }
+        col.widths = (key, w);
+    }
+}
+
+/// Donde va cada elemento de una vista, con los titulos de los grupos por fecha si los hay.
+struct Plan {
+    across: bool,
+    span: usize,
+    cell: Vec2,
+    /// El alto de un titulo; cero, sin grupos.
+    head: f32,
+    pad: Vec2,
+    n: usize,
+    /// De cada grupo, su primer elemento y su primera linea.
+    groups: Vec<(usize, usize)>,
+    /// En la lista, donde empieza cada columna y con que elemento.
+    starts: Vec<f32>,
+    firsts: Vec<usize>,
+}
+
+impl Plan {
+    fn new(across: bool, span: usize, cell: Vec2, head: f32, pad: Vec2, n: usize, heads: &[usize], widths: &[f32]) -> Self {
+        let mut groups = Vec::with_capacity(heads.len().max(1));
+        let mut firsts = Vec::new();
+        let mut line = 0;
+        for (g, from) in heads.iter().copied().chain(heads.is_empty().then_some(0)).enumerate() {
+            let to = heads.get(g + 1).copied().unwrap_or(n);
+            groups.push((from, line));
+            line += (to - from).div_ceil(span);
+            if across {
+                firsts.extend((from..to).step_by(span));
+            }
+        }
+        let starts = if across { std::iter::once(0.0).chain(widths.iter().scan(0.0, |x, w| { *x += w; Some(*x) })).collect() } else { Vec::new() };
+        Self { across, span, cell, head: if heads.is_empty() { 0.0 } else { head }, pad, n, groups, starts, firsts }
+    }
+    fn end(&self, g: usize) -> usize {
+        self.groups.get(g + 1).map_or(self.n, |x| x.0)
+    }
+    /// Donde empieza un grupo, con su titulo.
+    fn top(&self, g: usize) -> f32 {
+        self.pad.y + self.groups[g].1 as f32 * self.cell.y + g as f32 * self.head
+    }
+    fn place(&self, i: usize) -> Rect {
+        let g = self.groups.partition_point(|x| x.0 <= i) - 1;
+        let (a, b) = ((i - self.groups[g].0) / self.span, (i - self.groups[g].0) % self.span);
+        if self.across {
+            let a = self.groups[g].1 + a;
+            return Rect::from_min_size(pos2(self.starts[a], self.head + b as f32 * self.cell.y), vec2(self.starts[a + 1] - self.starts[a], self.cell.y));
+        }
+        Rect::from_min_size(pos2(self.pad.x + b as f32 * self.cell.x, self.top(g) + self.head + a as f32 * self.cell.y), self.cell)
+    }
+    /// El titulo de un grupo.
+    fn title(&self, g: usize, width: f32) -> Rect {
+        if self.across {
+            let z = self.groups.get(g + 1).map_or(self.starts.last().copied().unwrap_or(0.0), |x| self.starts[x.1]);
+            return Rect::from_min_max(pos2(self.starts[self.groups[g].1], 0.0), pos2(z, self.head));
+        }
+        Rect::from_min_size(pos2(0.0, self.top(g)), vec2(width, self.head))
+    }
+    /// Lo que ocupa todo.
+    fn content(&self) -> f32 {
+        if self.across {
+            return self.starts.last().copied().unwrap_or(0.0);
+        }
+        let g = self.groups.len() - 1;
+        self.top(g) + self.head + (self.n - self.groups[g].0).div_ceil(self.span) as f32 * self.cell.y + self.pad.y
+    }
+    /// Los que hay entre dos puntos del recorrido.
+    fn within(&self, a: f32, b: f32) -> Range<usize> {
+        if self.n == 0 || b <= a {
+            return 0..0;
+        }
+        if self.across {
+            let at = |c: usize| self.firsts.get(c).copied().unwrap_or(self.n);
+            return at(self.starts.partition_point(|x| *x <= a).saturating_sub(1))..at(self.starts.partition_point(|x| *x < b));
+        }
+        // El ultimo grupo que empieza antes de ese punto.
+        let last = |y: f32, ok: fn(f32, f32) -> bool| {
+            let (mut lo, mut hi) = (0, self.groups.len());
+            while lo < hi {
+                let m = (lo + hi) / 2;
+                if ok(self.top(m), y) { lo = m + 1 } else { hi = m }
+            }
+            lo.saturating_sub(1)
+        };
+        let item = |g: usize, line: f32| (self.groups[g].0 + (line.max(0.0) as usize).saturating_mul(self.span)).min(self.end(g));
+        let (g, h) = (last(a, |t, y| t <= y), last(b, |t, y| t < y));
+        let from = item(g, ((a - self.top(g) - self.head) / self.cell.y).floor());
+        from..item(h, ((b - self.top(h) - self.head) / self.cell.y).ceil()).max(from)
     }
 }
 
@@ -172,7 +271,11 @@ impl App {
         let (accent, focused) = (self.cfg.accent, self.focus == side);
         let busy = self.over.is_some() || self.tab_drag.is_some() || self.menu.is_some() || self.drop_menu.is_some();
         let measuring = focused && self.measure.is_some();
-        let (typing, view, icons) = (self.typing, self.loader.view, self.icons.clone());
+        let (typing, icons) = (self.typing, self.icons.clone());
+        let view = self.loader.view_of(self.layout.group(side).tab().dir());
+        // Lo que se pregunta si borrar para siempre.
+        let doomed = focused && self.confirm.is_some();
+        let mut soon: Option<f32> = None;
         let fs = self.prefs.list();
         let font = FontId::new(fs, egui::FontFamily::Name(crate::paper::LIST.into()));
         let small = FontId::monospace(fs * 0.88);
@@ -262,6 +365,10 @@ impl App {
                 if resp.clicked() {
                     self.cmds.push(Cmd::Sort(by));
                 }
+                // Con la carpeta llena no hay hueco donde sacar este menu.
+                if resp.secondary_clicked() {
+                    self.cmds.extend([Cmd::Column(side, 0), Cmd::Menu(resp.interact_pointer_pos())]);
+                }
                 let Some(i) = i else { continue };
                 p.vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, *LINE));
                 let edge = Rect::from_min_max(pos2(r.left() - 3.0, r.top()), pos2(r.left() + 3.0, r.bottom()));
@@ -280,8 +387,9 @@ impl App {
         // Las medidas de cada vista: cuantos por linea, y donde va cada uno.
         let line_h = (fs * 1.25).ceil();
         let char_w = if mode == Mode::List { ui.fonts_mut(|f| f.glyph_width(&font, 'n')) } else { 0.0 };
+        let head = if col.heads.is_empty() { 0.0 } else { (fs * 2.0).round().max(26.0) };
         let (span, cell) = match mode {
-            Mode::List => ((((list.height() - 10.0) / row_h) as usize).max(1), vec2(0.0, row_h)),
+            Mode::List => ((((list.height() - 10.0 - head) / row_h) as usize).max(1), vec2(0.0, row_h)),
             Mode::Icons => {
                 let w = (pic + 36.0 * k).max(112.0 * k);
                 let cols = (((list.width() - 10.0) / w) as usize).max(1);
@@ -292,35 +400,12 @@ impl App {
         if mode == Mode::List {
             widths(col, span, char_w, pic + 26.0, (360.0 * k).min(list.width()));
         }
-        // Donde empieza cada columna de la lista.
-        let starts: Vec<f32> = if mode == Mode::List {
-            std::iter::once(0.0).chain(col.widths.1.iter().scan(0.0, |x, w| { *x += w; Some(*x) })).collect()
-        } else {
-            Vec::new()
-        };
-        let place = |i: usize| -> Rect {
-            let (a, b) = (i / span, i % span);
-            match mode {
-                Mode::List => Rect::from_min_size(pos2(starts[a], b as f32 * row_h), vec2(starts[a + 1] - starts[a], row_h)),
-                Mode::Icons => Rect::from_min_size(pos2(b as f32 * cell.x + 5.0, a as f32 * cell.y + 4.0), cell),
-                _ => Rect::from_min_size(pos2(0.0, i as f32 * row_h), cell),
-            }
-        };
         let across = mode == Mode::List;
-        let lines = n.div_ceil(span);
-        let (room, content) = match mode {
-            Mode::List => (list.width(), starts.last().copied().unwrap_or(0.0)),
-            Mode::Icons => (list.height(), lines as f32 * cell.y + 8.0),
-            _ => (list.height(), n as f32 * row_h),
-        };
-        // Los que hay entre dos puntos del recorrido.
-        let within = |a: f32, b: f32| -> Range<usize> {
-            let (from, to) = match mode {
-                Mode::List => (starts.partition_point(|x| *x <= a).saturating_sub(1), starts.partition_point(|x| *x < b)),
-                _ => (((a - 4.0) / cell.y).floor().max(0.0) as usize, ((b / cell.y).ceil().max(0.0) as usize).saturating_add(1)),
-            };
-            (from * span).min(n)..to.saturating_mul(span).min(n)
-        };
+        let firsts: Vec<usize> = col.heads.iter().map(|h| h.0).collect();
+        let plan = Plan::new(across, span, cell, head, if mode == Mode::Icons { vec2(5.0, 4.0) } else { Vec2::ZERO }, n, &firsts, &col.widths.1);
+        let place = |i: usize| plan.place(i);
+        let within = |a: f32, b: f32| plan.within(a, b);
+        let (room, content) = (if across { list.width() } else { list.height() }, plan.content());
         t.span = span;
         let max_off = (content - room).max(0.0);
         if focused {
@@ -338,7 +423,9 @@ impl App {
         if std::mem::take(&mut col.reveal) {
             if let Some(i) = col.cursor.filter(|i| *i < n) {
                 let r = place(i);
-                col.off = if across { reveal(col.off, r.left(), r.right(), room) } else { reveal(col.off, r.top() - 4.0, r.bottom() + 2.0, room) };
+                // El primero de un grupo, con su titulo.
+                let up = if plan.groups.iter().any(|g| i >= g.0 && i < g.0 + span) { plan.head } else { 0.0 };
+                col.off = if across { reveal(col.off, r.left(), r.right(), room) } else { reveal(col.off, r.top() - 4.0 - up, r.bottom() + 2.0, room) };
             }
         }
         col.off = col.off.clamp(0.0, max_off);
@@ -391,7 +478,29 @@ impl App {
         let mut rename = None;
         let mut begin = None;
         let mut pics = Vec::new();
+        let view_to = col.off + room;
         col.off = scroll(ui, (col_id, mode), list, across, content, col.off, |ui, o| {
+            for (g, (from, name, count)) in col.heads.iter().enumerate() {
+                let t = plan.title(g, list.width());
+                let (a, z) = if across { (t.left(), t.right()) } else { (t.top(), t.bottom()) };
+                if z < view_to - room || a > view_to {
+                    continue;
+                }
+                let t = t.translate(o.to_vec2());
+                let resp = ui.interact(t.intersect(clip), ui.scope_id().with(("grupo", g)), Sense::click());
+                let p = ui.painter().with_clip_rect(clip);
+                p.rect_filled(t, 0.0, *BG);
+                let y = t.bottom() - plan.head * 0.42;
+                let (w, _) = line(&p, pos2(t.left() + 10.0, y), name, sans(fs * 0.95), if resp.hovered() { *TEXT } else { crate::ink::bright(accent) }, t.width() - 60.0);
+                line(&p, pos2(t.left() + 18.0 + w, y), &count.to_string(), sans(fs * 0.85), *DIM, 40.0);
+                p.hline(t.x_range().shrink(if across { 6.0 } else { 0.0 }), t.bottom() - 0.5, Stroke::new(1.0, *LINE));
+                if resp.secondary_clicked() {
+                    self.cmds.extend([Cmd::Column(side, 0), Cmd::Menu(resp.interact_pointer_pos())]);
+                }
+                if resp.clicked() {
+                    self.cmds.push(Cmd::Band(side, (*from..plan.end(g)).collect()));
+                }
+            }
             for i in seen {
                 let rr = place(i).translate(o.to_vec2());
                 let vis = rr.intersect(clip);
@@ -407,7 +516,7 @@ impl App {
                     p.rect_filled(rr, 0.0, *crate::view::ODD);
                 }
                 if sel {
-                    p.rect_filled(back, 0.0, if focused { accent.gamma_multiply(0.45) } else { *TRAIL });
+                    p.rect_filled(back, 0.0, if doomed { RED.gamma_multiply(0.45) } else if focused { accent.gamma_multiply(0.45) } else { *TRAIL });
                 } else if resp.hovered() && !busy {
                     p.rect_filled(back, 0.0, *HOVER);
                 }
@@ -488,7 +597,9 @@ impl App {
                             a += wide[0];
                         }
                         if wide[1] > 0.0 {
-                            line(&p, pos2(a + 10.0, y), &date(e.modified), small.clone(), *DIM, wide[1] - 14.0);
+                            let (t, next) = fresh(e.modified);
+                            line(&p, pos2(a + 10.0, y), &t, small.clone(), if next.is_some() { *TEXT } else { *DIM }, wide[1] - 14.0);
+                            soon = next.into_iter().chain(soon).min_by(f32::total_cmp);
                             a += wide[1];
                         }
                         if wide[2] > 0.0 {
@@ -525,6 +636,10 @@ impl App {
             }
         });
 
+        if let Some(s) = soon {
+            // «Ahora mismo» no puede quedarse puesto.
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f32(s));
+        }
         if let Some(p) = begin {
             let base = if ui.input(|i| i.modifiers.command) { col.sel.clone() } else { BTreeSet::new() };
             self.band = Some(Band { col: col_id, from: p - origin.to_vec2(), base });
@@ -553,6 +668,32 @@ const STEP: f32 = 0.15;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grupos_en_su_sitio() {
+        // Tres grupos de 5, 1 y 4, de tres en tres.
+        for across in [false, true] {
+            let w = [100.0, 110.0, 90.0, 120.0, 130.0];
+            let p = Plan::new(across, 3, vec2(50.0, 20.0), 30.0, vec2(5.0, 4.0), 10, &[0, 5, 6], &w);
+            // Ninguno pisa a otro ni a un titulo.
+            let all: Vec<Rect> = (0..10).map(|i| p.place(i)).chain((0..3).map(|g| p.title(g, 200.0))).collect();
+            for (i, a) in all.iter().enumerate() {
+                assert!(all[i + 1..].iter().all(|b| !a.shrink(0.5).intersects(b.shrink(0.5))), "{across} {i}");
+            }
+            // Lo que se ve es justo lo que toca ese trozo.
+            for from in (0..p.content() as i32).step_by(7) {
+                let (a, b) = (from as f32, from as f32 + 60.0);
+                let seen = p.within(a, b);
+                for (i, r) in all[..10].iter().enumerate() {
+                    let (x, y) = if across { (r.left(), r.right()) } else { (r.top(), r.bottom()) };
+                    assert!(y <= a || x >= b || seen.contains(&i), "{across} {from} {i} {seen:?}");
+                }
+            }
+        }
+        let p = Plan::new(false, 1, vec2(200.0, 20.0), 30.0, Vec2::ZERO, 0, &[], &[]);
+        assert_eq!((p.within(0.0, 100.0), p.content()), (0..0, 0.0));
+        let p = Plan::new(false, 1, vec2(200.0, 20.0), 30.0, Vec2::ZERO, 9, &[], &[]);
+        assert_eq!((p.within(20.0, 60.0), p.place(3).top(), p.content()), (1..3, 60.0, 180.0));
+    }
     #[test]
     fn llevar_a_la_vista() {
         assert_eq!([reveal(0.0, 10.0, 20.0, 100.0), reveal(0.0, 150.0, 170.0, 100.0), reveal(300.0, 150.0, 170.0, 100.0)], [0.0, 70.0, 150.0]);

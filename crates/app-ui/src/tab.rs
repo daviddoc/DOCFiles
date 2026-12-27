@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use core_search::Filter;
-use core_vfs::{Changed, Entry, View};
+use core_vfs::{Changed, Entry, SortBy, View};
 use serde::{Deserialize, Serialize};
 
 /// Como se ve una carpeta.
@@ -26,25 +26,54 @@ pub enum Mode {
     Icons,
 }
 
-/// La vista elegida en cada carpeta; las demas usan la normal.
+/// Por que se ordena, y si es del reves.
+pub type Order = (SortBy, bool);
+
+/// Lo elegido en una carpeta. Lo que no, como en las demas.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Own {
+    pub dir: PathBuf,
+    pub mode: Option<Mode>,
+    pub order: Option<Order>,
+    /// Agrupada por fecha, y como van dentro de cada grupo.
+    pub days: Option<Order>,
+}
+
+/// La vista y el orden elegidos en cada carpeta.
 #[derive(Default)]
 pub struct Views {
     pub normal: Mode,
     /// Las ultimas elegidas, al final.
-    pub seen: Vec<(PathBuf, Mode)>,
+    pub seen: Vec<Own>,
 }
 
 impl Views {
     const MAX: usize = 500;
     pub fn of(&self, d: &Path) -> Mode {
-        self.seen.iter().find(|v| v.0 == d).map_or(self.normal, |v| v.1)
+        self.own(d).and_then(|v| v.mode).unwrap_or(self.normal)
     }
-    pub fn remember(&mut self, d: &Path, m: Mode) {
-        self.seen.retain(|v| v.0 != d);
-        self.seen.push((d.into(), m));
-        if self.seen.len() > Self::MAX {
-            self.seen.remove(0);
+    pub fn own(&self, d: &Path) -> Option<&Own> {
+        self.seen.iter().find(|v| v.dir == d)
+    }
+    pub fn remember(&mut self, d: &Path, f: impl FnOnce(&mut Own)) {
+        let mut v = self.seen.iter().position(|v| v.dir == d).map_or_else(|| Own { dir: d.into(), ..Default::default() }, |i| self.seen.remove(i));
+        f(&mut v);
+        if v.mode.is_none() && v.order.is_none() && v.days.is_none() {
+            return;
         }
+        self.seen.push(v);
+        if self.seen.len() > Self::MAX {
+            // Las agrupadas son pocas, y se han pedido una a una: antes se olvidan las otras.
+            let i = self.seen.iter().position(|v| v.days.is_none()).unwrap_or(0);
+            self.seen.remove(i);
+        }
+    }
+    /// Como se ordena esa carpeta.
+    pub fn view(&self, d: &Path, base: View) -> View {
+        let own = self.own(d);
+        let days = own.and_then(|o| o.days);
+        let (by, desc) = days.or(own.and_then(|o| o.order)).unwrap_or((base.by, base.desc));
+        View { by, desc, days: days.is_some(), ..base }
     }
 }
 
@@ -69,6 +98,8 @@ pub struct Listing {
     pub result: std::io::Result<Vec<Entry>>,
     /// Lo que ha costado leerla. Las de un servidor no cuentan: esas no avisan de sus cambios.
     pub took: Duration,
+    /// Va agrupada por fecha.
+    pub days: bool,
 }
 
 /// Lee carpetas en unos pocos hilos. Cerrar una columna cancela su lectura.
@@ -104,12 +135,16 @@ impl Loader {
                 if let (Some(only), Ok(v)) = (&r.only, &mut result) {
                     v.retain(|e| e.dir || only(&e.label()));
                 }
-                if !r.cancel.load(Relaxed) && done.send(Listing { col: r.col, sub: r.sub, result, took: if core_remote::is_remote(&r.dir) { Duration::ZERO } else { t.elapsed() } }).is_ok() {
+                if !r.cancel.load(Relaxed) && done.send(Listing { col: r.col, sub: r.sub, result, days: r.view.days, took: if core_remote::is_remote(&r.dir) { Duration::ZERO } else { t.elapsed() } }).is_ok() {
                     wake();
                 }
             });
         }
         Self { tx, far, rx, view, views: Views::default(), only: None }
+    }
+    /// Como se ordena esa carpeta, que puede no ser como las demas.
+    pub fn view_of(&self, d: &Path) -> View {
+        self.views.view(d, self.view)
     }
 }
 
@@ -189,6 +224,9 @@ pub struct Column {
     open: BTreeMap<OsString, Branch>,
     /// Cambia con la lista.
     pub stamp: u64,
+    days: bool,
+    /// Donde empieza cada grupo, como se llama y cuantos tiene. Vacio si no va agrupada.
+    pub heads: Vec<(usize, String, usize)>,
     /// Los anchos de las columnas de la vista de lista, y para que se midieron.
     pub widths: ((u64, usize, u32), Vec<f32>),
     pub loaded: bool,
@@ -221,7 +259,7 @@ impl Drop for Column {
 impl Column {
     pub fn new(dir: PathBuf, want: Option<OsString>, l: &Loader) -> Self {
         let mut c = Self {
-            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), filter: String::new(), all: Vec::new(), open: BTreeMap::new(), stamp: 0, widths: Default::default(), loaded: false, error: None, ask: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
+            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), filter: String::new(), all: Vec::new(), open: BTreeMap::new(), stamp: 0, days: false, heads: Vec::new(), widths: Default::default(), loaded: false, error: None, ask: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
             reveal: false, off: 0.0, cancel: Arc::new(AtomicBool::new(false)), reading: false, again: None,
         };
         c.reload(l);
@@ -257,7 +295,10 @@ impl Column {
         });
         let to = if core_remote::on_net(&self.dir) { &l.far } else { &l.tx };
         let dir = sub.as_ref().map_or_else(|| self.dir.clone(), |s| join(&self.dir, s));
-        let _ = to.send(Request { col: self.id, sub, dir, view: l.view, only: l.only.clone(), had, cancel: self.cancel.clone() });
+        let view = l.view_of(&self.dir);
+        // Lo de dentro de una desplegada va con ella, no por grupos.
+        let view = View { days: view.days && sub.is_none(), ..view };
+        let _ = to.send(Request { col: self.id, sub, dir, view, only: l.only.clone(), had, cancel: self.cancel.clone() });
     }
     fn read_sub(&mut self, d: &std::ffi::OsStr, c: Changed, l: &Loader) {
         let Some(b) = self.open.get_mut(d) else { return };
@@ -281,6 +322,10 @@ impl Column {
     pub fn dirs(&self) -> impl Iterator<Item = PathBuf> + '_ {
         std::iter::once(self.dir.clone()).chain(self.open.iter().filter(|b| b.1.list.is_some()).map(|b| join(&self.dir, b.0)))
     }
+    /// Si va agrupada por fecha.
+    pub fn by_days(&self) -> bool {
+        self.days
+    }
     pub fn is_open(&self, i: usize) -> bool {
         self.entries.get(i).is_some_and(|e| self.open.contains_key(&e.name))
     }
@@ -300,6 +345,7 @@ impl Column {
             (self.all, self.entries) = (Vec::new(), top);
         }
         self.stamp += 1;
+        self.heads = if self.days { heads(&self.entries, core_vfs::today()) } else { Vec::new() };
         self.sel = if names.is_empty() { BTreeSet::new() } else { self.entries.iter().enumerate().filter(|(_, e)| names.contains(&e.name)).map(|(i, _)| i).collect() };
         self.cursor = cur.and_then(|n| self.entries.iter().position(|e| e.name == n));
         self.anchor = self.cursor.unwrap_or(0);
@@ -346,7 +392,8 @@ impl Column {
         out
     }
     /// Pone lo leido conservando por nombre la seleccion y el cursor.
-    pub fn fill(&mut self, r: std::io::Result<Vec<Entry>>, l: &Loader) {
+    pub fn fill(&mut self, r: std::io::Result<Vec<Entry>>, days: bool, l: &Loader) {
+        self.days = days;
         self.reading = false;
         let again = self.again.take();
         self.reading = again.is_some();
@@ -508,6 +555,42 @@ impl Column {
         }
         v
     }
+}
+
+/// Los grupos de una lista ya ordenada. Lo que va dentro de una carpeta desplegada es del grupo de la carpeta.
+fn heads(v: &[Entry], today: chrono::NaiveDate) -> Vec<(usize, String, usize)> {
+    let mut out: Vec<(usize, String, usize)> = Vec::new();
+    let mut last = None;
+    for (i, e) in v.iter().enumerate().filter(|(_, e)| depth(&e.name) == 0) {
+        let (n, name) = core_vfs::day_group(e.modified, today);
+        if last.replace(n) != Some(n) {
+            // El primero, desde el principio: con un filtro puede ir delante algo desplegado.
+            out.push((if out.is_empty() { 0 } else { i }, name, 0));
+        }
+        out.last_mut().unwrap().2 += 1;
+    }
+    out
+}
+
+/// El de la fila de encima o la de debajo, con filas de `span` y grupos que empiezan en `heads`. `None`: no hay.
+fn hop(heads: &[(usize, String, usize)], n: usize, span: usize, i: usize, down: bool) -> Option<usize> {
+    let g = heads.partition_point(|h| h.0 <= i);
+    let (from, to) = (if g == 0 { 0 } else { heads[g - 1].0 }, heads.get(g).map_or(n, |h| h.0));
+    let (line, at) = ((i - from) / span, (i - from) % span);
+    if down {
+        return if line < (to - from - 1) / span {
+            Some((i + span).min(to - 1))
+        } else {
+            (to < n).then(|| (to + at).min(heads.get(g + 1).map_or(n, |h| h.0) - 1))
+        };
+    }
+    if line > 0 {
+        return Some(i - span);
+    }
+    (g > 1).then(|| {
+        let up = heads[g - 2].0;
+        (up + (from - up - 1) / span * span + at).min(from - 1)
+    })
 }
 
 fn pass(all: &[Entry], filter: &str) -> Vec<Entry> {
@@ -767,12 +850,12 @@ impl Tab {
             Mode::List => dy + dx * span,
             Mode::Icons => dx + dy * span,
         };
+        let across = self.mode == Mode::Icons && dy != 0 || self.mode == Mode::List && dx != 0;
         let c = self.col();
-        if let (Some(i), Some(last)) = (c.cursor.map(|i| i as isize), c.entries.len().checked_sub(1).map(|n| n as isize)) {
+        if let (true, Some(i)) = (across, c.cursor.filter(|i| *i < c.entries.len())) {
             // De la primera fila no se sube a la esquina; a una ultima fila a medias si se baja.
-            if by.abs() > 1 && (i + by < 0 || i / span == last / span && by > 0) {
-                return;
-            }
+            let Some(to) = hop(&c.heads, c.entries.len(), span as usize, i, dx + dy > 0) else { return };
+            return self.step(to as isize - i as isize, extend, l);
         }
         self.step(by, extend, l);
     }
@@ -839,13 +922,13 @@ impl Tab {
     }
 
     /// Lectura terminada de la columna `id`, o de la carpeta `sub` desplegada en ella. `false` si no es de esta pestana.
-    pub fn fill(&mut self, id: u64, sub: Option<&std::ffi::OsStr>, r: &mut Option<std::io::Result<Vec<Entry>>>, l: &Loader) -> bool {
+    pub fn fill(&mut self, id: u64, sub: Option<&std::ffi::OsStr>, r: &mut Option<std::io::Result<Vec<Entry>>>, days: bool, l: &Loader) -> bool {
         let Some(c) = self.cols.iter().position(|c| c.id == id) else { return false };
         if let Some(d) = sub {
             self.fail = self.cols[c].fill_sub(d, r.take().unwrap(), l);
             return true;
         }
-        self.cols[c].fill(r.take().unwrap(), l);
+        self.cols[c].fill(r.take().unwrap(), days, l);
         if self.cols[c].picked && !self.cols[c].reading && !self.cols[c].waits_inside() {
             self.cols[c].picked = false;
             if self.cols[c].cursor.is_some() && c <= self.active {
@@ -1017,14 +1100,14 @@ mod tests {
             }
             std::fs::write(dir.join("a/f.txt"), "1").unwrap();
             std::fs::write(dir.join("m.txt"), "1").unwrap();
-            let mut l = Loader::new(View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false }, || {});
+            let mut l = Loader::new(View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false, days: false }, || {});
             l.views.normal = Mode::Columns;
             Self { dir, l }
         }
         fn settle(&self, t: &mut Tab) {
             while t.cols.iter().any(|c| c.reading || c.open.values().any(|b| b.reading)) {
                 let r = self.l.rx.recv_timeout(Duration::from_secs(5)).expect("lectura sin respuesta");
-                t.fill(r.col, r.sub.as_deref(), &mut Some(r.result), &self.l);
+                t.fill(r.col, r.sub.as_deref(), &mut Some(r.result), r.days, &self.l);
             }
         }
         fn dirs(&self, t: &Tab) -> Vec<String> {
@@ -1154,6 +1237,44 @@ mod tests {
         assert_eq!(tab.col().sel.iter().copied().collect::<Vec<_>>(), [0, 2]);
     }
     #[test]
+    fn saltar_entre_grupos() {
+        // De tres en tres: 5, 1 y 4.
+        let h: Vec<_> = [(0, 5), (5, 1), (6, 4)].map(|(i, n)| (i, String::new(), n)).into();
+        let go = |i, down| hop(&h, 10, 3, i, down);
+        assert_eq!([go(0, true), go(2, true), go(4, true), go(5, true), go(6, true), go(8, true), go(9, true)], [Some(3), Some(4), Some(5), Some(6), Some(9), Some(9), None]);
+        assert_eq!([go(9, false), go(7, false), go(5, false), go(4, false), go(1, false)], [Some(6), Some(5), Some(3), Some(1), None]);
+        // Sin grupos, como una cuadricula normal.
+        assert_eq!([hop(&[], 5, 3, 1, true), hop(&[], 5, 3, 2, true), hop(&[], 5, 3, 3, true), hop(&[], 5, 3, 1, false)], [Some(4), Some(4), None, None]);
+    }
+    #[test]
+    fn cada_carpeta_con_su_orden() {
+        let mut t = T::new();
+        t.l.views.normal = Mode::Detail;
+        let day = |n: u64| std::time::SystemTime::now() - Duration::from_secs(n * 86400);
+        for (n, d) in [("a.txt", 400), ("b.txt", 0), ("c.txt", 400), ("d.txt", 0)] {
+            std::fs::File::create(t.dir.join(n)).unwrap().set_modified(day(d)).unwrap();
+        }
+        let dir = t.dir.clone();
+        std::fs::remove_file(t.dir.join("m.txt")).unwrap();
+        let names = |t: &T, tab: &mut Tab| { t.settle(tab); tab.col().entries.iter().filter(|e| !e.dir).map(|e| e.label().into_owned()).collect::<Vec<_>>().join(" ") };
+        t.l.views.remember(&dir, |o| o.order = Some((SortBy::Name, true)));
+        let mut tab = Tab::open(&dir, &t.l);
+        assert!(names(&t, &mut tab).starts_with("d.txt c.txt b.txt a.txt"));
+        assert!(tab.col().heads.is_empty());
+        // Por dias, y dentro por nombre.
+        t.l.views.remember(&dir, |o| o.days = Some((SortBy::Name, false)));
+        let mut tab = Tab::open(&dir, &t.l);
+        let v = names(&t, &mut tab);
+        assert!(v.contains("b.txt") && v.find("d.txt") < v.find("a.txt") && v.find("a.txt") < v.find("c.txt"), "{v}");
+        let c = tab.col();
+        assert_eq!((c.heads[0].0, c.heads[0].1.as_str(), c.heads.len()), (0, "Hoy", 2));
+        assert_eq!(c.heads.iter().map(|h| h.2).sum::<usize>(), c.entries.len());
+        // Las demas carpetas, igual que estaban; y sin nada elegido no se apunta.
+        assert_eq!(t.l.view_of(&dir.join("a")), t.l.view);
+        t.l.views.remember(&dir, |o| (o.order, o.days) = (None, None));
+        assert!(t.l.views.own(&dir).is_none());
+    }
+    #[test]
     fn fijadas_delante_y_paneles() {
         let t = T::new();
         let tab = || Tab::open(&t.dir, &t.l);
@@ -1238,7 +1359,7 @@ mod tests {
     fn cada_carpeta_con_su_vista() {
         let mut t = T::new();
         t.l.views.normal = Mode::Detail;
-        t.l.views.remember(&t.dir.join("a"), Mode::Icons);
+        t.l.views.remember(&t.dir.join("a"), |o| o.mode = Some(Mode::Icons));
         let mut tab = Tab::open(&t.dir, &t.l);
         tab.go(&t.dir.join("a"), &t.dir.join("a"), &t.l);
         assert_eq!((tab.mode, tab.cols.len()), (Mode::Icons, 1));

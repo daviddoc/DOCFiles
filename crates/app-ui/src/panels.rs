@@ -1,12 +1,12 @@
 //! Lo que aparece bajo las columnas cuando hace falta: bandeja, trabajos, nombres repetidos y la confirmacion de borrado. Y el menu de
-//! soltar. Nada de ventanas que tapen: las columnas se encogen y se puede seguir trabajando.
+//! soltar. Y las preguntas que hay que contestar, que salen en el centro para que se vean.
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Instant, SystemTime};
 
 use core_ops::{Choice, Conflict, Kind};
-use egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, UiBuilder};
+use egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 
 use crate::app::{plural, App, Cmd};
 use crate::preview::Look;
@@ -65,6 +65,68 @@ const PIC_H: f32 = 74.0;
 const SHELF_H: f32 = 70.0;
 const JOB_H: f32 = 28.0;
 
+/// Una pregunta que no se puede pasar por alto: en el centro de `at`, con lo demas apagado. La ultima respuesta es la que hace algo.
+#[allow(clippy::too_many_arguments)]
+pub fn modal(ctx: &egui::Context, at: Rect, id: &str, bad: bool, title: &str, names: &[String], why: &str, answers: &[&str]) -> Option<usize> {
+    let full = ctx.content_rect();
+    let mut got = None;
+    egui::Area::new(egui::Id::unique(("pregunta", id))).order(egui::Order::Foreground).fixed_pos(full.min).show(ctx, |ui| {
+        ui.set_clip_rect(full);
+        // Lo de debajo no se puede pulsar mientras.
+        ui.allocate_rect(full, Sense::click_and_drag());
+        let p = ui.painter().clone();
+        p.rect_filled(full, 0.0, Color32::from_black_alpha(if crate::ink::light() { 70 } else { 120 }));
+        let width = (at.width() - 32.0).clamp(260.0, 500.0);
+        let left = if bad { 58.0 } else { 20.0 };
+        let room = width - left - 20.0;
+        let head = p.layout(title.into(), sans(17.0), *TEXT, room);
+        let foot = p.layout(why.into(), sans(13.5), *DIM, room);
+        const LINE_H: f32 = 21.0;
+        let h = 18.0 + head.size().y + 10.0 + names.len() as f32 * LINE_H + 8.0 + foot.size().y + 18.0 + 32.0 + 16.0;
+        let c = Rect::from_center_size(at.center(), vec2(width, h));
+        // Que no se salga de la ventana.
+        let c = c.translate(vec2((full.left() + 8.0 - c.left()).max(0.0) - (c.right() + 8.0 - full.right()).max(0.0), 0.0)).round();
+        let edge = if bad { *RED } else { *AMBER };
+        p.rect(c, 0.0, *BG2, Stroke::new(1.5, edge), StrokeKind::Outside);
+        let mut y = c.top() + 18.0;
+        if bad {
+            // Un triangulo con su admiracion.
+            let o = pos2(c.left() + 31.0, y + 11.0);
+            p.add(egui::Shape::closed_line(vec![o + vec2(0.0, -11.0), o + vec2(12.5, 10.5), o + vec2(-12.5, 10.5)], Stroke::new(2.0, *RED)));
+            p.line_segment([o + vec2(0.0, -3.5), o + vec2(0.0, 3.5)], Stroke::new(2.0, *RED));
+            p.circle_filled(o + vec2(0.0, 7.0), 1.4, *RED);
+        }
+        let x = c.left() + left;
+        let (hh, fh) = (head.size().y, foot.size().y);
+        p.galley(pos2(x, y), head, *TEXT);
+        y += hh + 10.0;
+        for n in names {
+            line(&p, pos2(x, y + LINE_H / 2.0), n, FontId::monospace(13.0), *TEXT, room);
+            y += LINE_H;
+        }
+        y += 8.0;
+        p.galley(pos2(x, y), foot, *DIM);
+        y += fh + 18.0;
+        let mut right = c.right() - 18.0;
+        for (i, a) in answers.iter().enumerate().rev() {
+            let main = i + 1 == answers.len();
+            let ink = if main { Color32::WHITE } else { *TEXT };
+            let g = p.layout_no_wrap(a.to_string(), sans(13.5), ink);
+            let r = Rect::from_min_max(pos2(right - g.size().x - 28.0, y), pos2(right, y + 32.0));
+            let resp = ui.interact(r, ui.scope_id().with(i), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            // Los dos llevan letra blanca, en claro y en oscuro.
+            let back = if !main { if resp.hovered() { *HOVER } else { *BG } } else if bad { Color32::from_rgb(0xB9, 0x1C, 0x1C) } else { Color32::from_rgb(0x92, 0x5A, 0x07) };
+            p.rect(r, 0.0, back, Stroke::new(1.0, if main || resp.hovered() { edge } else { *LINE }), StrokeKind::Inside);
+            p.galley((r.center() - g.size() / 2.0).round(), g, ink);
+            if resp.clicked() {
+                got = Some(i);
+            }
+            right = r.left() - 10.0;
+        }
+    });
+    got
+}
+
 impl App {
     /// Dibuja los paneles que toquen encima de `bottom` y devuelve donde empieza el de mas arriba.
     pub fn panels(&mut self, ui: &mut egui::Ui, area: Rect) -> f32 {
@@ -96,20 +158,18 @@ impl App {
         if jobs.is_empty() {
             (self.jobs_open, self.syncing) = (false, None);
         }
-        if self.confirm.is_some() {
-            let r = take(36.0);
-            self.confirm_bar(ui, r);
-        }
         if self.jobs_open {
             let r = take(JOB_H * jobs.len().min(6) as f32 + 8.0);
             self.job_list(ui, r, &jobs);
         }
-        if !self.clashes.is_empty() {
+        if self.clashes.is_empty() {
+            self.clash_look = None;
+        } else if self.clash_mine() {
+            // Sale sola, al guardar en otro programa: abajo, para no cortar lo que se este haciendo.
             let pic = self.clash_pics();
             let r = take(CLASH_H + if pic { PIC_H } else { 0.0 });
             self.clash_panel(ui, r, pic);
-        } else {
-            self.clash_look = None;
+            ui.painter().rect_stroke(r, 0.0, Stroke::new(2.0, *AMBER), StrokeKind::Inside);
         }
         if self.shelf_auto && self.shelf.is_empty() {
             (self.shelf_open, self.shelf_auto) = (false, false);
@@ -134,20 +194,21 @@ impl App {
         });
     }
 
-    fn confirm_bar(&mut self, ui: &mut egui::Ui, r: Rect) {
-        let v = self.confirm.as_ref().unwrap();
-        let what = if let [p] = &v[..] { format!("«{}»", name_of(p)) } else { plural(v.len(), "elemento", "elementos") };
-        Self::panel(ui, r, "confirmar", |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("¿Borrar {what} para siempre? {}", if v.iter().any(|p| core_ops::no_trash(p)) { "Ahí no hay papelera." } else { "No irá a la papelera." })).color(*RED));
-                if ui.button("Borrar (Intro)").clicked() {
-                    self.cmds.push(Cmd::Confirm(true));
-                }
-                if ui.button("Cancelar (Esc)").clicked() {
-                    self.cmds.push(Cmd::Confirm(false));
-                }
-            });
-        });
+    /// La pregunta antes de borrar para siempre, en el centro del panel donde esta lo que se borra.
+    pub fn confirm_box(&mut self, ui: &mut egui::Ui, main: Rect) {
+        let Some(v) = &self.confirm else { return };
+        const MOST: usize = 6;
+        let title = if v.len() == 1 { "¿Borrar para siempre?".into() } else { format!("¿Borrar {} para siempre?", plural(v.len(), "elemento", "elementos")) };
+        let mut names: Vec<String> = v.iter().take(if v.len() > MOST + 1 { MOST } else { MOST + 1 }).map(|p| name_of(p)).collect();
+        if v.len() > names.len() {
+            names.push(format!("… y {} más", v.len() - names.len()));
+        }
+        let why = if v.iter().any(|p| core_ops::no_trash(p)) { "Ahí no hay papelera." } else { "No irá a la papelera." };
+        let why = &format!("{why} No se {} recuperar.", if v.len() == 1 { "podrá" } else { "podrán" });
+        let at = self.panes.get(self.focus).copied().filter(|p| p.width() > 380.0).unwrap_or(main);
+        if let Some(n) = modal(ui.ctx(), at, "borrar", true, &title, &names, why, &["Cancelar (Esc)", "Borrar (Intro)"]) {
+            self.cmds.push(Cmd::Confirm(n == 1));
+        }
     }
 
     fn job_list(&mut self, ui: &mut egui::Ui, r: Rect, jobs: &[core_ops::Info]) {
@@ -218,6 +279,26 @@ impl App {
         true
     }
 
+    /// Lo repetido es un archivo de un servidor que se ha cambiado aqui.
+    fn clash_mine(&self) -> bool {
+        self.clashes.first().is_some_and(|c| self.opened.iter().any(|o| o.local == c.c.src))
+    }
+
+    /// Los nombres repetidos al copiar o mover, en el centro. Lo de alrededor se puede seguir usando: puede salir a mitad de una copia larga.
+    pub fn clash_box(&mut self, ui: &mut egui::Ui, main: Rect) {
+        if self.clashes.is_empty() || self.clash_mine() {
+            return;
+        }
+        let pic = self.clash_pics();
+        let r = Rect::from_center_size(main.center(), vec2((main.width() - 32.0).min(860.0), CLASH_H + 8.0 + if pic { PIC_H } else { 0.0 })).round();
+        egui::Area::new(egui::Id::unique("pregunta repetidos")).order(egui::Order::Middle).fixed_pos(r.min).show(ui.ctx(), |ui| {
+            ui.set_clip_rect(r.expand(3.0));
+            ui.allocate_rect(r, Sense::hover());
+            self.clash_panel(ui, r, pic);
+            ui.painter().rect_stroke(r, 0.0, Stroke::new(1.5, *AMBER), StrokeKind::Outside);
+        });
+    }
+
     fn clash_panel(&mut self, ui: &mut egui::Ui, r: Rect, pic: bool) {
         let n = self.clashes.len();
         let c = &self.clashes[0];
@@ -228,7 +309,7 @@ impl App {
             let w = ui.available_width();
             let o = ui.min_rect().min;
             let p = ui.painter().clone();
-            let (_, cut) = line(&p, pos2(o.x, o.y + 9.0), &if mine { format!("Has cambiado «{name}». ¿Lo subo a {dir}?") } else { format!("«{name}» ya existe en {dir}") }, sans(13.5), *TEXT, w - 90.0);
+            let (_, cut) = line(&p, pos2(o.x, o.y + 9.0), &if mine { format!("Has cambiado «{name}». ¿Lo subo a {dir}?") } else { format!("«{name}» ya existe en {dir}") }, sans(15.0), *TEXT, w - 90.0);
             if cut {
                 ui.interact(Rect::from_min_size(o, vec2(w - 90.0, 18.0)), ui.scope_id().with("nombre"), Sense::hover()).on_hover_text(c.c.dst.display().to_string());
             }

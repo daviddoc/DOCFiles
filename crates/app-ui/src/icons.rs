@@ -64,6 +64,7 @@ pub enum Tool {
     Reload,
     Show,
     All,
+    Days,
     Undo,
     Invert,
     Theme,
@@ -346,6 +347,12 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                 p.rect_stroke(Rect::from_center_size(c, vec2(15.0, 15.0) * k), 0.0, s, StrokeKind::Inside);
                 line(&[(-4.0, 0.0), (-1.0, 3.5), (4.5, -3.5)]);
             }
+            Tool::Days => {
+                p.rect_stroke(Rect::from_center_size(c + vec2(0.0, 1.0) * k, vec2(15.0, 14.0) * k), 0.0, s, StrokeKind::Inside);
+                line(&[(-7.0, -2.0), (7.0, -2.0)]);
+                line(&[(-3.5, -8.0), (-3.5, -4.5)]);
+                line(&[(3.5, -8.0), (3.5, -4.5)]);
+            }
             Tool::Invert => {
                 p.rect_stroke(Rect::from_center_size(c, vec2(15.0, 15.0) * k), 0.0, s, StrokeKind::Inside);
                 p.add(Shape::convex_polygon(vec![c + vec2(-7.5, 7.5) * k, c + vec2(7.5, -7.5) * k, c + vec2(7.5, 7.5) * k], color, Stroke::NONE));
@@ -521,6 +528,7 @@ impl Source {
                 Tool::Reload => &["view-refresh"],
                 Tool::Show => &["document-open-folder", "folder-open"],
                 Tool::All => &["edit-select-all"],
+                Tool::Days => &["view-calendar-day", "view-calendar", "office-calendar"],
                 Tool::Undo => &["edit-undo"],
                 Tool::Invert => &["edit-select-invert"],
                 Tool::Theme => &[],

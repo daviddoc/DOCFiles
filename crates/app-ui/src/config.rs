@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::paper::Face;
 use crate::side::Mark;
-use crate::tab::Mode;
+use core_vfs::SortBy;
+
+use crate::tab::{Mode, Order, Own};
 
 const TEMPLATE: &str = r##"# Configuración de DOCFiles. Los cambios se aplican al volver a abrir el programa.
 
@@ -44,6 +46,7 @@ pub enum Action {
     Hidden,
     Reload,
     SelectAll,
+    Days,
     Invert,
     Reopen,
     Theme,
@@ -129,6 +132,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::Side, "barra_lateral", "F9", "Mostrar u ocultar la barra lateral"),
     (Action::LastCol, "ultima_columna", "F11", "Vista previa al lado de la lista"),
     (Action::Theme, "tema_claro", "Ctrl+Shift+D", "Cambiar entre el tema claro y el oscuro"),
+    (Action::Days, "agrupar_fecha", "", "Agrupar esta carpeta por fecha"),
     (Action::Diagnostics, "diagnostico", "F12", "Medidas de rendimiento"),
     (Action::Cut, "cortar", "Ctrl+X", "Cortar"),
     (Action::Copy, "copiar", "Ctrl+C", "Copiar"),
@@ -595,7 +599,38 @@ pub struct Use {
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct FolderView {
     pub carpeta: PathBuf,
-    pub vista: Mode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vista: Option<Mode>,
+    /// `fecha`, o `fecha-desc` del reves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orden: Option<String>,
+    /// Agrupada por fecha, y el orden dentro de cada grupo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub por_fecha: Option<String>,
+}
+
+const ORDERS: [(SortBy, &str); 4] = [(SortBy::Name, "nombre"), (SortBy::Size, "tamano"), (SortBy::Date, "fecha"), (SortBy::Type, "tipo")];
+
+pub fn order_name(by: SortBy) -> &'static str {
+    ORDERS.iter().find(|o| o.0 == by).unwrap().1
+}
+fn order_text(o: Order) -> String {
+    format!("{}{}", order_name(o.0), if o.1 { "-desc" } else { "" })
+}
+pub fn order_of(s: &str) -> Option<Order> {
+    let (n, desc) = s.strip_suffix("-desc").map_or((s, false), |n| (n, true));
+    ORDERS.iter().find(|o| o.1 == n).map(|o| (o.0, desc))
+}
+
+impl From<&Own> for FolderView {
+    fn from(o: &Own) -> Self {
+        Self { carpeta: o.dir.clone(), vista: o.mode, orden: o.order.map(order_text), por_fecha: o.days.map(order_text) }
+    }
+}
+impl From<&FolderView> for Own {
+    fn from(v: &FolderView) -> Self {
+        Self { dir: v.carpeta.clone(), mode: v.vista, order: v.orden.as_deref().and_then(order_of), days: v.por_fecha.as_deref().and_then(order_of) }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
@@ -702,7 +737,10 @@ mod tests {
         s.lugares = Some(vec![Mark { nombre: "│█│ Año".into(), ..Mark::new("/tmp/Año".into()) }]);
         s.ajustes.letra_paneles = Some(Face { nombre: "X".into(), archivo: "/x.ttf".into(), indice: 1 });
         s.ajustes.inicio = Some("/tmp".into());
-        s.vistas = vec![FolderView { carpeta: "/tmp/Año".into(), vista: Mode::List }];
+        s.vistas = vec![FolderView { carpeta: "/tmp/Año".into(), vista: Some(Mode::List), orden: None, por_fecha: None }, FolderView::from(&Own { dir: "/tmp/Descargas".into(), mode: None, order: Some((SortBy::Name, false)), days: Some((SortBy::Date, true)) })];
+        assert_eq!(FolderView::from(&Own::from(&s.vistas[1])), s.vistas[1]);
+        // Como lo guardaban las versiones anteriores.
+        assert_eq!(toml::from_str::<FolderView>("carpeta = \"/x\"\nvista = \"lista\"").unwrap().vista, Some(Mode::List));
         s.paneles.push(PaneSession { activa: 0, pestanas: vec![TabSession { raiz: "/".into(), carpeta: "/tmp".into(), fijada: true, vista: Some(Mode::Icons) }] });
         c.save_session(&Session::default(), &s, true).unwrap();
         assert_eq!(c.session(), s);

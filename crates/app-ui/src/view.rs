@@ -91,6 +91,24 @@ pub fn date(t: Option<SystemTime>) -> String {
     t.map_or("—".into(), |t| chrono::DateTime::<chrono::Local>::from(t).format("%d/%m/%Y %H:%M").to_string())
 }
 
+/// Lo que se dice de una fecha en una lista: «Ahora mismo» y «Hace 7 minutos» durante la primera hora. Con ello, los segundos que
+/// faltan para que cambie.
+pub fn fresh(t: Option<SystemTime>) -> (String, Option<f32>) {
+    let now = SystemTime::now();
+    let Some(d) = t.and_then(|t| match now.duration_since(t) {
+        Ok(d) => Some(d),
+        // Un reloj que va unos segundos por delante.
+        Err(e) => (e.duration().as_secs() < 60).then_some(std::time::Duration::ZERO),
+    }) else { return (date(t), None) };
+    let text = match d.as_secs() / 60 {
+        0 => "Ahora mismo".into(),
+        1 => "Hace 1 minuto".into(),
+        n @ 2..60 => format!("Hace {n} minutos"),
+        _ => return (date(t), None),
+    };
+    (text, Some(60.2 - (d.as_secs_f32() % 60.0)))
+}
+
 fn tab_rects(bar: Rect, g: &TabGroup) -> Vec<Rect> {
     let pins = g.pins();
     let free = bar.width() - 30.0 - pins as f32 * 34.0;
@@ -143,6 +161,13 @@ impl App {
         };
         let bars: Vec<Rect> = cols.iter().map(|c| Rect::from_min_size(c.min, vec2(c.width(), tab_h))).collect();
         self.panes = cols.iter().map(|c| c.with_min_y(c.top() + tab_h)).collect();
+        // Pulsar en cualquier sitio de un panel es pasar a el, aunque lo pulsado ya estuviera elegido.
+        let press = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
+        if let Some(p) = press.filter(|p| ui.ctx().layer_id_at(*p).is_none_or(|l| l.order == egui::Order::Background)) {
+            if let Some(s) = self.panes.iter().position(|r| r.contains(p)).filter(|s| *s != self.focus) {
+                (self.focus, self.typing) = (s, None);
+            }
+        }
         for s in 0..cols.len() {
             let pane = self.panes[s];
             self.path_bar(ui, s, Rect::from_min_size(pane.min, vec2(pane.width(), BAR_H)));
@@ -206,6 +231,7 @@ impl App {
             // Con otro cuadro debajo, los dos querrian el teclado.
             self.props_box(ui);
         } else {
+            self.clash_box(ui, main);
             self.quick_box(ui, main);
             self.drop_menu_box(ui);
             self.finder_box(ui, main);
@@ -219,6 +245,7 @@ impl App {
             self.compare_box(ui, main);
             self.dupes_box(ui, main);
             self.menu_box(ui);
+            self.confirm_box(ui, main);
         }
         if self.diagnostics {
             self.diagnostics_box(ui, main);
@@ -385,6 +412,7 @@ impl App {
     fn columns(&mut self, ui: &mut egui::Ui, side: usize, area: Rect) {
         let (accent, focused, col_w) = (self.cfg.accent, self.focus == side, self.col_w);
         let measuring = focused && self.measure.is_some();
+        let doomed = focused && self.confirm.is_some();
         let busy = self.over.is_some() || self.tab_drag.is_some() || self.menu.is_some() || self.drop_menu.is_some();
         let typing = self.typing;
         let icons = self.icons.clone();
@@ -474,7 +502,7 @@ impl App {
                                     let sel = col.sel.contains(&i);
                                     let p = ui.painter().with_clip_rect(clip);
                                     if sel {
-                                        p.rect_filled(rr, 0.0, if focused && c == active { accent.gamma_multiply(0.45) } else { *TRAIL });
+                                        p.rect_filled(rr, 0.0, if doomed && c == active { crate::ink::RED.gamma_multiply(0.45) } else if focused && c == active { accent.gamma_multiply(0.45) } else { *TRAIL });
                                     } else if resp.hovered() && !busy {
                                         p.rect_filled(rr, 0.0, *HOVER);
                                     }

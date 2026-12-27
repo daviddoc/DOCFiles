@@ -82,6 +82,36 @@ pub struct View {
     pub dirs_first: bool,
     /// Las carpetas, delante y siempre de la A a la Z, vayan como vayan los archivos.
     pub dirs_az: bool,
+    /// Por dias: hoy, ayer, esta semana… `by` ordena dentro de cada grupo, con las carpetas mezcladas.
+    pub days: bool,
+}
+
+/// El grupo de una fecha: su orden, de lo mas nuevo a lo mas viejo, y como se llama.
+pub fn day_group(t: Option<SystemTime>, today: chrono::NaiveDate) -> (i32, String) {
+    use chrono::Datelike;
+    let Some(t) = t else { return (i32::MAX, "Sin fecha".into()) };
+    let d = chrono::DateTime::<chrono::Local>::from(t).date_naive();
+    // La semana empieza el lunes.
+    let monday = today - chrono::Days::new(today.weekday().num_days_from_monday().into());
+    let months = (today.year() - d.year()) * 12 + today.month() as i32 - d.month() as i32;
+    let named = |n, s: &str| (n, s.to_string());
+    match (today - d).num_days() {
+        // Un reloj adelantado: sigue siendo lo ultimo.
+        ..=0 => named(0, "Hoy"),
+        1 => named(1, "Ayer"),
+        _ if d >= monday => named(2, "Esta semana"),
+        _ if d >= monday - chrono::Days::new(7) => named(3, "La semana pasada"),
+        _ if months == 0 => named(4, "Este mes"),
+        _ if months == 1 => named(5, "El mes pasado"),
+        _ => {
+            let m = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"][d.month0() as usize];
+            (months + 5, format!("{m} de {}", d.year()))
+        }
+    }
+}
+
+pub fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
 }
 
 /// Lo que ha cambiado en una carpeta: estos nombres. `None`: no se sabe, o todo.
@@ -190,10 +220,12 @@ fn is_hidden(name: &std::ffi::OsStr, _: &std::fs::Metadata) -> bool {
 /// Carpetas primero, si se quiere; a igualdad, por nombre.
 pub fn sort(v: &mut Vec<Entry>, view: View) {
     let of = |e: &Entry| if view.by == SortBy::Type { fold(&e.kind()) } else { String::new() };
-    let mut keyed: Vec<((String, String), Entry)> = v.drain(..).map(|e| ((fold(&e.label()), of(&e)), e)).collect();
-    keyed.sort_by(|((ka, ta), a), ((kb, tb), b)| {
+    let now = view.days.then(today);
+    let day = |e: &Entry| now.map_or(0, |n| day_group(e.modified, n).0);
+    let mut keyed: Vec<((String, String, i32), Entry)> = v.drain(..).map(|e| ((fold(&e.label()), of(&e), day(&e)), e)).collect();
+    keyed.sort_by(|((ka, ta, da), a), ((kb, tb, db), b)| {
         let name = || natural(ka, kb).then_with(|| a.name.cmp(&b.name));
-        if view.dirs_az && a.dir && b.dir {
+        if view.dirs_az && !view.days && a.dir && b.dir {
             return name();
         }
         let mut o = match view.by {
@@ -208,8 +240,8 @@ pub fn sort(v: &mut Vec<Entry>, view: View) {
         if view.desc {
             o = o.reverse();
         }
-        let dirs = if view.dirs_first || view.dirs_az { b.dir.cmp(&a.dir) } else { Ordering::Equal };
-        dirs.then(o).then_with(name)
+        let dirs = if (view.dirs_first || view.dirs_az) && !view.days { b.dir.cmp(&a.dir) } else { Ordering::Equal };
+        da.cmp(db).then(dirs).then(o).then_with(name)
     });
     v.extend(keyed.into_iter().map(|(_, e)| e));
 }
@@ -346,7 +378,24 @@ mod tests {
     fn names(v: &[Entry]) -> Vec<String> {
         v.iter().map(|e| e.label().into_owned()).collect()
     }
-    const V: View = View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false };
+    #[test]
+    fn grupos_por_fecha() {
+        use chrono::{Days, NaiveDate, TimeZone};
+        // Un miercoles.
+        let today = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let at = |d: NaiveDate| chrono::Local.from_local_datetime(&d.and_hms_opt(12, 0, 0).unwrap()).unwrap().into();
+        let name = |m, d| day_group(Some(at(NaiveDate::from_ymd_opt(2026, m, d).unwrap())), today).1;
+        assert_eq!([name(12, 10), name(12, 9), name(12, 8), name(12, 7), name(12, 6), name(11, 30), name(11, 29), name(10, 31)], ["Hoy", "Hoy", "Ayer", "Esta semana", "La semana pasada", "La semana pasada", "El mes pasado", "Octubre de 2026"]);
+        assert_eq!(day_group(None, today).1, "Sin fecha");
+        // De mas nuevo a mas viejo, el grupo nunca vuelve atras, sea el dia que sea.
+        for t in 0..40 {
+            let today = today + Days::new(t);
+            let v: Vec<i32> = (0..500).map(|n| day_group(Some(at(today - Days::new(n))), today).0).collect();
+            assert!(v.is_sorted(), "{today}");
+        }
+    }
+
+    const V: View = View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false, days: false };
 
     #[test]
     fn orden_natural_en_espanol() {

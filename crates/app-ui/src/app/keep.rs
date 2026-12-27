@@ -13,13 +13,7 @@ impl App {
         let v = self.loader.view;
         Session {
             ocultos: v.hidden,
-            orden: match v.by {
-                SortBy::Name => "nombre",
-                SortBy::Size => "tamano",
-                SortBy::Date => "fecha",
-                SortBy::Type => "tipo",
-            }
-            .into(),
+            orden: crate::config::order_name(v.by).into(),
             descendente: v.desc,
             carpetas_primero: v.dirs_first,
             buscador_carpetas_primero: self.found_dirs_first,
@@ -37,7 +31,7 @@ impl App {
             bandeja_abierta: self.shelf_open,
             bandeja_sola: self.shelf_auto,
             programas: self.programs.clone(),
-            vistas: self.loader.views.seen.iter().map(|(d, m)| FolderView { carpeta: d.clone(), vista: *m }).collect(),
+            vistas: self.loader.views.seen.iter().map(FolderView::from).collect(),
             paneles,
         }
     }

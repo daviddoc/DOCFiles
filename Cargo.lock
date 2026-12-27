@@ -752,6 +752,7 @@ version = "0.17.1"
 name = "core-vfs"
 version = "0.17.1"
 dependencies = [
+ "chrono",
  "core-remote",
  "notify",
 ]

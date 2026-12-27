@@ -186,7 +186,7 @@ Muchos servidores FTP ponen a cada archivo la fecha en que se subió. Por eso, s
 | Iconos (`Ctrl+1`) | Iconos grandes, con miniaturas de imágenes, vídeos y PDF | En las cuatro direcciones |
 | Columnas (`Ctrl+4`) | Cada carpeta en su columna, y la vista previa en la última | `→` entra; `←` sube |
 
-Cada carpeta recuerda la vista que se elige en ella. Las demás se abren en la detallada, o en la que se ponga en los ajustes. Desde las columnas se sigue en columnas al entrar y al subir.
+Cada carpeta recuerda la vista y el orden que se eligen en ella. Las demás se abren en la detallada y por nombre, o como se ponga en los ajustes. «Agrupar por fecha», en el menú del botón derecho o en `Ctrl+K`, reparte una carpeta en Hoy, Ayer, Esta semana y así hacia atrás; también se recuerda. Desde las columnas se sigue en columnas al entrar y al subir.
 
 El tamaño de los iconos se cambia con `Ctrl` y la rueda, con `Ctrl` y `+` o `-`, o con el mando de abajo a la derecha. Se pueden elegir varios arrastrando un recuadro desde un hueco; en la detallada, también desde la misma fila, a la derecha del nombre (del nombre o del icono se arrastran los archivos).
 

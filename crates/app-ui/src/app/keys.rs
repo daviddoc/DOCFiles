@@ -58,6 +58,14 @@ impl App {
                 used = k == Key::Space;
                 continue;
             }
+            // Lo primero es contestar: lo demas espera.
+            if self.confirm.is_some() {
+                if matches!(k, Key::Enter | Key::Escape) {
+                    self.run(Cmd::Confirm(k == Key::Enter));
+                }
+                used = true;
+                continue;
+            }
             if let Some(f) = &mut self.finder {
                 // Se atienden despues del cuadro de texto: un Intro no puede adelantarse a las letras que lleva delante.
                 f.keys.push((m, k));
@@ -80,12 +88,8 @@ impl App {
                 used = true;
                 continue;
             }
-            if self.confirm.is_none() && !self.quick && self.pick_key(m, k) {
+            if !self.quick && self.pick_key(m, k) {
                 used = true;
-                continue;
-            }
-            if self.confirm.is_some() && matches!(k, Key::Enter | Key::Escape) {
-                self.run(Cmd::Confirm(k == Key::Enter));
                 continue;
             }
             // Con algo sonando, las flechas con Ctrl lo adelantan o lo atrasan.

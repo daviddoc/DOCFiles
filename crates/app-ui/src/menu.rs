@@ -123,7 +123,7 @@ fn it(id: &'static str, r: Row) -> Row {
     Row { id: id.into(), icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
 }
 /// Los elementos: el identificador, que es lo que se guarda; el nombre; el icono, y si estan puestos mientras no se diga otra cosa.
-pub const ITEMS: [(&str, &str, Tool, bool); 31] = [
+pub const ITEMS: [(&str, &str, Tool, bool); 32] = [
     ("abrir", "Abrir", Tool::Open, true),
     ("ejecutar", if cfg!(windows) { "Ejecutar (solo en Linux)" } else { "Ejecutar" }, Tool::Run, true),
     ("ensenar", "Enseñar en su carpeta (en el buscador)", Tool::Show, true),
@@ -148,6 +148,7 @@ pub const ITEMS: [(&str, &str, Tool, bool); 31] = [
     ("propiedades", "Propiedades", Tool::Info, true),
     ("todo", "Seleccionar todo", Tool::All, false),
     ("ordenar", "Ordenar por", Tool::Sort, true),
+    ("agrupar", "Agrupar por fecha", Tool::Days, true),
     ("ocultos", "Mostrar archivos ocultos", Tool::Eye, true),
     ("actualizar", "Actualizar", Tool::Reload, true),
     ("subir", "Subir una carpeta", Tool::Up, false),
@@ -346,6 +347,9 @@ impl App {
         v.push(it("lugares", row("Añadir esta carpeta a Lugares", vec![Cmd::Favorite(dir.into())])));
         v.push(split());
         v.push(it("ordenar", sub("Ordenar por", Sub::Sort)));
+        if !self.picking() {
+            v.push(Row { on: self.loader.view_of(dir).days, ..self.act_row("agrupar", Action::Days) });
+        }
         v.push(Row { on: hidden, ..self.act_row("ocultos", Action::Hidden) });
         v.push(self.act_row("actualizar", Action::Reload));
         v.push(split());
@@ -519,8 +523,14 @@ impl App {
             #[cfg(target_os = "linux")]
             Sub::Every(files) => platform::apps::every().into_iter().map(|a| with(a, files)).collect(),
             Sub::Sort => {
-                let now = self.loader.view.by;
-                [(SortBy::Name, "Nombre"), (SortBy::Size, "Tamaño"), (SortBy::Date, "Fecha"), (SortBy::Type, "Tipo")].map(|(by, t)| Row { on: now == by, ..row(t, vec![Cmd::Sort(by)]) }).into()
+                let g = &self.layout.groups()[self.focus];
+                let dir = g.tabs[g.active].dir();
+                let now = self.loader.view_of(dir).by;
+                let mut v: Vec<Row> = [(SortBy::Name, "Nombre"), (SortBy::Size, "Tamaño"), (SortBy::Date, "Fecha"), (SortBy::Type, "Tipo")].map(|(by, t)| Row { on: now == by, ..row(t, vec![Cmd::Sort(by)]) }).into();
+                if self.loader.views.own(dir).is_some_and(|o| o.order.is_some() || o.days.is_some()) {
+                    v.extend([split(), row("Como las demás carpetas", vec![Cmd::Unsort])]);
+                }
+                v
             }
         }
     }

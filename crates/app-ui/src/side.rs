@@ -263,6 +263,9 @@ impl App {
             if !trash && ui.button("Abrir en otra pestaña").clicked() {
                 self.cmds.push(Cmd::NewTab(focus, e.path.clone()));
             }
+            if !trash && !self.picking() && ui.button("Abrir en el otro panel").clicked() {
+                self.cmds.push(Cmd::GoOther(focus, e.path.clone()));
+            }
             if !trash && !far(&e.path) && ui.button("Abrir terminal aquí").clicked() {
                 self.cmds.push(Cmd::Terminal(e.path.clone()));
             }
