@@ -479,7 +479,7 @@ impl App {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
-            p.rect_filled(r, 0.0, BG2);
+            p.rect_filled(r, 0.0, *BG2);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
             let hint = match (f.mode, &f.search) {
                 (Mode::Search, Some(s)) => format!("Buscar en {} y sus subcarpetas", f.place.clone().unwrap_or_else(|| name_of(s.root()))),
@@ -488,7 +488,7 @@ impl App {
                 _ => "Ir a una carpeta o abrir un archivo frecuente".into(),
             };
             let tr = Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(w - 12.0, 26.0));
-            let resp = ui.put(tr, egui::TextEdit::singleline(&mut f.text).font(sans(14.0)).hint_text(hint).margin(egui::Margin::symmetric(6, 4)).background_color(BG).id(egui::Id::unique("buscar")));
+            let resp = ui.put(tr, egui::TextEdit::singleline(&mut f.text).font(sans(14.0)).hint_text(hint).margin(egui::Margin::symmetric(6, 4)).background_color(*BG).id(egui::Id::unique("buscar")));
             if resp.changed() {
                 (f.enter, f.said, f.list) = (None, None, false);
                 waited = false;
@@ -529,7 +529,7 @@ impl App {
                     // Con texto elegido en la vista previa, el teclado deja lo escrito.
                     f.list |= self.look.picked();
                 }
-                p.vline(right.left() + 0.5, right.y_range(), Stroke::new(1.0, LINE));
+                p.vline(right.left() + 0.5, right.y_range(), Stroke::new(1.0, *LINE));
             }
             if f.items.is_empty() {
                 let msg = match f.mode {
@@ -539,7 +539,7 @@ impl App {
                     Mode::Jump if f.text.is_empty() => "Aquí irán apareciendo las carpetas y los archivos que más uses.",
                     _ => "Nada coincide",
                 };
-                line(&p, pos2(list.left() + 14.0, list.top() + 13.0), msg, sans(13.0), DIM, list.width() - 28.0);
+                line(&p, pos2(list.left() + 14.0, list.top() + 13.0), msg, sans(13.0), *DIM, list.width() - 28.0);
             }
             ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
                 ui.set_clip_rect(list);
@@ -562,21 +562,21 @@ impl App {
                             self.menu_at = Some(rr.left_bottom() + vec2(36.0, 2.0));
                             p.rect_filled(rr, 0.0, accent.gamma_multiply(if f.list || short { 0.5 } else { 0.28 }));
                         } else if resp.hovered() {
-                            p.rect_filled(rr, 0.0, HOVER);
+                            p.rect_filled(rr, 0.0, *HOVER);
                         }
                         let y = rr.center().y;
                         match &f.items[i] {
                             Item::Place { path, name, icon, section, disk } => {
                                 self.icons.draw(p, pos2(rr.left() + 20.0, y), 16.0, icon.clone(), !disk.is_empty());
-                                let g = p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, *section, sans(12.0), DIM);
-                                let (nw, _) = line(p, pos2(rr.left() + 36.0, y), name, sans(13.0), TEXT, rr.width() * 0.5);
+                                let g = p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, *section, sans(12.0), *DIM);
+                                let (nw, _) = line(p, pos2(rr.left() + 36.0, y), name, sans(13.0), *TEXT, rr.width() * 0.5);
                                 let more = if disk.is_empty() { path.display().to_string() } else { "sin montar".into() };
                                 tail(p, pos2(rr.left() + 48.0 + nw, y), &more, g.left() - rr.left() - nw - 62.0);
                             }
                             Item::Path { path, dir, fact } => {
-                                let end = if fact.is_empty() { 0.0 } else { p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, fact, FontId::monospace(11.5), DIM).width() + 12.0 };
+                                let end = if fact.is_empty() { 0.0 } else { p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, fact, FontId::monospace(11.5), *DIM).width() + 12.0 };
                                 icon(p, pos2(rr.left() + 20.0, y), *dir, accent);
-                                let (nw, _) = line(p, pos2(rr.left() + 36.0, y), &name_of(path), sans(13.0), TEXT, (rr.width() - end) * if end > 0.0 { 0.75 } else { 0.6 });
+                                let (nw, _) = line(p, pos2(rr.left() + 36.0, y), &name_of(path), sans(13.0), *TEXT, (rr.width() - end) * if end > 0.0 { 0.75 } else { 0.6 });
                                 let up = path.parent().map_or(String::new(), |u| root.as_ref().and_then(|r| u.strip_prefix(r).ok()).unwrap_or(u).display().to_string());
                                 tail(p, pos2(rr.left() + 48.0 + nw, y), &up, rr.width() - nw - 62.0 - end);
                                 if resp.hovered() {
@@ -584,8 +584,8 @@ impl App {
                                 }
                             }
                             Item::Do { text, key, .. } => {
-                                line(p, pos2(rr.left() + 14.0, y), text, sans(13.0), TEXT, rr.width() - 150.0);
-                                p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, key, FontId::monospace(11.5), DIM);
+                                line(p, pos2(rr.left() + 14.0, y), text, sans(13.0), *TEXT, rr.width() - 150.0);
+                                p.text(pos2(rr.right() - 14.0, y), Align2::RIGHT_CENTER, key, FontId::monospace(11.5), *DIM);
                             }
                         }
                         // Una orden se da con un toque; un archivo se elige con uno y se abre con dos.
@@ -605,7 +605,7 @@ impl App {
                 ui.data_mut(|d| d.insert_temp(key, off));
             });
             let foot = r.with_min_y(list.bottom());
-            p.hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, LINE));
+            p.hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, *LINE));
             let mut right = foot.right() - 14.0;
             if f.mode == Mode::Search && !f.state.query.is_empty() {
                 let s = &f.state;
@@ -616,7 +616,7 @@ impl App {
                 if s.busy {
                     t = format!("Buscando en {}…  {t}", plural(s.seen, "elemento", "elementos"));
                 }
-                right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), DIM).left() - 14.0;
+                right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), *DIM).left() - 14.0;
             }
             let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Places { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { if f.list {
                 "Tab: al texto   Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
@@ -626,7 +626,7 @@ impl App {
                 "Tab: a la lista   Intro: abrir   Ctrl+Intro: en su carpeta"
             } };
             let help = f.said.as_deref().unwrap_or(help);
-            line(&p, pos2(foot.left() + 14.0, foot.center().y), help, sans(12.0), DIM, right - foot.left() - 14.0);
+            line(&p, pos2(foot.left() + 14.0, foot.center().y), help, sans(12.0), *DIM, right - foot.left() - 14.0);
         });
         // Pulsar fuera lo cierra.
         let out = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p)));
@@ -673,20 +673,20 @@ pub fn hint_box(ui: &egui::Ui, at: egui::Pos2, text: &str, accent: egui::Color32
         ui.set_clip_rect(r.expand(1.0));
         ui.allocate_rect(r, Sense::click());
         let p = ui.painter().clone();
-        p.rect(r, 0.0, BG2, Stroke::new(1.0, LINE), StrokeKind::Outside);
+        p.rect(r, 0.0, *BG2, Stroke::new(1.0, *LINE), StrokeKind::Outside);
         for (i, (f, what)) in v.iter().take(n).enumerate() {
             let rr = Rect::from_min_size(r.min + vec2(0.0, i as f32 * H), vec2(r.width(), H));
             let resp = ui.interact(rr, ui.scope_id().with(i), Sense::click());
             if i == 0 || resp.hovered() {
-                p.rect_filled(rr, 0.0, if i == 0 { accent.gamma_multiply(0.3) } else { HOVER });
+                p.rect_filled(rr, 0.0, if i == 0 { accent.gamma_multiply(0.3) } else { *HOVER });
             }
-            p.text(pos2(rr.left() + 12.0, rr.center().y), Align2::LEFT_CENTER, f, sans(13.0), TEXT);
-            line(&p, pos2(rr.left() + 96.0, rr.center().y), what, sans(12.5), DIM, rr.width() - 104.0);
+            p.text(pos2(rr.left() + 12.0, rr.center().y), Align2::LEFT_CENTER, f, sans(13.0), *TEXT);
+            line(&p, pos2(rr.left() + 96.0, rr.center().y), what, sans(12.5), *DIM, rr.width() - 104.0);
             if resp.clicked() {
                 out = Some(core_search::complete(text, f));
             }
         }
-        line(&p, pos2(r.left() + 12.0, r.bottom() - 12.0), "Tab: poner el primero   Se pueden juntar varios", sans(11.5), DIM, r.width() - 20.0);
+        line(&p, pos2(r.left() + 12.0, r.bottom() - 12.0), "Tab: poner el primero   Se pueden juntar varios", sans(11.5), *DIM, r.width() - 20.0);
     });
     out
 }
@@ -694,14 +694,14 @@ pub fn hint_box(ui: &egui::Ui, at: egui::Pos2, text: &str, accent: egui::Color32
 /// Una ruta que, si no cabe, pierde el principio: lo que distingue una de otra suele estar al final.
 fn tail(p: &egui::Painter, at: egui::Pos2, s: &str, max: f32) {
     let font = sans(12.0);
-    let fits = |t: &str| p.layout_no_wrap(t.into(), font.clone(), DIM).size().x <= max;
+    let fits = |t: &str| p.layout_no_wrap(t.into(), font.clone(), *DIM).size().x <= max;
     if fits(s) {
-        line(p, at, s, font.clone(), DIM, max);
+        line(p, at, s, font.clone(), *DIM, max);
         return;
     }
     let cuts: Vec<usize> = s.char_indices().map(|c| c.0).collect();
     let i = cuts.partition_point(|c| !fits(&format!("…{}", &s[*c..])));
     if let Some(c) = cuts.get(i) {
-        line(p, at, &format!("…{}", &s[*c..]), font.clone(), DIM, max + 4.0);
+        line(p, at, &format!("…{}", &s[*c..]), font.clone(), *DIM, max + 4.0);
     }
 }

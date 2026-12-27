@@ -16,42 +16,39 @@ use crate::config::Action;
 use crate::panels::AMBER;
 use crate::tab::{name_of, Column, Mode, PaneLayout, TabGroup};
 
-pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
-pub const BG2: Color32 = Color32::from_rgb(0x18, 0x18, 0x1B);
-pub const LINE: Color32 = Color32::from_rgb(0x27, 0x27, 0x2A);
-/// Las filas pares de la vista detallada.
-pub const ODD: Color32 = Color32::from_rgb(0x1C, 0x1C, 0x1F);
-pub const HOVER: Color32 = Color32::from_rgb(0x26, 0x26, 0x2B);
-pub const TRAIL: Color32 = Color32::from_rgb(0x2C, 0x2C, 0x31);
-pub const TEXT: Color32 = Color32::from_rgb(0xE4, 0xE4, 0xE7);
-pub const DIM: Color32 = Color32::from_rgb(0xA1, 0xA1, 0xAA);
 const TAB_H: f32 = 30.0;
 const BAR_H: f32 = 26.0;
 const INFO_W: f32 = 280.0;
 /// Los lados del visor, para pasar de archivo con el raton.
 const GUTTER: f32 = 34.0;
 
+pub use crate::ink::{BG, BG2, DIM, HOVER, LINE, ODD, TEXT, TRAIL};
+
 pub fn style(ctx: &egui::Context, accent: Color32) {
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = BG;
-    v.window_fill = BG2;
-    v.window_stroke = Stroke::new(1.0, LINE);
+    let light = crate::ink::light();
+    let mut v = if light { egui::Visuals::light() } else { egui::Visuals::dark() };
+    v.panel_fill = *BG;
+    v.window_fill = *BG2;
+    v.window_stroke = Stroke::new(1.0, *LINE);
     v.window_shadow = egui::Shadow::NONE;
     v.popup_shadow = egui::Shadow::NONE;
-    v.override_text_color = Some(TEXT);
-    v.selection.bg_fill = accent.gamma_multiply(0.6);
-    v.extreme_bg_color = BG;
+    v.override_text_color = Some(*TEXT);
+    v.selection.bg_fill = accent.gamma_multiply(if light { 0.3 } else { 0.6 });
+    v.extreme_bg_color = *BG;
     // Esquinas rectas y foco del color elegido, tambien en cuadros y botones.
-    // Egui escribe con el lo que esta marcado: aclarado, para que se lea sobre su propio fondo.
-    v.selection.stroke = Stroke::new(1.0, accent.lerp_to_gamma(Color32::WHITE, 0.5));
+    // Egui escribe con el lo que esta marcado: aclarado u oscurecido, para que se lea sobre su propio fondo.
+    v.selection.stroke = Stroke::new(1.0, crate::ink::bright(accent));
     v.menu_corner_radius = 0.into();
     v.window_corner_radius = 0.into();
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = 0.into();
         w.expansion = 0.0;
     }
-    // Siempre el oscuro: con Windows en claro, egui pone los botones y las casillas de su otro tema, que aqui no se leen.
-    ctx.set_theme(egui::Theme::Dark);
+    // El elegido, y no el de Windows: si no, egui pone los botones y las casillas de su otro tema.
+    // La barra del titulo de Windows, a juego. En KDE la pinta el escritorio con sus colores.
+    #[cfg(windows)]
+    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(if light { egui::SystemTheme::Light } else { egui::SystemTheme::Dark }));
+    ctx.set_theme(if light { egui::Theme::Light } else { egui::Theme::Dark });
     ctx.set_visuals(v);
     ctx.all_styles_mut(|s| s.animation_time = 0.0);
 }
@@ -71,7 +68,7 @@ pub fn line(p: &Painter, at: Pos2, s: &str, font: FontId, color: Color32, max: f
 }
 
 pub fn icon(p: &Painter, c: Pos2, dir: bool, accent: Color32) {
-    let s = Stroke::new(1.2, if dir { accent } else { DIM });
+    let s = Stroke::new(1.2, if dir { accent } else { *DIM });
     if dir {
         p.rect_stroke(Rect::from_center_size(c + vec2(0.0, 1.0), vec2(14.0, 10.0)), 0.0, s, StrokeKind::Inside);
         p.hline(c.x - 7.0..=c.x - 1.0, c.y - 5.0, s);
@@ -113,7 +110,7 @@ fn tab_rects(bar: Rect, g: &TabGroup) -> Vec<Rect> {
 impl App {
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let full = self.ctx.content_rect();
-        ui.painter().rect_filled(full, 0.0, BG);
+        ui.painter().rect_filled(full, 0.0, *BG);
         self.targets.clear();
         self.slots.clear();
         self.mark_rects.clear();
@@ -169,7 +166,7 @@ impl App {
         if let Some(x) = split {
             let r = Rect::from_min_max(pos2(x - 3.0, main.top() + TAB_H), pos2(x + 4.0, main.bottom()));
             let d = ui.interact(r, ui.scope_id().with("divisor"), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
-            ui.painter().vline(x + 0.5, main.y_range(), Stroke::new(1.0, if d.hovered() || d.dragged() { self.cfg.accent } else { LINE }));
+            ui.painter().vline(x + 0.5, main.y_range(), Stroke::new(1.0, if d.hovered() || d.dragged() { self.cfg.accent } else { *LINE }));
             if let (true, Some(p), PaneLayout::Split { ratio, .. }) = (d.dragged(), d.interact_pointer_pos(), &mut self.layout) {
                 *ratio = ((p.x - main.left()) / main.width()).clamp(0.15, 0.85);
             }
@@ -193,7 +190,7 @@ impl App {
                 let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("destino")));
                 p.rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.5, self.cfg.accent), StrokeKind::Inside);
                 if let Some(d) = &self.drag {
-                    line(&p, o + vec2(16.0, 14.0), &plural(d.len(), "elemento", "elementos"), sans(12.5), TEXT, 200.0);
+                    line(&p, o + vec2(16.0, 14.0), &plural(d.len(), "elemento", "elementos"), sans(12.5), *TEXT, 200.0);
                 }
             }
         }
@@ -231,8 +228,8 @@ impl App {
         let p = ui.painter().with_clip_rect(r);
         let accent = self.cfg.accent;
         let focused = self.focus == side;
-        p.rect_filled(r, 0.0, BG2);
-        p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
+        p.rect_filled(r, 0.0, *BG2);
+        p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, *LINE));
         let g = self.layout.group(side);
         let rects = tab_rects(r, g);
         for (i, (t, tr)) in g.tabs.iter().zip(&rects).enumerate() {
@@ -240,18 +237,18 @@ impl App {
             let id = ui.scope_id().with(("tab", t.id));
             let resp = ui.interact(*tr, id, Sense::click_and_drag());
             if on {
-                p.rect_filled(*tr, 0.0, BG);
-                p.hline(tr.x_range(), tr.top() + 1.0, Stroke::new(2.0, if focused { accent } else { DIM }));
+                p.rect_filled(*tr, 0.0, *BG);
+                p.hline(tr.x_range(), tr.top() + 1.0, Stroke::new(2.0, if focused { accent } else { *DIM }));
             } else if resp.hovered() {
-                p.rect_filled(*tr, 0.0, HOVER);
+                p.rect_filled(*tr, 0.0, *HOVER);
             }
-            p.vline(tr.right() - 0.5, tr.y_range(), Stroke::new(1.0, LINE));
+            p.vline(tr.right() - 0.5, tr.y_range(), Stroke::new(1.0, *LINE));
             let title = t.title();
-            let color = if on { TEXT } else { DIM };
+            let color = if on { *TEXT } else { *DIM };
             let ark = crate::icons::arch(t.dir());
             if t.pinned {
                 let short: String = title.chars().filter(|c| c.is_alphanumeric()).take(2).collect();
-                p.text(tr.center(), Align2::CENTER_CENTER, if short.is_empty() { "/" } else { &short }, sans(13.0), if ark.is_some() { AMBER } else { color });
+                p.text(tr.center(), Align2::CENTER_CENTER, if short.is_empty() { "/" } else { &short }, sans(13.0), if ark.is_some() { *AMBER } else { color });
             } else {
                 let mut x = 10.0;
                 if let Some(i) = ark.filter(|_| tr.width() > 50.0) {
@@ -262,7 +259,7 @@ impl App {
                 if tr.width() > 50.0 {
                     let cr = Rect::from_center_size(pos2(tr.right() - 14.0, tr.center().y), vec2(20.0, 20.0));
                     let c = ui.interact(cr, id.with("cerrar"), Sense::click());
-                    p.text(cr.center(), Align2::CENTER_CENTER, "×", sans(15.0), if c.hovered() { TEXT } else { DIM });
+                    p.text(cr.center(), Align2::CENTER_CENTER, "×", sans(15.0), if c.hovered() { *TEXT } else { *DIM });
                     if c.clicked() {
                         self.cmds.push(Cmd::Close(side, i));
                     }
@@ -296,7 +293,7 @@ impl App {
         let x = rects.last().map_or(r.left(), |r| r.right());
         let pr = Rect::from_min_size(pos2(x, r.top()), vec2(28.0, r.height()));
         let plus = ui.interact(pr, ui.scope_id().with(("mas", side)), Sense::click());
-        p.text(pr.center(), Align2::CENTER_CENTER, "+", sans(16.0), if plus.hovered() { TEXT } else { DIM });
+        p.text(pr.center(), Align2::CENTER_CENTER, "+", sans(16.0), if plus.hovered() { *TEXT } else { *DIM });
         if plus.clicked() {
             self.cmds.push(Cmd::NewTab(side, g.tabs[g.active].dir().to_path_buf()));
         }
@@ -306,7 +303,7 @@ impl App {
         if self.focus == side && self.layout.is_split() {
             ui.painter().rect_filled(r, 0.0, self.cfg.accent.gamma_multiply(0.3));
         }
-        ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
+        ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, *LINE));
         if self.edit.as_ref().is_some_and(|e| e.side == side) {
             let mut e = self.edit.take().unwrap();
             let resp = ui.put(r.shrink2(vec2(6.0, 2.0)), egui::TextEdit::singleline(&mut e.text).font(sans(13.0)).id(egui::Id::unique("ruta")));
@@ -335,17 +332,17 @@ impl App {
         let mut room = r.width() - 24.0;
         if ark.is_some() {
             p.hline(r.x_range(), r.bottom() - 1.0, Stroke::new(2.0, AMBER.gamma_multiply(0.75)));
-            let g = p.layout_no_wrap("Solo lectura".into(), sans(12.0), AMBER);
+            let g = p.layout_no_wrap("Solo lectura".into(), sans(12.0), *AMBER);
             // En un panel muy estrecho hace mas falta la ruta.
             if r.width() > 320.0 {
                 let b = Rect::from_min_size(pos2(r.right() - g.size().x - 22.0, r.top()), vec2(g.size().x + 22.0, r.height() - 2.0));
                 room -= b.width();
-                p.galley(pos2(b.left() + 10.0, (b.center().y - g.size().y / 2.0).round()), g, AMBER);
+                p.galley(pos2(b.left() + 10.0, (b.center().y - g.size().y / 2.0).round()), g, *AMBER);
                 ui.interact(b, ui.scope_id().with(("lectura", side)), Sense::hover()).on_hover_text("Estás dentro de un archivo comprimido. Puedes ver, abrir y copiar fuera lo que tiene, pero no cambiarlo");
             }
         }
         // De derecha a izquierda: si no cabe todo, se ven las ultimas carpetas.
-        let widths: Vec<f32> = parts.iter().enumerate().map(|(i, a)| p.layout_no_wrap(name_of(a), sans(12.5), DIM).size().x + if Some(i) == root { 36.0 } else { 16.0 }).collect();
+        let widths: Vec<f32> = parts.iter().enumerate().map(|(i, a)| p.layout_no_wrap(name_of(a), sans(12.5), *DIM).size().x + if Some(i) == root { 36.0 } else { 16.0 }).collect();
         let mut shown = 0;
         let mut total = 6.0;
         while shown < parts.len() && (shown == 0 || total + widths[shown] < room) {
@@ -354,24 +351,24 @@ impl App {
         }
         let mut x = r.left() + 6.0;
         if shown < parts.len() {
-            line(&p, pos2(x + 2.0, r.center().y), "…", sans(12.5), DIM, 20.0);
+            line(&p, pos2(x + 2.0, r.center().y), "…", sans(12.5), *DIM, 20.0);
             x += 16.0;
         }
         for i in (0..shown).rev() {
             let sr = Rect::from_min_size(pos2(x, r.top()), vec2(widths[i], r.height() - 1.0));
             let resp = ui.interact(sr, ui.scope_id().with(("trozo", side, i)), Sense::click());
             let mut at = x + 4.0;
-            let mut color = if i == 0 || resp.hovered() { TEXT } else { DIM };
+            let mut color = if i == 0 || resp.hovered() { *TEXT } else { *DIM };
             if let (true, Some(k)) = (Some(i) == root, &ark) {
                 self.icons.draw(&p, pos2(at + 8.0, r.center().y), 16.0, k.clone(), false);
-                (at, color) = (at + 20.0, AMBER);
+                (at, color) = (at + 20.0, *AMBER);
             }
             line(&p, pos2(at, r.center().y), &name_of(&parts[i]), sans(12.5), color, r.left() + 6.0 + room - at);
             x += widths[i];
             if i > 0 {
                 let c = pos2(x - 5.0, r.center().y);
-                p.line_segment([c + vec2(-1.5, -3.0), c + vec2(1.5, 0.0)], Stroke::new(1.0, DIM));
-                p.line_segment([c + vec2(1.5, 0.0), c + vec2(-1.5, 3.0)], Stroke::new(1.0, DIM));
+                p.line_segment([c + vec2(-1.5, -3.0), c + vec2(1.5, 0.0)], Stroke::new(1.0, *DIM));
+                p.line_segment([c + vec2(1.5, 0.0), c + vec2(-1.5, 3.0)], Stroke::new(1.0, *DIM));
             }
             if resp.clicked() {
                 self.cmds.push(Cmd::Go(side, parts[i].to_path_buf()));
@@ -476,9 +473,9 @@ impl App {
                                     let sel = col.sel.contains(&i);
                                     let p = ui.painter().with_clip_rect(clip);
                                     if sel {
-                                        p.rect_filled(rr, 0.0, if focused && c == active { accent.gamma_multiply(0.45) } else { TRAIL });
+                                        p.rect_filled(rr, 0.0, if focused && c == active { accent.gamma_multiply(0.45) } else { *TRAIL });
                                     } else if resp.hovered() && !busy {
-                                        p.rect_filled(rr, 0.0, HOVER);
+                                        p.rect_filled(rr, 0.0, *HOVER);
                                     }
                                     if focused && c == active && col.cursor == Some(i) {
                                         self.menu_at = Some(rr.left_bottom() + vec2(36.0, 2.0));
@@ -491,26 +488,26 @@ impl App {
                                     let mut right = rr.right() - 12.0;
                                     if e.dir {
                                         let a = pos2(right - 2.0, rr.center().y);
-                                        p.line_segment([a + vec2(-2.0, -3.5), a + vec2(1.5, 0.0)], Stroke::new(1.0, DIM));
-                                        p.line_segment([a + vec2(1.5, 0.0), a + vec2(-2.0, 3.5)], Stroke::new(1.0, DIM));
+                                        p.line_segment([a + vec2(-2.0, -3.5), a + vec2(1.5, 0.0)], Stroke::new(1.0, *DIM));
+                                        p.line_segment([a + vec2(1.5, 0.0), a + vec2(-2.0, 3.5)], Stroke::new(1.0, *DIM));
                                         right -= 12.0;
                                     } else if rr.width() > 190.0 * k {
-                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, size(e.size), small.clone(), DIM);
+                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, size(e.size), small.clone(), *DIM);
                                         right -= 72.0 * k;
                                     }
                                     if rr.width() > 420.0 * k {
-                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, date(e.modified), small.clone(), DIM);
+                                        p.text(pos2(right, rr.center().y), Align2::RIGHT_CENTER, date(e.modified), small.clone(), *DIM);
                                         right -= 130.0 * k;
                                     }
                                     let label = e.label();
                                     let path = || dir.join(&e.name);
                                     if self.input.as_ref().is_some_and(|x| x.col == col_id && x.from.as_ref() == Some(&e.name)) {
-                                        p.rect_filled(rr, 0.0, BG);
+                                        p.rect_filled(rr, 0.0, *BG);
                                         input_box(ui, rr.with_min_x(x - 5.0).shrink2(vec2(0.0, 1.0)), &mut self.input, &mut self.cmds, "");
                                         continue;
                                     }
                                     let gone = !self.cut.is_empty() && self.cut.contains(&path());
-                                    let (_, cut) = line(&p, pos2(x, rr.center().y), &label, font.clone(), if gone { DIM.gamma_multiply(0.7) } else { TEXT }, right - x - 4.0);
+                                    let (_, cut) = line(&p, pos2(x, rr.center().y), &label, font.clone(), if gone { DIM.gamma_multiply(0.7) } else { *TEXT }, right - x - 4.0);
                                     if e.dir {
                                         self.targets.push((vis, path()));
                                     }
@@ -525,7 +522,7 @@ impl App {
                         // El borde derecho cambia el ancho de todas las columnas.
                         let er = Rect::from_min_max(pos2(r.right() - 3.0, r.top()), pos2(r.right() + 3.0, r.bottom())).intersect(area);
                         let d = ui.interact(er, ui.scope_id().with(("ancho", c)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
-                        ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, if d.hovered() || d.dragged() { accent } else { LINE }));
+                        ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, if d.hovered() || d.dragged() { accent } else { *LINE }));
                         if let (true, Some(p)) = (d.dragged(), d.interact_pointer_pos()) {
                             width = ((p.x - origin.x) / (c + 1) as f32).clamp(120.0, 900.0);
                         }
@@ -589,8 +586,8 @@ impl App {
             p.rect(z.shrink(4.0), 0.0, accent.gamma_multiply(0.22), Stroke::new(1.0, accent), StrokeKind::Inside);
         }
         let gr = Rect::from_min_size(pos + vec2(12.0, 8.0), vec2(150.0, 26.0));
-        p.rect(gr, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Inside);
-        line(&p, pos2(gr.left() + 8.0, gr.center().y), &title, sans(13.0), TEXT, gr.width() - 16.0);
+        p.rect(gr, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Inside);
+        line(&p, pos2(gr.left() + 8.0, gr.center().y), &title, sans(13.0), *TEXT, gr.width() - 16.0);
         if !ui.input(|i| i.pointer.any_released()) {
             return;
         }
@@ -612,8 +609,8 @@ impl App {
 
     fn status_bar(&mut self, ui: &mut egui::Ui, r: Rect) {
         let p = ui.painter().with_clip_rect(r);
-        p.rect_filled(r, 0.0, BG2);
-        p.hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, LINE));
+        p.rect_filled(r, 0.0, *BG2);
+        p.hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, *LINE));
         let y = r.center().y;
         let mut right = r.right() - 10.0;
         let jobs = self.queue.jobs();
@@ -621,7 +618,7 @@ impl App {
             let sum = |f: fn(&core_ops::Progress) -> u64| jobs.iter().map(|j| f(&j.progress)).sum::<u64>();
             let (done, total) = (sum(|p| p.done.load(Relaxed)), sum(|p| p.total.load(Relaxed)));
             let bar = Rect::from_min_size(pos2(right - 170.0, y - 4.0), vec2(170.0, 8.0));
-            p.rect_filled(bar, 0.0, LINE);
+            p.rect_filled(bar, 0.0, *LINE);
             p.rect_filled(bar.with_max_x(bar.left() + bar.width() * (done as f32 / total.max(1) as f32).min(1.0)), 0.0, self.cfg.accent);
             let paused = jobs.iter().any(|j| j.progress.pause.load(Relaxed));
             let rate = self.speed.values().map(|s| s.rate).sum::<f64>();
@@ -634,7 +631,7 @@ impl App {
             };
             let what = if total > 0 { format!("{what}   {:.0} %", (done as f64 / total as f64).min(1.0) * 100.0) } else { what };
             let s = format!("{what}{}", if paused { ", en pausa".into() } else if rate > 0.0 { format!(", {}/s", size(rate as u64)) } else { String::new() });
-            let g = p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, s, sans(12.5), TEXT);
+            let g = p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, s, sans(12.5), *TEXT);
             right = g.left() - 14.0;
             let b = ui.interact(r.with_min_x(right), ui.scope_id().with("trabajos"), Sense::click()).on_hover_text("Ver, pausar o cancelar");
             if b.clicked() {
@@ -645,9 +642,9 @@ impl App {
             if let Some((at, n)) = self.zoom_at() {
                 let b = Rect::from_center_size(pos2(right - 48.0, y), vec2(84.0, 16.0));
                 let x = |i: usize| b.left() + 5.0 + (b.width() - 10.0) * i as f32 / (n - 1) as f32;
-                p.hline(b.x_range(), y, Stroke::new(1.0, TRAIL));
+                p.hline(b.x_range(), y, Stroke::new(1.0, *TRAIL));
                 let d = ui.interact(b, ui.scope_id().with("zoom"), Sense::click_and_drag()).on_hover_text("Tamaño de los iconos (Ctrl y la rueda)");
-                p.circle_filled(pos2(x(at), y), 5.0, if d.hovered() || d.dragged() { TEXT } else { DIM });
+                p.circle_filled(pos2(x(at), y), 5.0, if d.hovered() || d.dragged() { *TEXT } else { *DIM });
                 if let (true, Some(m)) = (d.is_pointer_button_down_on() || d.clicked(), d.interact_pointer_pos()) {
                     let to = (((m.x - x(0)) / (x(n - 1) - x(0))).clamp(0.0, 1.0) * (n - 1) as f32).round() as i32;
                     self.zoom(to - at as i32);
@@ -663,11 +660,11 @@ impl App {
                 let bytes: u64 = c.sel.iter().filter_map(|i| c.entries.get(*i)).map(|e| e.size).sum();
                 s = format!("{} de {}, {}", c.sel.len(), plural(c.entries.len(), "elemento", "elementos"), size(bytes));
             }
-            let g = p.text(pos2(right, y), Align2::RIGHT_CENTER, s, sans(12.5), DIM);
+            let g = p.text(pos2(right, y), Align2::RIGHT_CENTER, s, sans(12.5), *DIM);
             right = g.left() - 14.0;
         }
         right = self.update_bar(ui, r, right);
-        let (_, cut) = line(&p, pos2(r.left() + 12.0, y), &self.status, sans(12.5), DIM, right - r.left() - 12.0);
+        let (_, cut) = line(&p, pos2(r.left() + 12.0, y), &self.status, sans(12.5), *DIM, right - r.left() - 12.0);
         if cut {
             ui.interact(r.with_max_x(right), ui.scope_id().with("estado"), Sense::hover()).on_hover_text(&self.status);
         }
@@ -685,30 +682,30 @@ impl App {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
-            p.rect_filled(r, 0.0, BG);
+            p.rect_filled(r, 0.0, *BG);
             let foot = r.with_min_y(r.bottom() - 26.0);
             if self.look.path().is_some() {
                 self.look.draw(ui, r.with_max_y(foot.top()).shrink2(vec2(GUTTER, 0.0)), "visor", accent);
             } else {
-                p.text(r.center(), Align2::CENTER_CENTER, "No hay nada elegido", sans(13.0), DIM);
+                p.text(r.center(), Align2::CENTER_CENTER, "No hay nada elegido", sans(13.0), *DIM);
             }
             let (at, of) = self.look_place();
             for (by, on) in [(-1, at > 1), (1, at < of)] {
                 let b = Rect::from_x_y_ranges(if by < 0 { r.left()..=r.left() + GUTTER } else { r.right() - GUTTER..=r.right() }, r.top()..=foot.top());
                 let resp = ui.interact(b, ui.scope_id().with(("pasar", by)), if on { Sense::click() } else { Sense::hover() });
                 if on && resp.hovered() {
-                    p.rect_filled(b, 0.0, HOVER);
+                    p.rect_filled(b, 0.0, *HOVER);
                 }
                 let (c, d) = (b.center(), by as f32 * 5.0);
-                p.add(egui::Shape::line(vec![c + vec2(-d / 2.0, -9.0), c + vec2(d / 2.0 + d / 2.0, 0.0), c + vec2(-d / 2.0, 9.0)], Stroke::new(1.8, if !on { LINE } else if resp.hovered() { TEXT } else { DIM })));
+                p.add(egui::Shape::line(vec![c + vec2(-d / 2.0, -9.0), c + vec2(d / 2.0 + d / 2.0, 0.0), c + vec2(-d / 2.0, 9.0)], Stroke::new(1.8, if !on { *LINE } else if resp.hovered() { *TEXT } else { *DIM })));
                 if resp.on_hover_text(if by < 0 { "Archivo anterior (←)" } else { "Archivo siguiente (→)" }).clicked() {
                     go = by;
                 }
             }
-            p.rect_filled(foot, 0.0, BG2);
+            p.rect_filled(foot, 0.0, *BG2);
             let count = if at > 0 { format!("{at} de {of}") } else { plural(of, "archivo", "archivos") };
-            let g = p.text(pos2(foot.right() - 12.0, foot.center().y), Align2::RIGHT_CENTER, count, sans(12.5), TEXT);
-            line(&p, pos2(foot.left() + 12.0, foot.center().y), if self.look.playable() { "Espacio: cerrar   Flechas: otro archivo   Ctrl+Espacio: reproducir o parar   Ctrl y flechas: 5 s atrás o adelante   Intro: abrir" } else { "Espacio: cerrar   Flechas: otro archivo   Av/RePág: página   + y -: zoom   Intro: abrir" }, sans(12.0), DIM, g.left() - foot.left() - 24.0);
+            let g = p.text(pos2(foot.right() - 12.0, foot.center().y), Align2::RIGHT_CENTER, count, sans(12.5), *TEXT);
+            line(&p, pos2(foot.left() + 12.0, foot.center().y), if self.look.playable() { "Espacio: cerrar   Flechas: otro archivo   Ctrl+Espacio: reproducir o parar   Ctrl y flechas: 5 s atrás o adelante   Intro: abrir" } else { "Espacio: cerrar   Flechas: otro archivo   Av/RePág: página   + y -: zoom   Intro: abrir" }, sans(12.0), *DIM, g.left() - foot.left() - 24.0);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
         });
         if go != 0 {
@@ -721,11 +718,11 @@ impl App {
 
     fn diagnostics_box(&mut self, ui: &mut egui::Ui, main: Rect) {
         egui::Area::new(egui::Id::unique("diagnostico")).order(egui::Order::Foreground).fixed_pos(pos2(main.right() - 310.0, main.bottom() - 200.0)).show(ui.ctx(), |ui| {
-            egui::Frame::new().fill(BG2).stroke(Stroke::new(1.0, LINE)).inner_margin(12.0).show(ui, |ui| {
+            egui::Frame::new().fill(*BG2).stroke(Stroke::new(1.0, *LINE)).inner_margin(12.0).show(ui, |ui| {
                 ui.set_width(270.0);
                 let mb = |b: u64| format!("{:.0} MB", b as f64 / 1048576.0);
                 ui.label(format!("DOCFiles {}{}", platform::update::text(), if self.cfg.portable { ", portable" } else { "" }));
-                let dim = |s: String| egui::RichText::new(s).size(12.0).color(DIM);
+                let dim = |s: String| egui::RichText::new(s).size(12.0).color(*DIM);
                 ui.label(dim(format!("Primer fotograma: {:.0} ms", self.first_ms.unwrap_or(0.0))));
                 ui.label(dim(format!("Memoria privada: {}", self.memory.map_or("?".into(), mb))));
                 if let Some(e) = self.dnd.error() {
@@ -787,8 +784,8 @@ pub fn bare(ui: &mut egui::Ui, clip: Rect, side: usize, c: usize, col: &Column, 
     if col.ask.is_some() && col.error.is_some() {
         let b = Rect::from_min_size(pos2(clip.left() + 12.0, clip.top() + 30.0), vec2(120.0, 24.0));
         let resp = ui.interact(b.intersect(clip), ui.scope_id().with(("entrar", col.id)), Sense::click());
-        p.rect(b, 0.0, if resp.hovered() { HOVER } else { BG2 }, Stroke::new(1.0, accent), StrokeKind::Inside);
-        p.text(b.center(), Align2::CENTER_CENTER, if matches!(col.ask, Some(crate::tab::Ask::Key(_))) { "Contraseña…" } else { "Identificarse…" }, sans(12.5), TEXT);
+        p.rect(b, 0.0, if resp.hovered() { *HOVER } else { *BG2 }, Stroke::new(1.0, accent), StrokeKind::Inside);
+        p.text(b.center(), Align2::CENTER_CENTER, if matches!(col.ask, Some(crate::tab::Ask::Key(_))) { "Contraseña…" } else { "Identificarse…" }, sans(12.5), *TEXT);
         if resp.clicked() {
             cmds.push(Cmd::Login(col.dir.clone()));
         }
@@ -814,10 +811,10 @@ pub fn bare(ui: &mut egui::Ui, clip: Rect, side: usize, c: usize, col: &Column, 
         };
         if col.error.is_some() && col.ask.is_none() {
             // Suele decir que hacer: entero, en las lineas que hagan falta.
-            let g = p.layout(msg, sans(12.5), DIM, clip.width() - 20.0);
-            p.galley(pos2(clip.left() + 12.0, clip.top() + 9.0), g, DIM);
+            let g = p.layout(msg, sans(12.5), *DIM, clip.width() - 20.0);
+            p.galley(pos2(clip.left() + 12.0, clip.top() + 9.0), g, *DIM);
         } else {
-            line(&p, pos2(clip.left() + 12.0, clip.top() + 16.0), &msg, sans(12.5), DIM, clip.width() - 20.0);
+            line(&p, pos2(clip.left() + 12.0, clip.top() + 16.0), &msg, sans(12.5), *DIM, clip.width() - 20.0);
         }
     }
     bg
@@ -863,14 +860,14 @@ pub fn acts(ui: &egui::Ui, resp: &egui::Response, side: usize, c: usize, i: usiz
 /// El filtro de una columna, encima de su lista. Devuelve si se ha pulsado la cruz.
 fn filter_bar(ui: &mut egui::Ui, r: Rect, area: Rect, col: &Column, typing: bool, accent: Color32) -> bool {
     let p = ui.painter().with_clip_rect(r.intersect(area));
-    p.rect_filled(r, 0.0, BG2);
-    p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, if typing { accent } else { LINE }));
+    p.rect_filled(r, 0.0, *BG2);
+    p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, if typing { accent } else { *LINE }));
     let y = r.center().y;
-    let x = p.text(pos2(r.left() + 9.0, y), Align2::LEFT_CENTER, "Filtro:", sans(12.0), DIM).right() + 6.0;
+    let x = p.text(pos2(r.left() + 9.0, y), Align2::LEFT_CENTER, "Filtro:", sans(12.0), *DIM).right() + 6.0;
     let cr = Rect::from_center_size(pos2(r.right() - 14.0, y), vec2(20.0, 20.0));
     let close = ui.interact(cr.intersect(area), ui.scope_id().with(("quitar filtro", col.id)), Sense::click());
-    p.text(cr.center(), Align2::CENTER_CENTER, "×", sans(15.0), if close.hovered() { TEXT } else { DIM });
-    let (w, _) = line(&p, pos2(x, y), &col.filter, sans(13.0), TEXT, cr.left() - x - 8.0);
+    p.text(cr.center(), Align2::CENTER_CENTER, "×", sans(15.0), if close.hovered() { *TEXT } else { *DIM });
+    let (w, _) = line(&p, pos2(x, y), &col.filter, sans(13.0), *TEXT, cr.left() - x - 8.0);
     if typing {
         // Un espacio al final no cuenta en la anchura, pero se tiene que notar.
         let gap = col.filter.chars().rev().take_while(|c| *c == ' ').count() as f32 * 3.5;
@@ -928,15 +925,15 @@ pub fn info_card(ui: &mut egui::Ui, r: Rect, area: Rect, sel: &[&Entry], accent:
     };
     icon(&p, pos2(x + 7.0, y + 8.0), sel.len() == 1 && sel[0].dir, accent);
     y += 26.0;
-    let mut job = LayoutJob::simple(title, sans(14.0), TEXT, w);
+    let mut job = LayoutJob::simple(title, sans(14.0), *TEXT, w);
     job.wrap.break_anywhere = true;
     let g = p.layout_job(job);
     let h = g.size().y;
-    p.galley(pos2(x, y), g, TEXT);
+    p.galley(pos2(x, y), g, *TEXT);
     y += h + 14.0;
     for (k, v) in rows {
-        line(&p, pos2(x, y), k, sans(12.0), DIM, 80.0);
-        line(&p, pos2(x + 84.0, y), &v, FontId::monospace(11.5), TEXT, w - 84.0);
+        line(&p, pos2(x, y), k, sans(12.0), *DIM, 80.0);
+        line(&p, pos2(x + 84.0, y), &v, FontId::monospace(11.5), *TEXT, w - 84.0);
         y += 20.0;
     }
 }

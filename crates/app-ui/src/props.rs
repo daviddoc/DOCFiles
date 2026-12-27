@@ -16,9 +16,9 @@ use crate::app::{plural, App};
 use crate::icons::Icon;
 use crate::panels::RED;
 use crate::tab::name_of;
+use crate::ink::GREEN;
 use crate::view::{date, line, sans, size, BG2, DIM, LINE, TEXT};
 
-const GREEN: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x80);
 const LABEL: f32 = 168.0;
 const MANY: &str = "varios valores";
 
@@ -277,7 +277,7 @@ impl Props {
 fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal_top(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(LABEL, 18.0), Sense::hover());
-        line(ui.painter(), pos2(r.left(), r.top() + 9.0), label, sans(13.0), DIM, LABEL - 10.0);
+        line(ui.painter(), pos2(r.left(), r.top() + 9.0), label, sans(13.0), *DIM, LABEL - 10.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             add(ui);
@@ -287,7 +287,7 @@ fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
 
 /// Un valor, que se puede elegir con el raton y copiar.
 fn told(ui: &mut egui::Ui, t: impl Into<String>) {
-    ui.add(egui::Label::new(RichText::new(t).font(sans(13.0)).color(TEXT)).wrap().selectable(true));
+    ui.add(egui::Label::new(RichText::new(t).font(sans(13.0)).color(*TEXT)).wrap().selectable(true));
 }
 
 fn value(ui: &mut egui::Ui, label: &str, t: impl Into<String>) {
@@ -301,10 +301,10 @@ fn small(ui: &mut egui::Ui, t: impl Into<String>, color: Color32) {
 fn head(ui: &mut egui::Ui, t: &str) {
     ui.add_space(6.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, LINE));
+    ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, *LINE));
     ui.add_space(2.0);
     if !t.is_empty() {
-        small(ui, t, DIM);
+        small(ui, t, *DIM);
     }
 }
 
@@ -398,29 +398,29 @@ impl App {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
             let q = ui.painter().clone();
-            q.rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
+            q.rect(r, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
             let one = p.load.lock().unwrap().ones.first().cloned();
             let (first, many) = (p.items[0].clone(), p.items.len() > 1);
             let dir = one.as_ref().map_or_else(|| first.extension().is_none(), |o| o.dir);
             let icon = if dir { Icon::Folder } else { Icon::File(first.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()) };
             icons.draw(&q, pos2(r.left() + 30.0, r.top() + 28.0), 32.0, icon, false);
             let title = if many { plural(p.items.len(), "elemento", "elementos") } else { name_of(&first) };
-            line(&q, pos2(r.left() + 58.0, r.top() + 28.0), &title, sans(15.0), TEXT, r.width() - 76.0);
+            line(&q, pos2(r.left() + 58.0, r.top() + 28.0), &title, sans(15.0), *TEXT, r.width() - 76.0);
             // Las pestañas.
             let bar = Rect::from_min_size(pos2(r.left(), r.top() + 54.0), vec2(r.width(), 30.0));
-            q.hline(bar.x_range(), bar.bottom(), Stroke::new(1.0, LINE));
+            q.hline(bar.x_range(), bar.bottom(), Stroke::new(1.0, *LINE));
             let mut x = bar.left() + 14.0;
             for t in &tabs {
-                let g = q.layout_no_wrap(t.name().into(), sans(13.5), if *t == p.tab { TEXT } else { DIM });
+                let g = q.layout_no_wrap(t.name().into(), sans(13.5), if *t == p.tab { *TEXT } else { *DIM });
                 let tr = Rect::from_min_size(pos2(x, bar.top()), vec2(g.size().x + 20.0, bar.height()));
                 let resp = ui.interact(tr, ui.scope_id().with(t.name()), Sense::click());
                 if resp.clicked() {
                     p.tab = *t;
                 }
                 if *t == p.tab || resp.hovered() {
-                    q.hline(tr.x_range(), bar.bottom() - 1.0, Stroke::new(2.0, if *t == p.tab { accent } else { DIM }));
+                    q.hline(tr.x_range(), bar.bottom() - 1.0, Stroke::new(2.0, if *t == p.tab { accent } else { *DIM }));
                 }
-                q.galley(tr.center() - g.size() / 2.0, g, TEXT);
+                q.galley(tr.center() - g.size() / 2.0, g, *TEXT);
                 x = tr.right();
             }
             let body = Rect::from_min_max(pos2(r.left() + 18.0, bar.bottom() + 10.0), pos2(r.right() - 6.0, r.bottom() - 48.0));
@@ -443,7 +443,7 @@ impl App {
                 });
             });
             let foot = Rect::from_min_max(pos2(r.left(), r.bottom() - 42.0), r.max).shrink2(vec2(18.0, 8.0));
-            q.hline(r.x_range(), r.bottom() - 42.0, Stroke::new(1.0, LINE));
+            q.hline(r.x_range(), r.bottom() - 42.0, Stroke::new(1.0, *LINE));
             let bad = if many || p.remote { None } else { core_ops::valid_name(&p.name).err().filter(|_| p.name != name_of(&first)) };
             let any = (!p.set().is_empty() || p.moved()) && bad.is_none();
             ui.scope_builder(egui::UiBuilder::new().max_rect(foot), |ui| {
@@ -452,10 +452,10 @@ impl App {
                     go |= ui.add_enabled(any, Button::new("Aplicar (Ctrl+Intro)")).clicked();
                     close |= ui.button("Cerrar (Esc)").clicked();
                     if !p.said.is_empty() {
-                        small(ui, &p.said, RED);
+                        small(ui, &p.said, *RED);
                     }
                     if let Some(b) = bad {
-                        small(ui, b, RED);
+                        small(ui, b, *RED);
                     }
                 });
             });
@@ -480,7 +480,7 @@ fn general(ui: &mut egui::Ui, p: &mut Props, copy: &mut Option<Vec<PathBuf>>) {
     let (files, dirs) = (l.ones.iter().filter(|o| !o.dir).count(), l.ones.iter().filter(|o| o.dir).count());
     let one = l.ones.first().cloned();
     if let (Some(e), false) = (one.as_ref().and_then(|o| o.error.clone()), many) {
-        small(ui, format!("No se puede leer: {e}"), RED);
+        small(ui, format!("No se puede leer: {e}"), *RED);
     }
     if many {
         let v: Vec<String> = [(files, "archivo", "archivos"), (dirs, "carpeta", "carpetas")].into_iter().filter(|x| x.0 > 0).map(|x| plural(x.0, x.1, x.2)).collect();
@@ -515,7 +515,7 @@ fn general(ui: &mut egui::Ui, p: &mut Props, copy: &mut Option<Vec<PathBuf>>) {
         row(ui, "Apunta a", |ui| {
             told(ui, to.display().to_string());
             if !first.exists() {
-                small(ui, "No existe: el enlace está roto", RED);
+                small(ui, "No existe: el enlace está roto", *RED);
             }
         });
     }
@@ -614,18 +614,18 @@ fn opens(ui: &mut egui::Ui, p: &mut Props, icons: &crate::icons::Icons, accent: 
     const ROW: f32 = 28.0;
     const MOST: usize = 6;
     let kind = core_vfs::described(&name_of(&p.items[0]), false);
-    small(ui, format!("Para todos los archivos de tipo {kind} ({}). Manda el primero; los demás salen en «Abrir con» en este orden.", p.mime), DIM);
+    small(ui, format!("Para todos los archivos de tipo {kind} ({}). Manda el primero; los demás salen en «Abrir con» en este orden.", p.mime), *DIM);
     let face = |a: &Program| if a.icon.is_empty() { Icon::Tool(crate::icons::Tool::Run) } else { Icon::Named(a.icon.clone()) };
     // Una fila: icono, nombre y algo a la derecha.
     let one = |ui: &mut egui::Ui, a: &Program, on: bool, right: &str| {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
         let q = ui.painter();
         if on || resp.hovered() {
-            q.rect_filled(r, 0.0, if on { accent.gamma_multiply(0.45) } else { LINE });
+            q.rect_filled(r, 0.0, if on { accent.gamma_multiply(0.45) } else { *LINE });
         }
         icons.draw(q, pos2(r.left() + 18.0, r.center().y), 18.0, face(a), false);
-        line(q, pos2(r.left() + 36.0, r.center().y), &a.name, sans(13.0), TEXT, r.width() - 190.0);
-        q.text(pos2(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, right, FontId::proportional(12.0), DIM);
+        line(q, pos2(r.left() + 36.0, r.center().y), &a.name, sans(13.0), *TEXT, r.width() - 190.0);
+        q.text(pos2(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, right, FontId::proportional(12.0), *DIM);
         resp
     };
     let n = p.programs.len();
@@ -641,12 +641,12 @@ fn opens(ui: &mut egui::Ui, p: &mut Props, icons: &crate::icons::Icons, accent: 
         });
     }
     p.pick.sel = p.pick.sel.saturating_add_signed(walk).min(n.saturating_sub(1));
-    egui::Frame::new().stroke(Stroke::new(1.0, LINE)).show(ui, |ui| {
+    egui::Frame::new().stroke(Stroke::new(1.0, *LINE)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.set_width(ui.available_width());
         if n == 0 {
             ui.add_space(6.0);
-            small(ui, "   Ningún programa", DIM);
+            small(ui, "   Ningún programa", *DIM);
             ui.add_space(6.0);
         }
         for i in 0..n {
@@ -695,7 +695,7 @@ fn opens(ui: &mut egui::Ui, p: &mut Props, icons: &crate::icons::Icons, accent: 
         }
     }
     if fits.len() > MOST {
-        small(ui, format!("y {} más: escribe para buscar", fits.len() - MOST), DIM);
+        small(ui, format!("y {} más: escribe para buscar", fits.len() - MOST), *DIM);
     }
     // Lo escrito tambien puede ser una orden.
     if !q.is_empty() {
@@ -707,9 +707,9 @@ fn opens(ui: &mut egui::Ui, p: &mut Props, icons: &crate::icons::Icons, accent: 
                     }
                     ui.checkbox(&mut p.pick.console, "En una terminal");
                 });
-                small(ui, "%f es el archivo. Si no lo pones, va al final.", DIM);
+                small(ui, "%f es el archivo. Si no lo pones, va al final.", *DIM);
             }
-            Err(e) if fits.is_empty() => small(ui, format!("Ningún programa se llama así. Como orden: {e}."), DIM),
+            Err(e) if fits.is_empty() => small(ui, format!("Ningún programa se llama así. Como orden: {e}."), *DIM),
             Err(_) => {}
         }
     }
@@ -747,9 +747,9 @@ fn modes(ui: &mut egui::Ui, p: &mut Props) {
         value(ui, "Grupo", &l.stat.group);
     }
     if !keeps {
-        small(ui, format!("Este disco es {}: no guarda permisos de Linux, así que aquí no se pueden cambiar.", l.stat.volume.as_ref().map_or("", |v| &v.kind)), DIM);
+        small(ui, format!("Este disco es {}: no guarda permisos de Linux, así que aquí no se pueden cambiar.", l.stat.volume.as_ref().map_or("", |v| &v.kind)), *DIM);
     } else if !on {
-        small(ui, "Solo su dueño o el administrador pueden cambiarlos.", DIM);
+        small(ui, "Solo su dueño o el administrador pueden cambiarlos.", *DIM);
     }
     let dirs = l.ones.iter().any(|o| o.dir);
     if p.items.len() == 1 || !on {
@@ -780,11 +780,11 @@ fn modes(ui: &mut egui::Ui, p: &mut Props) {
     let mut hits = Vec::new();
     egui::Grid::new("permisos").num_columns(4).spacing(vec2(26.0, 7.0)).show(ui, |ui| {
         for t in ["", "Leer", "Escribir", if l.ones.iter().all(|o| o.dir) { "Entrar" } else if dirs { "Ejecutar o entrar" } else { "Ejecutar" }] {
-            ui.label(RichText::new(t).font(sans(12.5)).color(DIM));
+            ui.label(RichText::new(t).font(sans(12.5)).color(*DIM));
         }
         ui.end_row();
         for (who, up) in [("Dueño", 6), ("Grupo", 3), ("Los demás", 0)] {
-            ui.label(RichText::new(who).font(sans(13.0)).color(TEXT));
+            ui.label(RichText::new(who).font(sans(13.0)).color(*TEXT));
             for b in [4, 2, 1] {
                 let bit = b << up;
                 hits.extend(tick(ui, on, shared(&l.ones, |o| p.with(o), bit), "").map(|to| (bit, to)));
@@ -800,14 +800,14 @@ fn modes(ui: &mut egui::Ui, p: &mut Props) {
     if let [o] = &l.ones[..] {
         let m = p.with(o).over(o.bits);
         row(ui, "En números", |ui| {
-            ui.add(egui::Label::new(RichText::new(format!("{:03o}   {}", m, letters(m))).monospace().size(13.0).color(TEXT)).selectable(true));
+            ui.add(egui::Label::new(RichText::new(format!("{:03o}   {}", m, letters(m))).monospace().size(13.0).color(*TEXT)).selectable(true));
         });
     }
     if dirs {
         head(ui, "");
         ui.add_enabled(on, egui::Checkbox::new(&mut p.deep, "Aplicarlo también a todo lo que hay dentro"));
         if p.deep {
-            small(ui, "Los archivos de dentro cambian en leer y escribir. Si se pueden ejecutar o no, se queda como estaba en cada uno.", DIM);
+            small(ui, "Los archivos de dentro cambian en leer y escribir. Si se pueden ejecutar o no, se queda como estaba en cada uno.", *DIM);
         }
     }
 }
@@ -841,7 +841,7 @@ fn modes(ui: &mut egui::Ui, p: &mut Props) {
         value(ui, who, what);
     }
     if l.stat.access.is_empty() {
-        small(ui, "Este disco no guarda permisos, o no se pueden leer.", DIM);
+        small(ui, "Este disco no guarda permisos, o no se pueden leer.", *DIM);
     }
     ui.add_space(4.0);
     if ui.button("Propiedades de Windows…").on_hover_text("Para cambiar la seguridad y ver las versiones anteriores").clicked() {
@@ -862,12 +862,12 @@ fn details(ui: &mut egui::Ui, p: &mut Props) {
         if let Some((a, o)) = m.place {
             row(ui, "Ubicación", |ui| {
                 told(ui, format!("{a:.5}, {o:.5}"));
-                small(ui, "Son la latitud y la longitud: pégalas en un mapa para ver el sitio", DIM);
+                small(ui, "Son la latitud y la longitud: pégalas en un mapa para ver el sitio", *DIM);
             });
         }
     }
     if many && l.busy {
-        small(ui, format!("Mirando los datos… {}", l.metas.len()), DIM);
+        small(ui, format!("Mirando los datos… {}", l.metas.len()), *DIM);
     }
     // Lo que se puede escribir.
     let mut have: Vec<Field> = Vec::new();
@@ -877,7 +877,7 @@ fn details(ui: &mut egui::Ui, p: &mut Props) {
         }
     }
     if !have.is_empty() && many {
-        small(ui, "Se puede cambiar, en los que lo llevan", DIM);
+        small(ui, "Se puede cambiar, en los que lo llevan", *DIM);
     } else if !have.is_empty() {
         head(ui, "Se puede cambiar");
     }
@@ -888,7 +888,7 @@ fn details(ui: &mut egui::Ui, p: &mut Props) {
         let mut t = p.fields.iter().find(|x| x.0 == f).map(|x| x.1.clone()).unwrap_or_else(|| if same { all[0].clone() } else { String::new() });
         row(ui, f.name(), |ui| {
             if gone {
-                return small(ui, "Se quitará", DIM);
+                return small(ui, "Se quitará", *DIM);
             }
             let hint = if !same { MANY } else if f == Field::Taken { "31/12/2026 18:30" } else { "" };
             if ui.add(TextEdit::singleline(&mut t).desired_width(f32::INFINITY).hint_text(hint).margin(egui::Margin::symmetric(6, 4))).changed() {
@@ -896,7 +896,7 @@ fn details(ui: &mut egui::Ui, p: &mut Props) {
                 p.fields.push((f, t.clone()));
             }
             if f == Field::Taken && p.fields.iter().any(|x| x.0 == f) && core_meta::read_date(&t).is_none() {
-                small(ui, "Escríbela como 31/12/2026 18:30", RED);
+                small(ui, "Escríbela como 31/12/2026 18:30", *RED);
             }
         });
         if gone {
@@ -924,7 +924,7 @@ fn details(ui: &mut egui::Ui, p: &mut Props) {
             }
         }
         if p.clean.is_some() {
-            small(ui, "El archivo de antes, con sus datos, va a la papelera. La imagen o el texto no se tocan.", DIM);
+            small(ui, "El archivo de antes, con sus datos, va a la papelera. La imagen o el texto no se tocan.", *DIM);
         }
     }
     let mut notes: Vec<&str> = Vec::new();
@@ -933,7 +933,7 @@ fn details(ui: &mut egui::Ui, p: &mut Props) {
             notes.push(n);
         }
     }
-    notes.into_iter().for_each(|n| small(ui, n, DIM));
+    notes.into_iter().for_each(|n| small(ui, n, *DIM));
 }
 
 fn check(ui: &mut egui::Ui, p: &mut Props) {
@@ -945,7 +945,7 @@ fn check(ui: &mut egui::Ui, p: &mut Props) {
             ctx.request_repaint();
         });
     }
-    small(ui, "Las huellas de un archivo cambian si cambia un solo bit. Sirven para saber si una descarga ha llegado bien.", DIM);
+    small(ui, "Las huellas de un archivo cambian si cambia un solo bit. Sirven para saber si una descarga ha llegado bien.", *DIM);
     ui.add_space(2.0);
     let got = p.sums.lock().unwrap().clone();
     let s = match got {
@@ -955,12 +955,12 @@ fn check(ui: &mut egui::Ui, p: &mut Props) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
             return;
         }
-        Some(Err(e)) => return small(ui, format!("No se puede leer: {e}"), RED),
+        Some(Err(e)) => return small(ui, format!("No se puede leer: {e}"), *RED),
         Some(Ok(s)) => s,
     };
     for (n, v) in [("MD5", &s.md5), ("SHA-1", &s.sha1), ("SHA-256", &s.sha256), ("BLAKE3", &s.blake3)] {
         row(ui, n, |ui| {
-            ui.add(egui::Label::new(RichText::new(v.as_str()).monospace().size(12.0).color(TEXT)).wrap().selectable(true));
+            ui.add(egui::Label::new(RichText::new(v.as_str()).monospace().size(12.0).color(*TEXT)).wrap().selectable(true));
             if ui.small_button("Copiar").clicked() {
                 ui.ctx().copy_text(v.clone());
             }
@@ -973,8 +973,8 @@ fn check(ui: &mut egui::Ui, p: &mut Props) {
     }
     if !p.paste.trim().is_empty() {
         match s.matches(&p.paste) {
-            Some(k) => small(ui, format!("Coincide con {k}: el archivo está bien"), GREEN),
-            None => small(ui, "No coincide con ninguna: el archivo no es el mismo, o la huella no está entera", RED),
+            Some(k) => small(ui, format!("Coincide con {k}: el archivo está bien"), *GREEN),
+            None => small(ui, "No coincide con ninguna: el archivo no es el mismo, o la huella no está entera", *RED),
         }
     }
 }

@@ -23,8 +23,10 @@ const THIN: f32 = 13.0;
 pub fn tool(a: Action) -> Tool {
     use Action::*;
     match a {
-        NewTab | CloneTab | InTab | NewWindow => Tool::Tab,
+        NewTab | Reopen | CloneTab | InTab | NewWindow => Tool::Tab,
         CloseTab | Delete => Tool::Delete,
+        Invert => Tool::Invert,
+        Theme => Tool::Theme,
         NextTab | Forward => Tool::Forward,
         PrevTab | Back => Tool::Back,
         Up => Tool::Up,
@@ -146,8 +148,8 @@ impl App {
 
     pub fn tool_bar(&mut self, ui: &mut egui::Ui, r: Rect) {
         let p = ui.painter().clone();
-        p.rect_filled(r, 0.0, BG2);
-        p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
+        p.rect_filled(r, 0.0, *BG2);
+        p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, *LINE));
         let bg = ui.interact(r, ui.scope_id().with("barra"), Sense::click());
         let (split, picking) = (self.layout.is_split(), self.picking());
         let shown = |w: &What| match w {
@@ -184,7 +186,7 @@ impl App {
             if lit {
                 p.rect(b, 0.0, self.cfg.accent.gamma_multiply(0.25), Stroke::new(1.0, self.cfg.accent.gamma_multiply(0.7)), StrokeKind::Inside);
             } else if can && resp.hovered() {
-                p.rect_filled(b, 0.0, HOVER);
+                p.rect_filled(b, 0.0, *HOVER);
             }
             let (name, icon, key) = self.bar_name(&self.bar_ids()[*i]);
             if let Some(icon) = icon {
@@ -209,11 +211,11 @@ impl App {
             let b = Rect::from_min_max(pos2(area.right() - 24.0, r.top() + 3.0), pos2(area.right(), r.bottom() - 4.0));
             let resp = ui.interact(b, ui.scope_id().with("mas botones"), Sense::click());
             if resp.hovered() {
-                p.rect_filled(b, 0.0, HOVER);
+                p.rect_filled(b, 0.0, *HOVER);
             }
             for dx in [-3.5, 2.5] {
                 let c = b.center() + vec2(dx, 0.0);
-                p.add(egui::Shape::line(vec![c + vec2(-1.5, -4.0), c + vec2(2.0, 0.0), c + vec2(-1.5, 4.0)], Stroke::new(1.4, TEXT)));
+                p.add(egui::Shape::line(vec![c + vec2(-1.5, -4.0), c + vec2(2.0, 0.0), c + vec2(-1.5, 4.0)], Stroke::new(1.4, *TEXT)));
             }
             egui::Popup::menu(&resp).show(|ui| {
                 for (i, w) in v.iter().skip(fit).filter(|x| !matches!(x.1, What::Line | What::Gap)) {
@@ -270,6 +272,7 @@ impl App {
         let can = match a {
             Back => t.can_back(),
             Forward => t.can_next(),
+            Reopen => !self.closed.is_empty(),
             Up => core_vfs::up(t.dir()).is_some(),
             OtherPane | Compare => split,
             Cut | Copy | ToShelf | Trash | Delete => !t.col().sel.is_empty(),
@@ -285,6 +288,7 @@ impl App {
             Side => self.prefs.barra_lateral,
             Hidden => hidden,
             Shelf => self.shelf_open,
+            Theme => self.prefs.tema_claro,
             Search => search,
             SearchIn => places,
             Jump => jump,
@@ -362,13 +366,13 @@ impl App {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
-            p.rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
-            line(&p, pos2(r.left() + 14.0, r.top() + 17.0), "Botones de la barra", sans(13.5), TEXT, 300.0);
-            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, "← →: de una lista a otra   Esc: cerrar", sans(12.0), DIM);
+            p.rect(r, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
+            line(&p, pos2(r.left() + 14.0, r.top() + 17.0), "Botones de la barra", sans(13.5), *TEXT, 300.0);
+            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, "← →: de una lista a otra   Esc: cerrar", sans(12.0), *DIM);
             let mid = (r.left() + r.width() * 0.5).round();
             let (top, bottom) = (r.top() + 62.0, r.bottom() - 34.0);
-            p.vline(mid + 0.5, r.top() + 34.0..=bottom, Stroke::new(1.0, LINE));
-            let head = |x: f32, t: &str, on: bool| line(&p, pos2(x + 14.0, r.top() + 48.0), t, sans(12.5), if on { TEXT } else { DIM }, r.width() * 0.5 - 28.0);
+            p.vline(mid + 0.5, r.top() + 34.0..=bottom, Stroke::new(1.0, *LINE));
+            let head = |x: f32, t: &str, on: bool| line(&p, pos2(x + 14.0, r.top() + 48.0), t, sans(12.5), if on { *TEXT } else { *DIM }, r.width() * 0.5 - 28.0);
             head(r.left(), &if e.text.is_empty() { "Se pueden añadir (escribe para buscar)".to_string() } else { format!("Se pueden añadir: {}", e.text) }, !e.right);
             head(mid, "En la barra (arrástralos para ordenarlos)", e.right);
             let mut drop_at = None;
@@ -388,26 +392,26 @@ impl App {
                                     ui.scroll_to_rect(rr, None);
                                 }
                             } else if resp.hovered() {
-                                p.rect_filled(rr, 0.0, HOVER);
+                                p.rect_filled(rr, 0.0, *HOVER);
                             }
                             let p = ui.painter();
                             let (name, icon, key) = self.bar_name(id);
                             let c = pos2(rr.left() + 22.0, rr.center().y);
                             match (icon, id.as_str()) {
                                 (Some(icon), _) => self.icons.draw(p, c, 16.0, icon, false),
-                                (None, LINE_ID) => drop(p.vline(c.x, c.y - 7.0..=c.y + 7.0, Stroke::new(1.0, TEXT))),
+                                (None, LINE_ID) => drop(p.vline(c.x, c.y - 7.0..=c.y + 7.0, Stroke::new(1.0, *TEXT))),
                                 (None, GAP_ID) => {
-                                    p.line_segment([c - vec2(7.0, 0.0), c + vec2(7.0, 0.0)], Stroke::new(1.0, TEXT));
+                                    p.line_segment([c - vec2(7.0, 0.0), c + vec2(7.0, 0.0)], Stroke::new(1.0, *TEXT));
                                     for d in [-1.0, 1.0] {
                                         let t = c + vec2(7.0 * d, 0.0);
-                                        p.add(egui::Shape::line(vec![t + vec2(-3.0 * d, -3.0), t, t + vec2(-3.0 * d, 3.0)], Stroke::new(1.0, TEXT)));
+                                        p.add(egui::Shape::line(vec![t + vec2(-3.0 * d, -3.0), t, t + vec2(-3.0 * d, 3.0)], Stroke::new(1.0, *TEXT)));
                                     }
                                 }
                                 _ => {}
                             }
-                            let g = p.layout_no_wrap(key.clone(), sans(11.5), DIM).size().x.min(rr.width() * 0.5);
-                            line(p, pos2(rr.right() - 14.0 - g, c.y), &key, sans(11.5), DIM, g + 1.0);
-                            line(p, pos2(rr.left() + 42.0, c.y), &name, sans(13.0), TEXT, rr.width() - g - 64.0);
+                            let g = p.layout_no_wrap(key.clone(), sans(11.5), *DIM).size().x.min(rr.width() * 0.5);
+                            line(p, pos2(rr.right() - 14.0 - g, c.y), &key, sans(11.5), *DIM, g + 1.0);
+                            line(p, pos2(rr.left() + 42.0, c.y), &name, sans(13.0), *TEXT, rr.width() - g - 64.0);
                             if resp.clicked() || resp.drag_started() {
                                 (e.right, e.sel[side]) = (side == 1, i);
                             }
@@ -441,13 +445,13 @@ impl App {
                 }
             }
             let foot = r.with_min_y(bottom);
-            p.hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, LINE));
+            p.hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, *LINE));
             let mut x = foot.left() + 6.0;
             for (n, t) in ["Añadir (Intro)", "Quitar (Supr)", "Subir (Ctrl+↑)", "Bajar (Ctrl+↓)", "Volver a los de siempre (F5)"].into_iter().enumerate() {
-                let w = p.layout_no_wrap(t.into(), sans(12.5), DIM).size().x + 20.0;
+                let w = p.layout_no_wrap(t.into(), sans(12.5), *DIM).size().x + 20.0;
                 let b = Rect::from_min_size(pos2(x, foot.top() + 5.0), vec2(w, 25.0));
                 let resp = ui.interact(b, ui.scope_id().with(("pie", n)), Sense::click());
-                p.text(b.center(), Align2::CENTER_CENTER, t, sans(12.5), if resp.hovered() { TEXT } else { DIM });
+                p.text(b.center(), Align2::CENTER_CENTER, t, sans(12.5), if resp.hovered() { *TEXT } else { *DIM });
                 if resp.clicked() {
                     match n {
                         0 => add = true,

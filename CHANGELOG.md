@@ -4,6 +4,19 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Nuevas funcionalidades
+
+- **Tema claro.** Se cambia al momento con `Ctrl+Mayús+D`, o en Ajustes, «Aspecto». De entrada sigue el oscuro.
+- **Volver a abrir una pestaña cerrada**, con `Ctrl+Mayús+W`: en su sitio, con su carpeta y su vista. Recuerda las 30 últimas, hasta cerrar el programa.
+- **Invertir la selección**, con `Ctrl+Mayús+A`.
+
+### Mejoras
+
+- La bandeja se oculta sola al quedarse vacía, si se había abierto al añadir algo. Si la abres tú, se queda.
+- La bandeja tiene una × a la derecha para ocultarla con el ratón. Lo que hubiera dentro se conserva.
+- En Linux, si una versión nueva cambia el icono del programa, KDE lo enseña sin tener que cerrar la sesión.
+- En Windows, la barra del título va del mismo tono que el programa.
+
 ## [0.16.0] - 2026-12-26
 
 ### Nuevas funcionalidades

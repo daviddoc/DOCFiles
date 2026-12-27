@@ -44,6 +44,9 @@ pub enum Action {
     Hidden,
     Reload,
     SelectAll,
+    Invert,
+    Reopen,
+    Theme,
     Home,
     Side,
     LastCol,
@@ -107,6 +110,7 @@ pub enum Action {
 pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::NewTab, "nueva_pestana", "Ctrl+T", "Nueva pestaña"),
     (Action::CloseTab, "cerrar_pestana", "Ctrl+W", "Cerrar pestaña"),
+    (Action::Reopen, "reabrir_pestana", "Ctrl+Shift+W", "Volver a abrir la última pestaña cerrada"),
     (Action::NextTab, "pestana_siguiente", "Ctrl+Tab", "Pestaña siguiente"),
     (Action::PrevTab, "pestana_anterior", "Ctrl+Shift+Tab", "Pestaña anterior"),
     (Action::Back, "atras", "Alt+Left", "Atrás"),
@@ -119,9 +123,11 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::Hidden, "ocultos", "Ctrl+H", "Mostrar u ocultar archivos ocultos"),
     (Action::Reload, "actualizar", "F5", "Volver a leer las carpetas"),
     (Action::SelectAll, "seleccionar_todo", "Ctrl+A", "Seleccionar todo"),
+    (Action::Invert, "invertir_seleccion", "Ctrl+Shift+A", "Invertir la selección"),
     (Action::Home, "carpeta_personal", "Alt+Home", "Inicio"),
     (Action::Side, "barra_lateral", "F9", "Mostrar u ocultar la barra lateral"),
     (Action::LastCol, "ultima_columna", "F11", "Vista previa al lado de la lista"),
+    (Action::Theme, "tema_claro", "Ctrl+Shift+D", "Cambiar entre el tema claro y el oscuro"),
     (Action::Diagnostics, "diagnostico", "F12", "Medidas de rendimiento"),
     (Action::Cut, "cortar", "Ctrl+X", "Cortar"),
     (Action::Copy, "copiar", "Ctrl+C", "Copiar"),
@@ -525,11 +531,12 @@ pub struct Prefs {
     pub menu_visto: Vec<String>,
     /// En la vista detallada, una fila mas clara y otra mas oscura.
     pub filas_alternas: bool,
+    pub tema_claro: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, actualizaciones: true, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, actualizaciones: true, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
     }
 }
 
@@ -565,6 +572,8 @@ pub struct Session {
     pub servidores: Vec<PathBuf>,
     pub bandeja: Vec<PathBuf>,
     pub bandeja_abierta: bool,
+    /// Se abrio al añadir algo, y se cierra cuando no quede nada.
+    pub bandeja_sola: bool,
     pub ajustes: Prefs,
     /// Con que se ha abierto cada tipo de archivo desde «Abrir con».
     pub programas: Vec<Use>,
@@ -606,7 +615,7 @@ pub struct TabSession {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, ajustes: Prefs::default(), programas: Vec::new(), vistas: Vec::new(), paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, bandeja_sola: false, ajustes: Prefs::default(), programas: Vec::new(), vistas: Vec::new(), paneles: Vec::new() }
     }
 }
 

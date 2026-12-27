@@ -136,6 +136,7 @@ impl App {
                 self.shelf.push(f);
             }
         }
+        self.shelf_auto |= !self.shelf_open;
         self.shelf_open = true;
     }
 

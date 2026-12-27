@@ -352,12 +352,12 @@ impl App {
         egui::Area::new(egui::Id::unique("renombrar en bloque")).order(egui::Order::Foreground).fixed_pos(r.min).show(ui.ctx(), |ui| {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
-            ui.painter().rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
+            ui.painter().rect(r, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
             let inner = r.shrink(14.0);
             ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(if b.loading { "Renombrar en bloque".into() } else { format!("Renombrar {}", plural(b.files.iter().filter(|f| f.on).count(), "elemento", "elementos")) }).size(14.0).color(TEXT));
+                    ui.label(RichText::new(if b.loading { "Renombrar en bloque".into() } else { format!("Renombrar {}", plural(b.files.iter().filter(|f| f.on).count(), "elemento", "elementos")) }).size(14.0).color(*TEXT));
                     if b.dirs || b.deep {
                         ui.add_space(10.0);
                         let c = ui.checkbox(&mut b.deep, "Lo de dentro de las carpetas").on_hover_text("En vez de las carpetas elegidas, renombra los archivos que hay en ellas y en sus subcarpetas");
@@ -388,7 +388,7 @@ impl App {
                         if b.order != was {
                             b.sort();
                         }
-                        ui.label(RichText::new("Orden:").size(12.0).color(DIM));
+                        ui.label(RichText::new("Orden:").size(12.0).color(*DIM));
                     });
                 });
                 b.refresh();
@@ -398,7 +398,7 @@ impl App {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner.with_min_y(inner.bottom() - foot)).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
                     let (new, bad) = b.count();
                     let why = b.blocked();
-                    let ok = ui.add_enabled(why.is_none(), Button::new("Renombrar (Ctrl+Intro)").fill(if why.is_none() { accent.gamma_multiply(0.6) } else { BG }));
+                    let ok = ui.add_enabled(why.is_none(), Button::new("Renombrar (Ctrl+Intro)").fill(if why.is_none() { accent.gamma_multiply(0.6) } else { *BG }));
                     go = ok.clicked();
                     if let Some(w) = why {
                         ok.on_disabled_hover_text(w);
@@ -406,12 +406,12 @@ impl App {
                     close = ui.button("Cancelar (Esc)").clicked();
                     ui.add_space(8.0);
                     let same = b.files.iter().filter(|f| f.on).count() - new - bad;
-                    ui.label(RichText::new(format!("{}, {} igual", if new == 1 { "1 cambia".into() } else { format!("{new} cambian") }, if same == 1 { "1 sigue".into() } else { format!("{same} siguen") })).size(12.5).color(DIM));
+                    ui.label(RichText::new(format!("{}, {} igual", if new == 1 { "1 cambia".into() } else { format!("{new} cambian") }, if same == 1 { "1 sigue".into() } else { format!("{same} siguen") })).size(12.5).color(*DIM));
                     if bad > 0 {
-                        ui.label(RichText::new(format!("{bad} no {}", if bad == 1 { "se puede" } else { "se pueden" })).size(12.5).color(RED));
+                        ui.label(RichText::new(format!("{bad} no {}", if bad == 1 { "se puede" } else { "se pueden" })).size(12.5).color(*RED));
                     }
                     if let Some(n) = b.note.as_ref().or(b.presets.as_ref().err()) {
-                        ui.label(RichText::new(n).size(12.5).color(RED));
+                        ui.label(RichText::new(n).size(12.5).color(*RED));
                     }
                 });
             });
@@ -496,12 +496,12 @@ fn pick<T: Copy + PartialEq>(ui: &mut egui::Ui, id: impl std::hash::Hash + std::
 }
 
 fn text(ui: &mut egui::Ui, label: &str, s: &mut String, w: f32, hint: &str) -> egui::Response {
-    ui.label(RichText::new(label).size(12.0).color(DIM));
+    ui.label(RichText::new(label).size(12.0).color(*DIM));
     ui.add(TextEdit::singleline(s).desired_width(w).hint_text(hint).margin(egui::Margin::symmetric(5, 3)))
 }
 
 fn number(ui: &mut egui::Ui, label: &str, d: DragValue) {
-    ui.label(RichText::new(label).size(12.0).color(DIM));
+    ui.label(RichText::new(label).size(12.0).color(*DIM));
     ui.add(d.speed(0.1));
 }
 
@@ -520,7 +520,7 @@ const WORDS: &str = "{nombre}  {ext}  {carpeta}\n{n}  {n:03} con tres cifras\n{f
 fn arrow(ui: &mut egui::Ui, on: bool, d: f32) -> egui::Response {
     let r = ui.add_enabled(on, Button::new("").small().min_size(vec2(20.0, 16.0)));
     let c = r.rect.center();
-    ui.painter().add(egui::Shape::line(vec![c + vec2(-4.0, -2.0 * d), c + vec2(0.0, 2.0 * d), c + vec2(4.0, -2.0 * d)], Stroke::new(1.5, if on { TEXT } else { LINE })));
+    ui.painter().add(egui::Shape::line(vec![c + vec2(-4.0, -2.0 * d), c + vec2(0.0, 2.0 * d), c + vec2(4.0, -2.0 * d)], Stroke::new(1.5, if on { *TEXT } else { *LINE })));
     r
 }
 
@@ -529,13 +529,13 @@ fn steps(ui: &mut egui::Ui, b: &mut Bulk) {
     let (mut up, mut gone) = (None, None);
     for (i, s) in b.steps.iter_mut().enumerate() {
         let fresh = b.fresh && i == 0;
-        egui::Frame::NONE.fill(HOVER).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, |ui| {
+        egui::Frame::NONE.fill(*HOVER).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, |ui| {
             // Un cuadro vacio tiene que verse.
-            ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, LINE);
+            ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, *LINE);
             ui.horizontal(|ui| {
                 ui.checkbox(&mut s.activo, "").on_hover_text("Tener en cuenta este paso");
                 let (t, _) = ui.allocate_exact_size(vec2(158.0, 20.0), Sense::hover());
-                line(ui.painter(), t.left_center(), s.what.title(), sans(13.0), if s.activo { TEXT } else { DIM }, t.width());
+                line(ui.painter(), t.left_center(), s.what.title(), sans(13.0), if s.activo { *TEXT } else { *DIM }, t.width());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("×").on_hover_text("Quitar este paso").clicked() {
                         gone = Some(i);
@@ -553,7 +553,7 @@ fn steps(ui: &mut egui::Ui, b: &mut Bulk) {
                 });
             });
             if let Some(e) = b.wrong.get(i).and_then(Option::as_ref) {
-                ui.label(RichText::new(e).size(12.0).color(RED));
+                ui.label(RichText::new(e).size(12.0).color(*RED));
             }
         });
     }
@@ -620,15 +620,15 @@ fn fields(ui: &mut egui::Ui, w: &mut What, fresh: bool) {
 
 fn names(ui: &mut egui::Ui, b: &mut Bulk, r: Rect, accent: egui::Color32) {
     let p = ui.painter().clone();
-    p.rect(r, 0.0, BG, Stroke::new(1.0, LINE), StrokeKind::Inside);
+    p.rect(r, 0.0, *BG, Stroke::new(1.0, *LINE), StrokeKind::Inside);
     let head = r.with_max_y(r.top() + 22.0);
     let (x0, half) = (r.left() + 48.0, ((r.width() - 60.0) / 2.0).floor());
-    line(&p, pos2(x0, head.center().y), "Nombre actual", sans(12.0), DIM, half);
-    line(&p, pos2(x0 + half, head.center().y), "Nombre nuevo", sans(12.0), DIM, half);
-    p.hline(r.x_range(), head.bottom(), Stroke::new(1.0, LINE));
+    line(&p, pos2(x0, head.center().y), "Nombre actual", sans(12.0), *DIM, half);
+    line(&p, pos2(x0 + half, head.center().y), "Nombre nuevo", sans(12.0), *DIM, half);
+    p.hline(r.x_range(), head.bottom(), Stroke::new(1.0, *LINE));
     let body = r.with_min_y(head.bottom() + 1.0).shrink2(vec2(1.0, 0.0));
     if b.loading {
-        line(&p, body.left_top() + vec2(12.0, 16.0), "Leyendo…", sans(12.5), DIM, 200.0);
+        line(&p, body.left_top() + vec2(12.0, 16.0), "Leyendo…", sans(12.5), *DIM, 200.0);
         return;
     }
     // De varias carpetas, se dice de cual es cada uno.
@@ -642,13 +642,13 @@ fn names(ui: &mut egui::Ui, b: &mut Bulk, r: Rect, accent: egui::Color32) {
                 let p = ui.painter().clone();
                 let y = rr.center().y;
                 if ui.rect_contains_pointer(rr) {
-                    p.rect_filled(rr, 0.0, HOVER);
+                    p.rect_filled(rr, 0.0, *HOVER);
                 }
                 // El asa, para cambiar el orden.
                 let h = rr.with_max_x(rr.left() + 20.0);
                 let hr = ui.interact(h, ui.scope_id().with(("asa", i)), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
                 for d in [-3.0, 0.0, 3.0] {
-                    p.hline(h.center().x - 4.0..=h.center().x + 4.0, y + d, Stroke::new(1.0, if hr.hovered() || b.pull == Some(i) { TEXT } else { DIM }));
+                    p.hline(h.center().x - 4.0..=h.center().x + 4.0, y + d, Stroke::new(1.0, if hr.hovered() || b.pull == Some(i) { *TEXT } else { *DIM }));
                 }
                 if hr.drag_started() {
                     b.pull = Some(i);
@@ -666,7 +666,7 @@ fn names(ui: &mut egui::Ui, b: &mut Bulk, r: Rect, accent: egui::Color32) {
                 if ui.put(c, egui::Checkbox::without_text(&mut f.on)).changed() {
                     b.stale = true;
                 }
-                let color = if f.on { TEXT } else { DIM };
+                let color = if f.on { *TEXT } else { *DIM };
                 let mut w = half - 12.0;
                 let mut x = x0;
                 if f.dir {
@@ -676,7 +676,7 @@ fn names(ui: &mut egui::Ui, b: &mut Bulk, r: Rect, accent: egui::Color32) {
                 let (got, _) = line(&p, pos2(x, y), &f.name, sans(13.0), color, w);
                 if several && w - got > 60.0 {
                     let d = f.path.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
-                    line(&p, pos2(x + got + 10.0, y), &d, sans(11.5), DIM, w - got - 10.0);
+                    line(&p, pos2(x + got + 10.0, y), &d, sans(11.5), *DIM, w - got - 10.0);
                 }
                 let x = x0 + half;
                 let nr = Rect::from_min_max(pos2(x - 4.0, rr.top()), rr.right_bottom());
@@ -692,9 +692,9 @@ fn names(ui: &mut egui::Ui, b: &mut Bulk, r: Rect, accent: egui::Color32) {
                     continue;
                 }
                 let (new, why, color) = match &b.rows.get(i) {
-                    Some(Row::New(s)) => (s.as_str(), None, TEXT),
-                    Some(Row::Bad(s, e)) => (s.as_str(), Some(e.as_str()), RED),
-                    Some(Row::Same(e)) => (f.name.as_str(), *e, DIM),
+                    Some(Row::New(s)) => (s.as_str(), None, *TEXT),
+                    Some(Row::Bad(s, e)) => (s.as_str(), Some(e.as_str()), *RED),
+                    Some(Row::Same(e)) => (f.name.as_str(), *e, *DIM),
                     None => continue,
                 };
                 let mut max = nr.width() - 10.0;
@@ -704,10 +704,10 @@ fn names(ui: &mut egui::Ui, b: &mut Bulk, r: Rect, accent: egui::Color32) {
                     p.galley(pos2(left, y - g.size().y / 2.0), g, color);
                     max = left - x - 12.0;
                 } else if f.hand.is_some() {
-                    let g = p.text(pos2(nr.right() - 8.0, y), egui::Align2::RIGHT_CENTER, "a mano", sans(11.5), DIM);
+                    let g = p.text(pos2(nr.right() - 8.0, y), egui::Align2::RIGHT_CENTER, "a mano", sans(11.5), *DIM);
                     max = g.left() - x - 12.0;
                 }
-                if color == TEXT {
+                if color == *TEXT {
                     difference(&p, pos2(x, y), &f.name, new, max, accent);
                 } else {
                     line(&p, pos2(x, y), new, sans(13.0), color, max);
@@ -737,11 +737,11 @@ fn names(ui: &mut egui::Ui, b: &mut Bulk, r: Rect, accent: egui::Color32) {
 fn difference(p: &egui::Painter, at: egui::Pos2, old: &str, new: &str, max: f32, accent: egui::Color32) {
     let (a, z) = core_rename::changed(old, new);
     let mut job = egui::text::LayoutJob::default();
-    let bright = accent.lerp_to_gamma(egui::Color32::WHITE, 0.45);
-    for (s, c) in [(&new[..a], TEXT), (&new[a..z], bright), (&new[z..], TEXT)] {
+    let bright = crate::ink::bright(accent);
+    for (s, c) in [(&new[..a], *TEXT), (&new[a..z], bright), (&new[z..], *TEXT)] {
         job.append(s, 0.0, egui::TextFormat::simple(sans(13.0), c));
     }
     job.wrap = egui::text::TextWrapping { max_width: max.max(0.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     let g = p.layout_job(job);
-    p.galley(pos2(at.x, (at.y - g.size().y / 2.0).round()), g, TEXT);
+    p.galley(pos2(at.x, (at.y - g.size().y / 2.0).round()), g, *TEXT);
 }

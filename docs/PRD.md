@@ -208,7 +208,10 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Ctrl+←` / `Ctrl+→` | Atrasar o adelantar 5 segundos lo que se reproduce |
 |  | `Ctrl+U` | Ver el código de un SVG o el texto de un CSV |
 |  | `Ctrl+,` | Ajustes |
+|  | `Ctrl+Shift+D` | Tema claro u oscuro |
+|  | `Ctrl+Shift+A` | Invertir la selección |
 | **Pestañas y Paneles** | `Ctrl+T` / `Ctrl+W` | Nueva pestaña / Cerrar pestaña |
+|  | `Ctrl+Shift+W` | Volver a abrir la última pestaña cerrada |
 |  | `Tab` | Cambiar foco entre panel izquierdo y derecho (en Dual Pane) |
 |  | `F3`, `Ctrl+\` | Alternar Dual Pane por teclado (complemento al drag-to-split) |
 | **Operaciones** | `Ctrl+N` | Crear archivo o carpeta (soporta rutas anidadas `a/b/c.txt`) |
@@ -381,6 +384,14 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 | 32 hilos en lugar de 4 | No mejora en frío (409 s) y empeora después (15,5 s) |
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
+
+### Versión 0.17.0 (tema claro y bandeja)
+
+| Prueba | Resultado |
+| --- | --- |
+| Contraste de los textos y colores con cada fondo, en los dos temas (test) | 4,5 a 1 o más, lo que pide la WCAG |
+| Cambiar de tema en KDE con las ventanas abiertas: listas, vista previa, menú, buscador, renombrar, ajustes, ayuda | Al momento, y todo se lee |
+| Aviso a KDE al cambiar el icono | Llega al bus de la sesión |
 
 ### Versión 0.16.0 (versiones numeradas)
 
@@ -757,6 +768,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |
 | En la vista detallada, arrastrar fuera del nombre elige varios en vez de llevarse el archivo | Petición del usuario. Es lo que hace Dolphin |
 | Icono nuevo, con degradado. A 16 y 24 píxeles el trazo se encaja en la cuadrícula | Petición del usuario. `herramientas/icono.py` saca el `.ico` y el `.png` del SVG |
+| Tema claro, además del oscuro | Petición del usuario. Los colores se eligen al usarlos (`ink.rs`), y los iconos de un trazo se vuelven a pintar |
+| Volver a abrir pestañas con `Ctrl+Shift+W` | `Ctrl+Shift+T`, lo habitual, ya era la terminal |
+| La bandeja se oculta al vaciarse solo si se abrió sola | Petición del usuario: que no ocupe sitio sin usarse |
 | Una release por versión, con notas y publicada solo cuando se pide, en lugar de «ultima» | Petición del usuario: el mismo sistema en todas sus aplicaciones. Subir a `main` ya no publica |
 | Cada programa que se abre va en su propio grupo de systemd | El monitor de KDE le sumaba a DOCFiles su memoria: 201 MB cuando ocupaba 37 |
 | FFmpeg, con 4 hilos como mucho y cerrado tras un minuto en pausa | Petición del usuario: que la vista previa de un vídeo gaste menos |

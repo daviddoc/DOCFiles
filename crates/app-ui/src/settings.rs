@@ -24,6 +24,7 @@ enum Set {
     Start,
     Panes,
     Home,
+    Light,
     UiFont,
     UiSize,
     ListFont,
@@ -99,6 +100,7 @@ impl App {
         }
         r.extend([
             (Set::Home, "Al abrir", "Carpeta de inicio".into(), Val::Open(p.inicio.as_ref().map_or("la personal".into(), |p| p.display().to_string()))),
+            yes(Set::Light, "Aspecto", "Tema claro", p.tema_claro),
             (Set::UiFont, "Aspecto", "Letra de la interfaz".into(), Val::Open(font(&p.letra_interfaz, OWN[0]))),
             (Set::UiSize, "Aspecto", "Tamaño de la interfaz".into(), Val::Pick(p.tamano_interfaz.to_string())),
             (Set::ListFont, "Aspecto", "Letra de los paneles".into(), Val::Open(font(&p.letra_paneles, OWN[1]))),
@@ -207,6 +209,7 @@ impl App {
                 // Otra vez sobre la misma: vuelve a ser la personal.
                 self.prefs.inicio = (self.prefs.inicio.as_ref() != Some(&here)).then_some(here);
             }
+            Set::Light => self.switch_theme(),
             Set::UiFont | Set::ListFont => {
                 self.fonts = Some(Fonts { list: s == Set::ListFont, text: String::new(), sel: 0, fresh: true, reveal: true });
                 if self.families.is_empty() {
@@ -297,10 +300,10 @@ impl App {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
-            p.rect_filled(r, 0.0, BG2);
+            p.rect_filled(r, 0.0, *BG2);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
-            line(&p, pos2(r.left() + 14.0, r.top() + 17.0), "Ajustes", sans(13.5), TEXT, w);
-            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, "Espacio y ← →: cambiar   Esc: cerrar", sans(12.0), DIM);
+            line(&p, pos2(r.left() + 14.0, r.top() + 17.0), "Ajustes", sans(13.5), *TEXT, w);
+            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, "Espacio y ← →: cambiar   Esc: cerrar", sans(12.0), *DIM);
             ui.scope_builder(egui::UiBuilder::new().max_rect(r.with_min_y(r.top() + 34.0)), |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -309,8 +312,8 @@ impl App {
                         if *g != group {
                             group = g;
                             let (h, _) = ui.allocate_exact_size(vec2(ui.available_width(), 25.0), Sense::hover());
-                            ui.painter().hline(h.x_range(), h.top() + 3.0, Stroke::new(1.0, LINE));
-                            line(ui.painter(), pos2(h.left() + 14.0, h.center().y + 3.0), g, sans(11.5), DIM, w);
+                            ui.painter().hline(h.x_range(), h.top() + 3.0, Stroke::new(1.0, *LINE));
+                            line(ui.painter(), pos2(h.left() + 14.0, h.center().y + 3.0), g, sans(11.5), *DIM, w);
                         }
                         let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
                         let p = ui.painter().clone();
@@ -320,7 +323,7 @@ impl App {
                                 ui.scroll_to_rect(rr, None);
                             }
                         } else if resp.hovered() {
-                            p.rect_filled(rr, 0.0, HOVER);
+                            p.rect_filled(rr, 0.0, *HOVER);
                         }
                         let y = rr.center().y;
                         let (x, mut room) = (rr.left() + 14.0, rr.width() - 40.0);
@@ -328,11 +331,11 @@ impl App {
                         match v {
                             Val::Yes(on) => {
                                 let b = Rect::from_center_size(pos2(rr.right() - 22.0, y), vec2(14.0, 14.0));
-                                p.rect_filled(b, 0.0, if *on { accent } else { BG });
-                                p.rect_stroke(b, 0.0, Stroke::new(1.0, if *on { accent } else { DIM }), StrokeKind::Inside);
+                                p.rect_filled(b, 0.0, if *on { accent } else { *BG });
+                                p.rect_stroke(b, 0.0, Stroke::new(1.0, if *on { accent } else { *DIM }), StrokeKind::Inside);
                                 if *on {
                                     let c = b.center();
-                                    p.add(egui::Shape::line(vec![c + vec2(-3.5, 0.0), c + vec2(-1.0, 3.0), c + vec2(4.0, -3.0)], Stroke::new(1.6, TEXT)));
+                                    p.add(egui::Shape::line(vec![c + vec2(-3.5, 0.0), c + vec2(-1.0, 3.0), c + vec2(4.0, -3.0)], Stroke::new(1.6, *TEXT)));
                                 }
                             }
                             Val::Pick(s) => {
@@ -342,24 +345,24 @@ impl App {
                                     let b = Rect::from_min_max(pos2(end - 18.0, rr.top()), pos2(end, rr.bottom()));
                                     let a = ui.interact(b, resp.id.with(d), Sense::click());
                                     let (c, k) = (b.center(), d as f32);
-                                    p.add(egui::Shape::line(vec![c + vec2(-2.0 * k, -4.0), c + vec2(2.0 * k, 0.0), c + vec2(-2.0 * k, 4.0)], Stroke::new(1.4, if a.hovered() { TEXT } else { DIM })));
+                                    p.add(egui::Shape::line(vec![c + vec2(-2.0 * k, -4.0), c + vec2(2.0 * k, 0.0), c + vec2(-2.0 * k, 4.0)], Stroke::new(1.4, if a.hovered() { *TEXT } else { *DIM })));
                                     if a.clicked() {
                                         by = d;
                                         hit = Some((i, d));
                                     }
                                     if d == 1 {
-                                        end = p.text(pos2(end - 22.0, y), Align2::RIGHT_CENTER, s, sans(13.0), TEXT).left() - 4.0;
+                                        end = p.text(pos2(end - 22.0, y), Align2::RIGHT_CENTER, s, sans(13.0), *TEXT).left() - 4.0;
                                         room = end - x - 30.0;
                                     }
                                 }
                             }
                             Val::Open(s) => {
-                                let g = p.layout_no_wrap(s.clone(), sans(13.0), DIM).size().x.min(rr.width() * 0.55);
-                                line(&p, pos2(rr.right() - 14.0 - g, y), s, sans(13.0), DIM, g + 1.0);
+                                let g = p.layout_no_wrap(s.clone(), sans(13.0), *DIM).size().x.min(rr.width() * 0.55);
+                                line(&p, pos2(rr.right() - 14.0 - g, y), s, sans(13.0), *DIM, g + 1.0);
                                 room = rr.width() - g - 40.0;
                             }
                         }
-                        line(&p, pos2(x, y), t, sans(13.0), TEXT, room);
+                        line(&p, pos2(x, y), t, sans(13.0), *TEXT, room);
                         if resp.clicked() && by == 0 {
                             hit = Some((i, 0));
                         }
@@ -418,7 +421,7 @@ impl App {
         egui::Area::new(egui::Id::unique("letras")).order(egui::Order::Tooltip).fixed_pos(r.min).show(ui.ctx(), |ui| {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
-            ui.painter().rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
+            ui.painter().rect(r, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
             let t = ui.put(Rect::from_min_size(r.min + vec2(10.0, 10.0), vec2(r.width() - 20.0, 26.0)), egui::TextEdit::singleline(&mut f.text).hint_text(if f.list { "Letra de los paneles" } else { "Letra de la interfaz" }).margin(egui::Margin::symmetric(6, 5)));
             if std::mem::take(&mut f.fresh) || !t.has_focus() {
                 t.request_focus();
@@ -437,18 +440,18 @@ impl App {
                                 ui.scroll_to_rect(rr, None);
                             }
                         } else if resp.hovered() {
-                            ui.painter().rect_filled(rr, 0.0, HOVER);
+                            ui.painter().rect_filled(rr, 0.0, *HOVER);
                         }
                         let what = if *own { "incluida" } else if *mono { "ancho fijo" } else { "" };
-                        let g = ui.painter().text(pos2(rr.right() - 14.0, rr.center().y), Align2::RIGHT_CENTER, what, sans(11.5), DIM);
-                        line(ui.painter(), pos2(rr.left() + 14.0, rr.center().y), n, sans(13.0), TEXT, g.left() - rr.left() - 22.0);
+                        let g = ui.painter().text(pos2(rr.right() - 14.0, rr.center().y), Align2::RIGHT_CENTER, what, sans(11.5), *DIM);
+                        line(ui.painter(), pos2(rr.left() + 14.0, rr.center().y), n, sans(13.0), *TEXT, g.left() - rr.left() - 22.0);
                         if resp.clicked() {
                             pick = Some(i);
                         }
                     }
                     if self.families.is_empty() {
                         ui.add_space(6.0);
-                        ui.label(egui::RichText::new("   Buscando las del sistema…").size(12.0).color(DIM));
+                        ui.label(egui::RichText::new("   Buscando las del sistema…").size(12.0).color(*DIM));
                     }
                 });
             });

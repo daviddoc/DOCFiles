@@ -34,7 +34,8 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Crear carpetas y archivos de una vez: `docs/2026/notas.md`. Si termina en `/`, solo carpetas.
 - Papelera del sistema y deshacer (las últimas 50 operaciones, hasta cerrar el programa).
 - Renombrar muchos archivos de una vez (`Mayús+F2`), viendo antes cómo quedan.
-- Bandeja para reunir archivos de varias carpetas y copiarlos o moverlos juntos.
+- Bandeja para reunir archivos de varias carpetas y copiarlos o moverlos juntos. Se abre sola al añadir algo y se oculta sola al vaciarse.
+- Tema oscuro o claro.
 - Copias en cola por disco, con su velocidad y lo que falta, que se pueden pausar y cancelar.
 - Comprobar cada copia (`Ctrl+,`, desactivado de entrada): la lee de vuelta del disco o del servidor y compara su huella BLAKE3 con la del original.
 
@@ -249,6 +250,8 @@ En el nombre también se puede escribir una ruta. Para abrir sirven los servidor
 | `Retroceso` | Subir una carpeta |
 | `Ctrl+1` a `Ctrl+4` | Iconos, lista, detallada y columnas |
 | `Mayús` + flechas, `Ctrl+A` | Elegir varios |
+| `Ctrl+Mayús+A` | Invertir la selección |
+| `Ctrl+Mayús+D` | Cambiar entre el tema claro y el oscuro |
 | `Intro` | Entrar en la carpeta o abrir el archivo |
 | Escribir, o `/` | Filtrar la carpeta |
 | `Ctrl+F` | Buscar en las subcarpetas. Con una barra al final (`informes/`), solo carpetas; también en `Ctrl+P` |
@@ -278,6 +281,7 @@ En el nombre también se puede escribir una ruta. Para abrir sirven los servidor
 | `Ctrl+Mayús+B` | Llevar la selección a la bandeja |
 | `Ctrl+Mayús+C` | Copiar la ruta |
 | `Ctrl+T` / `Ctrl+W` | Abrir o cerrar pestaña |
+| `Ctrl+Mayús+W` | Volver a abrir la última pestaña cerrada |
 | `Ctrl+Tab` | Pestaña siguiente |
 | `Ctrl+Mayús+P` | Fijar la pestaña |
 | `F3`, `Ctrl+\` | Uno o dos paneles |

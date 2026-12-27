@@ -97,6 +97,15 @@ pub fn menu_entry(svg: &str) {
     }
 }
 
+/// KDE guarda en memoria los iconos que ya ha dibujado: sin decirselo, enseña el de antes hasta cerrar la sesion.
+#[cfg(target_os = "linux")]
+fn icon_changed() {
+    use core_remote::bus::{Bus, Message, Value};
+    // 4: una señal, que no espera respuesta. El cero, los iconos del escritorio.
+    let m = Message { kind: 4, flags: 1, ..Message::call("", "/KIconLoader", "org.kde.KIconLoader", "iconChanged", vec![Value::I32(0)]) };
+    let _ = Bus::session().and_then(|mut b| b.tell(&m));
+}
+
 #[cfg(target_os = "linux")]
 fn entry(data: &Path, exe: &Path, svg: &str) -> std::io::Result<()> {
     use std::fs;
@@ -104,6 +113,7 @@ fn entry(data: &Path, exe: &Path, svg: &str) -> std::io::Result<()> {
     if fs::read_to_string(&icon).ok().as_deref() != Some(svg) {
         fs::create_dir_all(icon.parent().unwrap())?;
         fs::write(&icon, svg)?;
+        icon_changed();
     }
     let Some(run) = exec_line(exe) else { return Ok(()) };
     let f = data.join("applications/docfiles.desktop");

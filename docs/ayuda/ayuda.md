@@ -67,9 +67,10 @@ Las flechas dependen de la vista (mira «Las cuatro vistas»). [[AvPág]] y [[Re
 - Puedes soltar archivos encima de cualquier carpeta de la ruta.
 
 ## Pestañas
-@ nueva_pestana cerrar_pestana pestana_siguiente pestana_anterior duplicar_pestana abrir_en_pestana
+@ nueva_pestana cerrar_pestana reabrir_pestana pestana_siguiente pestana_anterior duplicar_pestana abrir_en_pestana
 - El botón `+` y {{nueva_pestana}} abren otra en la misma carpeta.
 - Con el botón central del ratón, sobre una carpeta la abres en otra pestaña, y sobre una pestaña la cierras.
+- {{reabrir_pestana}} vuelve a abrir la última que cerraste, en su sitio. Púlsalo más veces para las anteriores. Se olvidan al cerrar el programa.
 - Arrástralas para ordenarlas o para pasarlas al otro panel.
 - El botón derecho sobre una pestaña da «Fijar pestaña», «Duplicar pestaña» y «Cerrar».
 - Al cerrar el programa se recuerdan todas.
@@ -141,11 +142,12 @@ Enseña o esconde los archivos ocultos en todas las carpetas. El buscador hace l
 # Elegir y filtrar
 
 ## Elegir varios
-@ seleccionar_todo
+@ seleccionar_todo invertir_seleccion
 - [[Ctrl]] y clic añade o quita uno. [[Mayús]] y clic, o [[Mayús]] y flechas, elige un tramo.
 - Con el ratón, arrastra un recuadro desde un hueco en las vistas detallada, de lista y de iconos. Con [[Ctrl]] se suma a lo que ya había.
 - En la detallada también vale empezar en la misma fila, a la derecha del nombre. Para arrastrar los archivos, tira del nombre o del icono.
 - {{seleccionar_todo}} elige todo lo que se ve. Con un filtro puesto, solo lo filtrado.
+- {{invertir_seleccion}} cambia lo elegido por lo que no lo estaba. Para quedarte con todo menos dos archivos, elige esos dos e invierte.
 
 ## Filtrar la carpeta
 @ filtrar
@@ -293,6 +295,8 @@ Sirve para juntar archivos de varias carpetas y llevarlos de una vez.
 2. Ve al destino y pulsa «Copiar aquí» o «Mover aquí».
 
 También puedes arrastrar desde ella uno solo o, tirando del título, todos. «Renombrar…» los lleva a renombrar en bloque. Se conserva al cerrar.
+
+Se abre sola al añadir algo, y entonces se oculta sola al quedarse vacía. Si la abres tú con {{bandeja}}, se queda hasta que la ocultes, con la misma tecla o con la × de la derecha. Ocultarla no la vacía.
 
 ## Copiar la ruta
 @ copiar_ruta
@@ -686,6 +690,7 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 
 | Aspecto | |
 | --- | --- |
+| Tema claro | Fondo claro y letra oscura. También con {{tema_claro}} |
 | Letra de la interfaz | Cualquiera del sistema, o las dos que trae |
 | Tamaño de la interfaz | De 9 a 24. Lo agranda todo |
 | Letra de los paneles | Salen primero las de ancho fijo. De entrada, DejaVu Sans Mono |
@@ -762,6 +767,10 @@ Botón derecho en la barra y «Cambiar los botones…». A la izquierda, lo que 
 En los ajustes, «Atajos de teclado». Elige una acción, pulsa [[Intro]] y después la combinación nueva. [[Insert]] añade otra más, [[Supr]] la deja sin atajo y [[F5]] pone la de siempre. Si la combinación es de otra acción, pregunta.
 
 No se cambian las flechas, [[Intro]], [[Esc]], [[Retroceso]], las letras sueltas (sirven para filtrar) ni las teclas propias de cada ventana.
+
+## Tema claro u oscuro
+@ tema_claro
+{{tema_claro}} cambia de uno a otro al momento. Está también en los ajustes, en «Aspecto», y puedes ponerle un botón en la barra. De entrada es el oscuro. El color de lo elegido es el mismo en los dos.
 
 ## Color y otras cosas
 En los ajustes, «abrir config.toml». Se edita a mano y se aplica al volver a abrir el programa:

@@ -11,11 +11,9 @@ use egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Str
 use crate::app::{plural, App, Cmd};
 use crate::preview::Look;
 use crate::tab::name_of;
+pub use crate::ink::{AMBER, RED};
 use crate::view::{date, line, sans, size, BG, BG2, DIM, HOVER, LINE, TEXT};
 
-/// Lo que esta dentro de un comprimido.
-pub const AMBER: Color32 = Color32::from_rgb(0xFB, 0xBF, 0x24);
-pub const RED: Color32 = Color32::from_rgb(0xF8, 0x71, 0x71);
 
 #[derive(Clone, Copy, Default)]
 pub struct Meta {
@@ -113,6 +111,9 @@ impl App {
         } else {
             self.clash_look = None;
         }
+        if self.shelf_auto && self.shelf.is_empty() {
+            (self.shelf_open, self.shelf_auto) = (false, false);
+        }
         self.shelf_rect = None;
         if self.shelf_open {
             let r = take(SHELF_H);
@@ -123,8 +124,8 @@ impl App {
     }
 
     fn panel(ui: &mut egui::Ui, r: Rect, id: &str, f: impl FnOnce(&mut egui::Ui)) {
-        ui.painter().rect_filled(r, 0.0, BG2);
-        ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, LINE));
+        ui.painter().rect_filled(r, 0.0, *BG2);
+        ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, *LINE));
         // Un clic en un hueco del panel no llega a las columnas.
         ui.interact(r, ui.scope_id().with((id, "fondo")), Sense::click_and_drag());
         ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 7.0))).id_salt(id), |ui| {
@@ -138,7 +139,7 @@ impl App {
         let what = if let [p] = &v[..] { format!("«{}»", name_of(p)) } else { plural(v.len(), "elemento", "elementos") };
         Self::panel(ui, r, "confirmar", |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("¿Borrar {what} para siempre? {}", if v.iter().any(|p| core_ops::no_trash(p)) { "Ahí no hay papelera." } else { "No irá a la papelera." })).color(RED));
+                ui.label(RichText::new(format!("¿Borrar {what} para siempre? {}", if v.iter().any(|p| core_ops::no_trash(p)) { "Ahí no hay papelera." } else { "No irá a la papelera." })).color(*RED));
                 if ui.button("Borrar (Intro)").clicked() {
                     self.cmds.push(Cmd::Confirm(true));
                 }
@@ -160,7 +161,7 @@ impl App {
                 let b = Rect::from_min_max(pos2(x - w, row.top() + 3.0), pos2(x, row.bottom() - 3.0));
                 x -= w + 6.0;
                 let resp = ui.interact(b, ui.scope_id().with((j.id, w as u32)), Sense::click());
-                ui.painter().text(b.center(), Align2::CENTER_CENTER, text, sans(12.5), if resp.hovered() { TEXT } else { DIM });
+                ui.painter().text(b.center(), Align2::CENTER_CENTER, text, sans(12.5), if resp.hovered() { *TEXT } else { *DIM });
                 resp.clicked()
             };
             if button(ui, "Cancelar", 60.0) {
@@ -190,13 +191,13 @@ impl App {
             if !j.waiting && total > 0 {
                 state = format!("{:.0} %   {state}", part.min(1.0) * 100.0);
             }
-            let g = q.text(pos2(x - 6.0, y), Align2::RIGHT_CENTER, state, FontId::monospace(11.5), DIM);
+            let g = q.text(pos2(x - 6.0, y), Align2::RIGHT_CENTER, state, FontId::monospace(11.5), *DIM);
             if !j.waiting && total > 0 {
                 let b = Rect::from_min_size(pos2(g.left() - 170.0, y - 4.0), vec2(160.0, 8.0));
-                q.rect_filled(b, 0.0, LINE);
+                q.rect_filled(b, 0.0, *LINE);
                 q.rect_filled(b.with_max_x(b.left() + b.width() * part.min(1.0)), 0.0, accent);
             }
-            line(q, pos2(row.left(), y), &j.title, sans(12.5), TEXT, g.left() - 186.0 - row.left());
+            line(q, pos2(row.left(), y), &j.title, sans(12.5), *TEXT, g.left() - 186.0 - row.left());
         }
     }
 
@@ -227,12 +228,12 @@ impl App {
             let w = ui.available_width();
             let o = ui.min_rect().min;
             let p = ui.painter().clone();
-            let (_, cut) = line(&p, pos2(o.x, o.y + 9.0), &if mine { format!("Has cambiado «{name}». ¿Lo subo a {dir}?") } else { format!("«{name}» ya existe en {dir}") }, sans(13.5), TEXT, w - 90.0);
+            let (_, cut) = line(&p, pos2(o.x, o.y + 9.0), &if mine { format!("Has cambiado «{name}». ¿Lo subo a {dir}?") } else { format!("«{name}» ya existe en {dir}") }, sans(13.5), *TEXT, w - 90.0);
             if cut {
                 ui.interact(Rect::from_min_size(o, vec2(w - 90.0, 18.0)), ui.scope_id().with("nombre"), Sense::hover()).on_hover_text(c.c.dst.display().to_string());
             }
             if n > 1 {
-                p.text(pos2(o.x + w, o.y + 9.0), Align2::RIGHT_CENTER, format!("1 de {n}"), sans(12.5), DIM);
+                p.text(pos2(o.x + w, o.y + 9.0), Align2::RIGHT_CENTER, format!("1 de {n}"), sans(12.5), *DIM);
             }
             let half = (w / 2.0).min(420.0);
             for (i, (title, me, other)) in [("Ya estaba", dst, src), (if mine { "El que has cambiado" } else if kind == Kind::Copy { "El que se copia" } else { "El que se mueve" }, src, dst)].into_iter().enumerate() {
@@ -246,9 +247,9 @@ impl App {
                     x += 142.0;
                 }
                 let half = if pic { half - 142.0 } else { half };
-                line(&p, pos2(x, o.y + 32.0), title, sans(12.0), DIM, half - 12.0);
+                line(&p, pos2(x, o.y + 32.0), title, sans(12.0), *DIM, half - 12.0);
                 let s = if me.dir { "Carpeta".into() } else { size(me.size) };
-                let (w1, _) = line(&p, pos2(x, o.y + 51.0), &format!("{s:>9}   {}", date(me.modified)), FontId::monospace(12.0), TEXT, half - 12.0);
+                let (w1, _) = line(&p, pos2(x, o.y + 51.0), &format!("{s:>9}   {}", date(me.modified)), FontId::monospace(12.0), *TEXT, half - 12.0);
                 if me.modified > other.modified {
                     line(&p, pos2(x + w1 + 10.0, o.y + 51.0), "más nuevo", sans(12.0), self.cfg.accent, 80.0);
                 }
@@ -264,7 +265,7 @@ impl App {
                     ui.checkbox(&mut self.clash_all, format!("Aplicar a los {n}"));
                 }
             });
-            ui.label(RichText::new(if core_ops::no_trash(&c.c.dst) { "Ahí no hay papelera: lo que se sobrescribe no se puede recuperar." } else { "Lo que se sobrescribe va a la papelera." }).size(12.0).color(DIM));
+            ui.label(RichText::new(if core_ops::no_trash(&c.c.dst) { "Ahí no hay papelera: lo que se sobrescribe no se puede recuperar." } else { "Lo que se sobrescribe va a la papelera." }).size(12.0).color(*DIM));
         });
     }
 
@@ -272,11 +273,17 @@ impl App {
         let accent = self.cfg.accent;
         let shelf = &self.shelf;
         let cmds = &mut self.cmds;
+        // Fuera de la lista, que se desplaza por debajo.
+        let (x, r) = (Rect::from_min_size(pos2(r.right() - 30.0, r.top() + 6.0), vec2(22.0, 22.0)), r);
+        let mut close = false;
         Self::panel(ui, r, "bandeja", |ui| {
+            let hit = ui.interact(x, ui.scope_id().with("cerrar"), Sense::click()).on_hover_text("Ocultar la bandeja. Lo que tenga se queda");
+            ui.painter().text(x.center(), Align2::CENTER_CENTER, "×", sans(16.0), if hit.hovered() { *TEXT } else { *DIM });
+            close = hit.clicked();
             ui.horizontal(|ui| {
                 let t = ui.add(egui::Label::new(RichText::new(if shelf.is_empty() { "Bandeja".into() } else { format!("Bandeja: {}", plural(shelf.len(), "elemento", "elementos")) }).size(12.5)).sense(Sense::drag()));
                 if shelf.is_empty() {
-                    ui.label(RichText::new("Arrastra aquí archivos de distintas carpetas para copiarlos o moverlos juntos.").size(12.5).color(DIM));
+                    ui.label(RichText::new("Arrastra aquí archivos de distintas carpetas para copiarlos o moverlos juntos.").size(12.5).color(*DIM));
                     return;
                 }
                 if t.drag_started() {
@@ -301,15 +308,15 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for (i, f) in shelf.iter().enumerate() {
-                        let g = ui.painter().layout_no_wrap(name_of(f), sans(12.5), TEXT);
+                        let g = ui.painter().layout_no_wrap(name_of(f), sans(12.5), *TEXT);
                         let w = g.size().x.min(220.0);
                         let (b, _) = ui.allocate_exact_size(vec2(w + 32.0, 22.0), Sense::hover());
                         let resp = ui.interact(b.with_max_x(b.right() - 20.0), ui.scope_id().with(("ficha", i)), Sense::click_and_drag());
                         let x = ui.interact(b.with_min_x(b.right() - 20.0), ui.scope_id().with(("quitar", i)), Sense::click());
                         let p = ui.painter();
-                        p.rect(b, 0.0, if resp.hovered() { HOVER } else { BG }, Stroke::new(1.0, if resp.dragged() { accent } else { LINE }), egui::StrokeKind::Inside);
-                        line(p, pos2(b.left() + 8.0, b.center().y), &name_of(f), sans(12.5), TEXT, w);
-                        p.text(pos2(b.right() - 11.0, b.center().y), Align2::CENTER_CENTER, "×", sans(14.0), if x.hovered() { TEXT } else { DIM });
+                        p.rect(b, 0.0, if resp.hovered() { *HOVER } else { *BG }, Stroke::new(1.0, if resp.dragged() { accent } else { *LINE }), egui::StrokeKind::Inside);
+                        line(p, pos2(b.left() + 8.0, b.center().y), &name_of(f), sans(12.5), *TEXT, w);
+                        p.text(pos2(b.right() - 11.0, b.center().y), Align2::CENTER_CENTER, "×", sans(14.0), if x.hovered() { *TEXT } else { *DIM });
                         if x.clicked() {
                             cmds.push(Cmd::Unshelve(Some(i)));
                         }
@@ -321,6 +328,9 @@ impl App {
                 });
             });
         });
+        if close {
+            self.cmds.push(Cmd::Do(crate::config::Action::Shelf));
+        }
     }
 
     /// «Mover aqui» o «Copiar aqui», donde se ha soltado.
@@ -331,9 +341,9 @@ impl App {
         let at = pos2(m.at.x.min(screen.right() - 230.0), m.at.y.min(screen.bottom() - 160.0));
         let (mut pick, mut beside) = (None, false);
         let r = egui::Area::new(egui::Id::unique("soltar")).order(egui::Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
-            egui::Frame::new().fill(BG2).stroke(Stroke::new(1.0, self.cfg.accent)).inner_margin(8.0).show(ui, |ui| {
+            egui::Frame::new().fill(*BG2).stroke(Stroke::new(1.0, self.cfg.accent)).inner_margin(8.0).show(ui, |ui| {
                 ui.set_width(200.0);
-                ui.label(RichText::new(format!("{n} a {}", name_of(&m.dest))).size(12.0).color(DIM)).on_hover_text(dest);
+                ui.label(RichText::new(format!("{n} a {}", name_of(&m.dest))).size(12.0).color(*DIM)).on_hover_text(dest);
                 for (t, k) in [("Mover aquí   (M)", Some(Kind::Move)), ("Copiar aquí   (C)", Some(Kind::Copy)), ("Cancelar   (Esc)", None)] {
                     if ui.add(egui::Button::new(t).min_size(vec2(200.0, 24.0))).clicked() {
                         pick = Some(k);

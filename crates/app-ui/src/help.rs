@@ -313,14 +313,14 @@ impl Help {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
-                        ui.label(egui::RichText::new("Nada coincide. Prueba con menos palabras.").font(sans(13.0)).color(DIM));
+                        ui.label(egui::RichText::new("Nada coincide. Prueba con menos palabras.").font(sans(13.0)).color(*DIM));
                     });
                 }
                 for (head, i, t) in rows {
                     let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if searching { 40.0 } else { 25.0 }), Sense::click());
                     let on = !head && i == self.at;
                     if on || resp.hovered() {
-                        ui.painter().rect_filled(rr, 0.0, if on { accent.gamma_multiply(0.45) } else { HOVER });
+                        ui.painter().rect_filled(rr, 0.0, if on { accent.gamma_multiply(0.45) } else { *HOVER });
                     }
                     if on && show {
                         ui.scroll_to_rect(rr.expand2(vec2(0.0, 50.0)), None);
@@ -329,9 +329,9 @@ impl Help {
                     // «Cómo funciona» no dice de qué: debajo, su capitulo.
                     let y = if searching { rr.top() + 13.0 } else { rr.center().y };
                     if searching {
-                        line(ui.painter(), pos2(rr.left() + x, rr.top() + 29.0), &self.chapters[self.parts[i].chapter].title, sans(11.5), DIM, rr.width() - x - 10.0);
+                        line(ui.painter(), pos2(rr.left() + x, rr.top() + 29.0), &self.chapters[self.parts[i].chapter].title, sans(11.5), *DIM, rr.width() - x - 10.0);
                     }
-                    line(ui.painter(), pos2(rr.left() + x, y), &t, sans(13.5), if head || on || searching { TEXT } else { DIM }, rr.width() - x - 10.0);
+                    line(ui.painter(), pos2(rr.left() + x, y), &t, sans(13.5), if head || on || searching { *TEXT } else { *DIM }, rr.width() - x - 10.0);
                     if resp.clicked() {
                         go = Some(i);
                     }
@@ -380,7 +380,7 @@ impl Help {
                                 if let Some(t) = self.pic(ui.ctx(), &String::from_utf8_lossy(&p.data)) {
                                     ui.painter().image(t, rr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                                 }
-                                ui.painter().rect_stroke(rr, 0.0, Stroke::new(1.0, LINE), StrokeKind::Inside);
+                                ui.painter().rect_stroke(rr, 0.0, Stroke::new(1.0, *LINE), StrokeKind::Inside);
                             }
                             ui.add_space(6.0);
                         }
@@ -535,12 +535,12 @@ impl App {
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
             p.rect_filled(all, 0.0, Color32::from_black_alpha(120));
-            p.rect(r, 0.0, BG, Stroke::new(1.0, accent), StrokeKind::Outside);
-            p.rect_filled(list, 0.0, BG2);
-            p.hline(r.x_range(), body.top(), Stroke::new(1.0, LINE));
-            p.vline(list.right(), body.y_range(), Stroke::new(1.0, LINE));
+            p.rect(r, 0.0, *BG, Stroke::new(1.0, accent), StrokeKind::Outside);
+            p.rect_filled(list, 0.0, *BG2);
+            p.hline(r.x_range(), body.top(), Stroke::new(1.0, *LINE));
+            p.vline(list.right(), body.y_range(), Stroke::new(1.0, *LINE));
             let f = Rect::from_min_max(r.min + vec2(7.0, 7.0), pos2(list.right() - 7.0, body.top() - 7.0));
-            let t = ui.put(f, TextEdit::singleline(&mut h.query).id(egui::Id::unique("ayuda-buscar")).font(sans(13.5)).hint_text(if h.news { "Buscar en las novedades" } else { "Buscar en la ayuda" }).margin(egui::Margin::symmetric(6, 4)).background_color(BG));
+            let t = ui.put(f, TextEdit::singleline(&mut h.query).id(egui::Id::unique("ayuda-buscar")).font(sans(13.5)).hint_text(if h.news { "Buscar en las novedades" } else { "Buscar en la ayuda" }).margin(egui::Margin::symmetric(6, 4)).background_color(*BG));
             if t.changed() {
                 h.search();
                 if let Some(i) = h.found.first().copied().filter(|_| !h.query.trim().is_empty()) {
@@ -551,17 +551,17 @@ impl App {
             if !t.has_focus() {
                 t.request_focus();
             }
-            line(&p, pos2(page.left() + 24.0, f.center().y), &h.head, sans(13.5), TEXT, page.width() * 0.5);
+            line(&p, pos2(page.left() + 24.0, f.center().y), &h.head, sans(13.5), *TEXT, page.width() * 0.5);
             if page.width() > 560.0 {
-                p.text(pos2(r.right() - 44.0, f.center().y), egui::Align2::RIGHT_CENTER, "↑ ↓ apartado   AvPág bajar   Esc cerrar", sans(12.0), DIM);
+                p.text(pos2(r.right() - 44.0, f.center().y), egui::Align2::RIGHT_CENTER, "↑ ↓ apartado   AvPág bajar   Esc cerrar", sans(12.0), *DIM);
             }
             let x = Rect::from_center_size(pos2(r.right() - 20.0, f.center().y), vec2(26.0, 26.0));
             let resp = ui.interact(x, ui.scope_id().with("cerrar"), Sense::click());
             if resp.hovered() {
-                p.rect_filled(x, 0.0, HOVER);
+                p.rect_filled(x, 0.0, *HOVER);
             }
             for d in [vec2(4.0, 4.0), vec2(4.0, -4.0)] {
-                p.line_segment([x.center() - d, x.center() + d], Stroke::new(1.4, if resp.hovered() { TEXT } else { DIM }));
+                p.line_segment([x.center() - d, x.center() + d], Stroke::new(1.4, if resp.hovered() { *TEXT } else { *DIM }));
             }
             close |= resp.clicked();
             h.index(ui, list.shrink2(vec2(0.0, 6.0)), accent);

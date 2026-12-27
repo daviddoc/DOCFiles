@@ -10,14 +10,13 @@ use egui::{self, pos2, vec2, Align2, Button, Color32, FontId, Key, Rect, RichTex
 use crate::app::{plural, App, Msg};
 use crate::panels::RED;
 use crate::tab::name_of;
+use crate::ink::{AMBER, GREEN};
 use crate::view::{date, line, sans, size, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 const ROW: f32 = 24.0;
-const GREEN: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x80);
-const YELLOW: Color32 = Color32::from_rgb(0xFB, 0xBF, 0x24);
 
 /// Lo que se puede esconder de la lista: las tres cosas que se hacen, lo que se deja como esta y lo que no se ha comparado.
-const GROUPS: [(&str, Color32); 5] = [("Copiar", GREEN), ("Sustituir", YELLOW), ("Borrar", RED), ("Se quedan", DIM), ("Sin comparar", DIM)];
+static GROUPS: [(&str, &crate::ink::Ink); 5] = [("Copiar", &GREEN), ("Sustituir", &AMBER), ("Borrar", &RED), ("Se quedan", &DIM), ("Sin comparar", &DIM)];
 
 pub struct Compare {
     id: u64,
@@ -281,12 +280,12 @@ impl App {
         egui::Area::new(egui::Id::unique("comparar")).order(egui::Order::Foreground).fixed_pos(r.min).show(ui.ctx(), |ui| {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
-            ui.painter().rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
+            ui.painter().rect(r, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
             let inner = r.shrink(14.0);
             let p = ui.painter().clone();
-            p.text(inner.left_top() + vec2(0.0, 8.0), Align2::LEFT_CENTER, "Comparar y sincronizar", sans(14.0), TEXT);
+            p.text(inner.left_top() + vec2(0.0, 8.0), Align2::LEFT_CENTER, "Comparar y sincronizar", sans(14.0), *TEXT);
             if inner.width() > 720.0 {
-                p.text(inner.right_top() + vec2(0.0, 8.0), Align2::RIGHT_CENTER, "Espacio: poner o quitar   ← →: hacia dónde   A y E: actualizar o espejo   F5: otra vez", sans(12.0), DIM);
+                p.text(inner.right_top() + vec2(0.0, 8.0), Align2::RIGHT_CENTER, "Espacio: poner o quitar   ← →: hacia dónde   A y E: actualizar o espejo   F5: otra vez", sans(12.0), *DIM);
             }
             // Las dos carpetas, y hacia donde se va.
             let y = inner.top() + 38.0;
@@ -295,10 +294,10 @@ impl App {
             for (left, dir) in [(true, &c.a), (false, &c.b)] {
                 let to = left != c.to_b;
                 let b = if left { Rect::from_min_size(pos2(inner.left(), y - 13.0), vec2(half, 26.0)) } else { Rect::from_min_size(pos2(inner.right() - half, y - 13.0), vec2(half, 26.0)) };
-                p.rect(b, 0.0, BG, Stroke::new(1.0, if to { accent } else { LINE }), StrokeKind::Inside);
+                p.rect(b, 0.0, *BG, Stroke::new(1.0, if to { accent } else { *LINE }), StrokeKind::Inside);
                 let tag = if to { "cambia" } else { "no se toca" };
-                let g = p.text(pos2(b.right() - 8.0, y), Align2::RIGHT_CENTER, tag, sans(11.5), if to { accent } else { DIM });
-                let (_, cut) = line(&p, pos2(b.left() + 8.0, y), &dir.display().to_string(), sans(13.0), TEXT, g.left() - b.left() - 18.0);
+                let g = p.text(pos2(b.right() - 8.0, y), Align2::RIGHT_CENTER, tag, sans(11.5), if to { accent } else { *DIM });
+                let (_, cut) = line(&p, pos2(b.left() + 8.0, y), &dir.display().to_string(), sans(13.0), *TEXT, g.left() - b.left() - 18.0);
                 if cut {
                     ui.interact(b, ui.scope_id().with(("ruta", left)), Sense::hover()).on_hover_text(dir.display().to_string());
                 }
@@ -325,11 +324,11 @@ impl App {
                             continue;
                         }
                         let (t, color) = GROUPS[g];
-                        let mut w = RichText::new(format!("{t} {}", c.sums[g].0)).size(12.5).color(if c.hide[g] { DIM.gamma_multiply(0.6) } else { color });
+                        let mut w = RichText::new(format!("{t} {}", c.sums[g].0)).size(12.5).color(if c.hide[g] { DIM.gamma_multiply(0.6) } else { **color });
                         if c.hide[g] {
                             w = w.strikethrough();
                         }
-                        let b = ui.add(Button::new(w).fill(if c.hide[g] { BG } else { LINE }));
+                        let b = ui.add(Button::new(w).fill(if c.hide[g] { *BG } else { *LINE }));
                         if b.on_hover_text("Enseñar o esconder en la lista").clicked() {
                             c.hide[g] ^= true;
                             c.stale = true;
@@ -343,14 +342,14 @@ impl App {
             ui.scope_builder(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
                 let n: usize = c.sums[..3].iter().map(|s| s.0).sum();
                 let ok = n > 0 && c.ask.is_none();
-                go |= ui.add_enabled(ok, Button::new("Sincronizar (Ctrl+Intro)").fill(if ok { accent.gamma_multiply(0.6) } else { BG })).clicked();
+                go |= ui.add_enabled(ok, Button::new("Sincronizar (Ctrl+Intro)").fill(if ok { accent.gamma_multiply(0.6) } else { *BG })).clicked();
                 close |= ui.button("Cerrar (Esc)").clicked();
                 ui.add_space(8.0);
                 if let Some(Ok(r)) = &c.got {
                     let same = format!("{} {}", plural(r.same as usize, "archivo", "archivos"), if r.same == 1 { "igual" } else { "iguales" });
                     let bytes = c.sums[0].1 + c.sums[1].1;
                     let s = if n == 0 { same } else { format!("Se {} {}.  {same}", if n == 1 { "cambia 1 cosa y se copian" } else { "cambian" }, if n == 1 { size(bytes) } else { format!("{n} cosas y se copian {}", size(bytes)) }) };
-                    ui.label(RichText::new(s).size(12.5).color(DIM));
+                    ui.label(RichText::new(s).size(12.5).color(*DIM));
                 }
             });
             go &= c.sums[..3].iter().any(|s| s.0 > 0) && c.ask.is_none();
@@ -386,27 +385,27 @@ impl App {
 fn question(ui: &mut egui::Ui, inner: Rect, w: &[(bool, String)], answers: &[&str], sel: usize, accent: Color32) -> Option<usize> {
     let p = ui.painter().clone();
     let width = (inner.width() - 40.0).min(660.0);
-    let texts: Vec<_> = w.iter().map(|(bad, t)| p.layout(t.clone(), sans(13.5), if *bad { RED } else { TEXT }, width - 36.0)).collect();
+    let texts: Vec<_> = w.iter().map(|(bad, t)| p.layout(t.clone(), sans(13.5), if *bad { *RED } else { *TEXT }, width - 36.0)).collect();
     let h = texts.iter().map(|t| t.size().y + 10.0).sum::<f32>() + 66.0;
     let b = Rect::from_center_size(inner.center(), vec2(width, h)).round();
     // Lo de debajo no se puede pulsar mientras.
     ui.interact(inner, ui.scope_id().with("tapa"), Sense::click_and_drag());
     p.rect_filled(inner, 0.0, Color32::from_black_alpha(150));
-    p.rect(b, 0.0, BG2, Stroke::new(1.0, if w.iter().any(|w| w.0) { RED } else { accent }), StrokeKind::Outside);
+    p.rect(b, 0.0, *BG2, Stroke::new(1.0, if w.iter().any(|w| w.0) { *RED } else { accent }), StrokeKind::Outside);
     let mut y = b.top() + 16.0;
     for t in texts {
         let step = t.size().y + 10.0;
-        p.galley(pos2(b.left() + 18.0, y), t, TEXT);
+        p.galley(pos2(b.left() + 18.0, y), t, *TEXT);
         y += step;
     }
     let mut got = None;
     let mut x = b.right() - 18.0;
     for (i, a) in answers.iter().enumerate().rev() {
-        let g = p.layout_no_wrap(a.to_string(), sans(13.0), TEXT);
+        let g = p.layout_no_wrap(a.to_string(), sans(13.0), *TEXT);
         let r = Rect::from_min_max(pos2(x - g.size().x - 24.0, b.bottom() - 42.0), pos2(x, b.bottom() - 14.0));
         let resp = ui.interact(r, ui.scope_id().with(("respuesta", i)), Sense::click());
-        p.rect(r, 0.0, if i == sel { accent.gamma_multiply(0.45) } else if resp.hovered() { HOVER } else { BG }, Stroke::new(1.0, if i == sel { accent } else { LINE }), StrokeKind::Inside);
-        p.galley(r.center() - g.size() / 2.0, g, TEXT);
+        p.rect(r, 0.0, if i == sel { accent.gamma_multiply(0.45) } else if resp.hovered() { *HOVER } else { *BG }, Stroke::new(1.0, if i == sel { accent } else { *LINE }), StrokeKind::Inside);
+        p.galley(r.center() - g.size() / 2.0, g, *TEXT);
         if resp.clicked() {
             got = Some(i);
         }
@@ -417,25 +416,25 @@ fn question(ui: &mut egui::Ui, inner: Rect, w: &[(bool, String)], answers: &[&st
 
 fn list(ui: &mut egui::Ui, c: &mut Compare, r: Rect, accent: Color32) {
     let p = ui.painter().clone();
-    p.rect(r, 0.0, BG, Stroke::new(1.0, LINE), StrokeKind::Inside);
+    p.rect(r, 0.0, *BG, Stroke::new(1.0, *LINE), StrokeKind::Inside);
     let say = |t: &str, color| line(&p, r.left_top() + vec2(14.0, 20.0), t, sans(13.0), color, r.width() - 28.0);
     match &c.got {
         None => {
             let (done, total) = (c.p.done.load(Relaxed), c.p.total.load(Relaxed));
-            say(&format!("Comparando… {} mirados{}", plural(c.count.load(Relaxed) as usize, "elemento", "elementos"), if total > 0 { format!(", leídos {} de {}", size(done), size(total)) } else { String::new() }), DIM);
+            say(&format!("Comparando… {} mirados{}", plural(c.count.load(Relaxed) as usize, "elemento", "elementos"), if total > 0 { format!(", leídos {} de {}", size(done), size(total)) } else { String::new() }), *DIM);
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             return;
         }
         Some(Err(e)) => {
-            say(&format!("No se puede comparar: {e}"), RED);
+            say(&format!("No se puede comparar: {e}"), *RED);
             return;
         }
         Some(Ok(d)) if d.diffs.is_empty() => {
-            say("Las dos carpetas son iguales", TEXT);
+            say("Las dos carpetas son iguales", *TEXT);
             return;
         }
         Some(Ok(_)) if c.rows.is_empty() => {
-            say("Todo está escondido: pulsa arriba en lo que quieras ver", DIM);
+            say("Todo está escondido: pulsa arriba en lo que quieras ver", *DIM);
             return;
         }
         _ => {}
@@ -451,9 +450,9 @@ fn list(ui: &mut egui::Ui, c: &mut Compare, r: Rect, accent: Color32) {
     let (xb, xa) = (end - sw, end - sw - aw);
     let xl = xa - sw;
     for (x, t) in [(r.left() + 36.0, "Nombre"), (xl, "Panel izquierdo"), (xa + 8.0, "Qué se hace"), (xb, "Panel derecho")] {
-        line(&p, pos2(x, head.center().y), t, sans(12.0), DIM, 120.0);
+        line(&p, pos2(x, head.center().y), t, sans(12.0), *DIM, 120.0);
     }
-    p.hline(r.x_range(), head.bottom(), Stroke::new(1.0, LINE));
+    p.hline(r.x_range(), head.bottom(), Stroke::new(1.0, *LINE));
     let body = r.with_min_y(head.bottom() + 1.0).shrink2(vec2(1.0, 0.0));
     let mut toggled = None;
     ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
@@ -479,14 +478,14 @@ fn list(ui: &mut egui::Ui, c: &mut Compare, r: Rect, accent: Color32) {
                 if n == c.cursor {
                     p.rect_filled(rr, 0.0, accent.gamma_multiply(0.28));
                 } else if resp.hovered() {
-                    p.rect_filled(rr, 0.0, HOVER);
+                    p.rect_filled(rr, 0.0, *HOVER);
                 }
                 if resp.clicked() {
                     toggled = Some((n, i));
                 }
                 if act != Act::Nothing {
                     let b = Rect::from_center_size(pos2(rr.left() + 18.0, y), vec2(14.0, 14.0));
-                    p.rect(b, 0.0, if on { accent } else { BG }, Stroke::new(1.0, if on { accent } else { DIM }), StrokeKind::Inside);
+                    p.rect(b, 0.0, if on { accent } else { *BG }, Stroke::new(1.0, if on { accent } else { *DIM }), StrokeKind::Inside);
                     if on {
                         p.add(egui::Shape::line(vec![b.center() + vec2(-3.5, 0.0), b.center() + vec2(-1.0, 3.0), b.center() + vec2(4.0, -3.0)], Stroke::new(1.6, Color32::WHITE)));
                     }
@@ -497,31 +496,31 @@ fn list(ui: &mut egui::Ui, c: &mut Compare, r: Rect, accent: Color32) {
                 let folder = d.left.as_ref().or(d.right.as_ref()).is_some_and(|s| s.dir);
                 let cut = rel.rfind(['/', '\\']).map_or(0, |i| i + 1);
                 let mut job = egui::text::LayoutJob::default();
-                let color = if on { TEXT } else { DIM };
-                job.append(&rel[..cut], 0.0, egui::TextFormat::simple(sans(13.0), DIM));
+                let color = if on { *TEXT } else { *DIM };
+                job.append(&rel[..cut], 0.0, egui::TextFormat::simple(sans(13.0), *DIM));
                 job.append(&format!("{}{}", &rel[cut..], if folder { "/" } else { "" }), 0.0, egui::TextFormat::simple(sans(13.0), color));
                 job.wrap = egui::text::TextWrapping { max_width: (xl - rr.left() - 46.0).max(40.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                 let g = p.layout_job(job);
                 let short = g.elided;
-                p.galley(pos2(rr.left() + 35.0, (y - g.size().y / 2.0).round()), g, TEXT);
+                p.galley(pos2(rr.left() + 35.0, (y - g.size().y / 2.0).round()), g, *TEXT);
                 let newer = |left: bool| d.state == if left { State::NewerA } else { State::NewerB };
                 for (x, s, left) in [(xl, &d.left, true), (xb, &d.right, false)] {
                     let Some(s) = s else { continue };
                     if s.dir {
                         continue;
                     }
-                    p.text(pos2(x + 62.0, y), Align2::RIGHT_CENTER, size(s.size), mono.clone(), DIM);
+                    p.text(pos2(x + 62.0, y), Align2::RIGHT_CENTER, size(s.size), mono.clone(), *DIM);
                     if dates {
-                        p.text(pos2(x + 74.0, y), Align2::LEFT_CENTER, date(s.modified), mono.clone(), if newer(left) { TEXT } else { DIM });
+                        p.text(pos2(x + 74.0, y), Align2::LEFT_CENTER, date(s.modified), mono.clone(), if newer(left) { *TEXT } else { *DIM });
                     }
                 }
                 let side = |t: &str| if c.to_b { format!("{t} →") } else { format!("← {t}") };
                 let (t, color) = match act {
-                    Act::New => (side("Copiar"), GREEN),
-                    Act::Replace => (side("Sustituir"), YELLOW),
-                    Act::Remove => ("Borrar".into(), RED),
-                    Act::Nothing if matches!(d.state, State::Skip(_)) => ("No se toca".into(), DIM),
-                    Act::Nothing => ("Se queda".into(), DIM),
+                    Act::New => (side("Copiar"), *GREEN),
+                    Act::Replace => (side("Sustituir"), *AMBER),
+                    Act::Remove => ("Borrar".into(), *RED),
+                    Act::Nothing if matches!(d.state, State::Skip(_)) => ("No se toca".into(), *DIM),
+                    Act::Nothing => ("Se queda".into(), *DIM),
                 };
                 line(&p, pos2(xa + 8.0, y), &t, sans(12.5), if on || act == Act::Nothing { color } else { DIM.gamma_multiply(0.6) }, aw - 8.0);
                 let why = match &d.state {

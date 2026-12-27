@@ -12,6 +12,7 @@ mod dx;
 mod find;
 mod help;
 mod icons;
+mod ink;
 #[cfg(windows)]
 mod jump;
 mod mark;

@@ -247,12 +247,12 @@ impl App {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
-            p.rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
-            line(&p, pos2(r.left() + 14.0, r.top() + 17.0), "Tus scripts", sans(13.5), TEXT, 300.0);
-            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, "Ctrl+↑ y Ctrl+↓: cambiar el orden   Esc: cerrar", sans(12.0), DIM);
+            p.rect(r, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
+            line(&p, pos2(r.left() + 14.0, r.top() + 17.0), "Tus scripts", sans(13.5), *TEXT, 300.0);
+            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, "Ctrl+↑ y Ctrl+↓: cambiar el orden   Esc: cerrar", sans(12.0), *DIM);
             let list = Rect::from_min_max(pos2(r.left(), r.top() + 36.0), pos2(r.right(), r.bottom() - 34.0));
             if n == 0 {
-                p.text(list.center(), Align2::CENTER_CENTER, "Todavía no hay ninguno. Los que añadas saldrán en el menú contextual y en Ctrl+K.", sans(13.0), DIM);
+                p.text(list.center(), Align2::CENTER_CENTER, "Todavía no hay ninguno. Los que añadas saldrán en el menú contextual y en Ctrl+K.", sans(13.0), *DIM);
             }
             ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
                 ui.set_clip_rect(list);
@@ -267,15 +267,15 @@ impl App {
                                 ui.scroll_to_rect(rr, None);
                             }
                         } else if resp.hovered() {
-                            p.rect_filled(rr, 0.0, HOVER);
+                            p.rect_filled(rr, 0.0, *HOVER);
                         }
                         let p = ui.painter();
                         self.icons.draw(p, pos2(rr.left() + 22.0, rr.center().y), 16.0, s.icon(), false);
                         let k = s.key().map(shown).unwrap_or_default();
-                        let g = p.text(pos2(rr.right() - 16.0, rr.center().y), Align2::RIGHT_CENTER, k, sans(12.0), DIM);
+                        let g = p.text(pos2(rr.right() - 16.0, rr.center().y), Align2::RIGHT_CENTER, k, sans(12.0), *DIM);
                         let name = if s.submenu.is_empty() { s.nombre.clone() } else { format!("{} › {}", s.submenu, s.nombre) };
-                        line(p, pos2(rr.left() + 42.0, rr.top() + 14.0), &name, sans(13.0), TEXT, g.left() - rr.left() - 54.0);
-                        line(p, pos2(rr.left() + 42.0, rr.top() + 30.0), &format!("{}   {}", s.when(), s.orden), sans(11.5), DIM, g.left() - rr.left() - 54.0);
+                        line(p, pos2(rr.left() + 42.0, rr.top() + 14.0), &name, sans(13.0), *TEXT, g.left() - rr.left() - 54.0);
+                        line(p, pos2(rr.left() + 42.0, rr.top() + 30.0), &format!("{}   {}", s.when(), s.orden), sans(11.5), *DIM, g.left() - rr.left() - 54.0);
                         if resp.clicked() {
                             (e.sel, e.sure) = (i, false);
                         }
@@ -284,13 +284,13 @@ impl App {
                 });
             });
             let foot = r.with_min_y(r.bottom() - 34.0);
-            p.hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, crate::view::LINE));
+            p.hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, *crate::view::LINE));
             let mut x = foot.left() + 6.0;
             for (what, s) in [(0, "Nuevo (Insert)"), (1, "Cambiar (Intro)"), (2, if e.sure { "¿Seguro? Supr otra vez para quitarlo" } else { "Quitar (Supr)" })] {
-                let w = p.layout_no_wrap(s.into(), sans(12.5), DIM).size().x + 20.0;
+                let w = p.layout_no_wrap(s.into(), sans(12.5), *DIM).size().x + 20.0;
                 let b = Rect::from_min_size(pos2(x, foot.top() + 5.0), vec2(w, 25.0));
                 let resp = ui.interact(b, ui.scope_id().with(what), Sense::click());
-                p.text(b.center(), Align2::CENTER_CENTER, s, sans(12.5), if resp.hovered() || what == 2 && e.sure { TEXT } else { DIM });
+                p.text(b.center(), Align2::CENTER_CENTER, s, sans(12.5), if resp.hovered() || what == 2 && e.sure { *TEXT } else { *DIM });
                 if resp.clicked() {
                     match what {
                         0 => new = true,
@@ -376,13 +376,13 @@ impl App {
         let fresh = std::mem::take(&mut f.fresh);
         let area = egui::Area::new(egui::Id::unique("script")).order(egui::Order::Foreground).pivot(Align2::CENTER_CENTER).fixed_pos(main.center());
         area.show(ui.ctx(), |ui| {
-            egui::Frame::NONE.fill(BG2).stroke(Stroke::new(1.0, accent)).inner_margin(16).show(ui, |ui| {
+            egui::Frame::NONE.fill(*BG2).stroke(Stroke::new(1.0, accent)).inner_margin(16).show(ui, |ui| {
                 ui.set_width(w - 32.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(RichText::new(if f.at.is_some() { "Cambiar el script" } else { "Script nuevo" }).size(14.0).color(TEXT));
+                ui.label(RichText::new(if f.at.is_some() { "Cambiar el script" } else { "Script nuevo" }).size(14.0).color(*TEXT));
                 let label = |ui: &mut egui::Ui, t: &str| {
                     let (r, _) = ui.allocate_exact_size(vec2(96.0, 22.0), Sense::hover());
-                    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, t, sans(12.5), DIM);
+                    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, t, sans(12.5), *DIM);
                 };
                 let field = |ui: &mut egui::Ui, s: &mut String, hint: &str, w: f32| ui.add(TextEdit::singleline(s).hint_text(hint).desired_width(w - 12.0).margin(egui::Margin::symmetric(6, 4)));
                 ui.horizontal(|ui| {
@@ -405,7 +405,7 @@ impl App {
                 });
                 ui.horizontal(|ui| {
                     label(ui, "");
-                    ui.add(egui::Label::new(RichText::new("%F: lo elegido   %f: solo el primero   %d: la carpeta   %o: la del otro panel. Si no pones ninguna, lo elegido va al final.").size(11.5).color(DIM)).wrap());
+                    ui.add(egui::Label::new(RichText::new("%F: lo elegido   %f: solo el primero   %d: la carpeta   %o: la del otro panel. Si no pones ninguna, lo elegido va al final.").size(11.5).color(*DIM)).wrap());
                 });
                 ui.horizontal(|ui| {
                     label(ui, "Sale con");
@@ -450,7 +450,7 @@ impl App {
                     let half = if cfg!(target_os = "linux") { 170.0 } else { ui.available_width() };
                     field(ui, &mut f.s.submenu, "En blanco, sin submenú", half);
                     if cfg!(target_os = "linux") {
-                        ui.label(RichText::new("Icono").size(12.5).color(DIM));
+                        ui.label(RichText::new("Icono").size(12.5).color(*DIM));
                         field(ui, &mut f.s.icono, "Nombre: image-x-generic", ui.available_width());
                     }
                 });
@@ -472,7 +472,7 @@ impl App {
                     ui.checkbox(&mut f.s.terminal, "En una terminal");
                 });
                 if !f.no.is_empty() {
-                    ui.label(RichText::new(&f.no).size(12.5).color(crate::panels::RED));
+                    ui.label(RichText::new(&f.no).size(12.5).color(*crate::panels::RED));
                 }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {

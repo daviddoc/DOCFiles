@@ -60,6 +60,22 @@ impl App {
                 t.cols[c].sel = (0..t.cols[c].entries.len()).collect();
                 t.follow(c, l);
             }
+            Action::Invert => {
+                let l = &self.loader;
+                let t = self.layout.group(f).tab();
+                let c = t.active;
+                t.cols[c].sel = (0..t.cols[c].entries.len()).filter(|i| !t.cols[c].sel.contains(i)).collect();
+                t.follow(c, l);
+            }
+            Action::Theme => self.switch_theme(),
+            Action::Reopen => {
+                let Some((side, i, root, dir, mode)) = self.closed.pop() else { return self.note("No hay ninguna pestaña cerrada") };
+                // Su panel puede no estar ya.
+                let side = side.min(self.layout.count() - 1);
+                let t = Tab::chain(&root, &dir, false, Some(mode), &self.loader);
+                self.layout.group(side).insert(i, t);
+                self.focus = side;
+            }
             Action::Home => {
                 let d = self.prefs.inicio.clone().unwrap_or_else(home);
                 self.run(Cmd::Go(f, d));
@@ -219,7 +235,10 @@ impl App {
             Action::Dialog => self.note(format!("Se usa en los demás programas: con su cuadro de abrir o guardar delante, pulsa {}", self.cfg.key_text(Action::Dialog))),
             Action::Connect => self.connect = if self.connect.is_some() { None } else { Some(Connect::new()) },
             Action::Settings => self.open_settings(),
-            Action::Shelf => self.shelf_open ^= true,
+            Action::Shelf => {
+                self.shelf_open ^= true;
+                self.shelf_auto = false;
+            }
             Action::ToShelf => {
                 let v = self.tab().col().selected();
                 self.to_shelf(v);
@@ -415,7 +434,11 @@ impl App {
                 if g.tabs[i].pinned {
                     self.note("La pestaña está fijada: suéltala antes de cerrarla");
                 } else if split || g.tabs.len() > 1 {
-                    g.take(i);
+                    let t = g.take(i);
+                    if self.closed.len() == 30 {
+                        self.closed.remove(0);
+                    }
+                    self.closed.push((side, i, t.cols[0].dir.clone(), t.dir().to_path_buf(), t.mode));
                     if self.layout.collapse() {
                         self.focus = 0;
                     }
@@ -497,6 +520,14 @@ impl App {
             }
             Cmd::Report => self.report(),
         }
+    }
+
+    pub fn switch_theme(&mut self) {
+        self.prefs.tema_claro ^= true;
+        crate::ink::set_light(self.prefs.tema_claro);
+        crate::view::style(&self.ctx, self.cfg.accent);
+        // Los de un solo color llevan el del texto.
+        self.icons = crate::icons::Icons::new(&self.ctx, self.prefs.iconos_tema.clone());
     }
 
     pub fn go_text(&mut self, side: usize, text: &str) {

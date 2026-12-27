@@ -299,10 +299,10 @@ impl App {
         let fresh = std::mem::take(&mut c.fresh);
         let area = egui::Area::new(egui::Id::unique("conectar")).order(egui::Order::Foreground).pivot(Align2::CENTER_TOP).fixed_pos(main.center_top() + vec2(0.0, 60.0));
         area.show(ui.ctx(), |ui| {
-            egui::Frame::NONE.fill(BG2).stroke(Stroke::new(1.0, accent)).inner_margin(16).show(ui, |ui| {
+            egui::Frame::NONE.fill(*BG2).stroke(Stroke::new(1.0, accent)).inner_margin(16).show(ui, |ui| {
                 ui.set_width(w - 32.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(RichText::new(if c.zip { format!("Contraseña de «{}»", title(&root(Path::new(&c.addr)))) } else if c.fixed { "Identificarse en el servidor".into() } else { "Conectar con un equipo".into() }).size(14.0).color(TEXT));
+                ui.label(RichText::new(if c.zip { format!("Contraseña de «{}»", title(&root(Path::new(&c.addr)))) } else if c.fixed { "Identificarse en el servidor".into() } else { "Conectar con un equipo".into() }).size(14.0).color(*TEXT));
                 ui.add_space(4.0);
                 if !c.zip && !c.fixed {
                     // Con las flechas se pasa de la direccion a la lista.
@@ -315,7 +315,7 @@ impl App {
                         }
                     });
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(if c.looking { "En tu red: buscando…" } else if n == 0 { "En tu red: ninguno se anuncia. Escribe su dirección" } else { "En tu red" }).size(12.0).color(DIM));
+                        ui.label(RichText::new(if c.looking { "En tu red: buscando…" } else if n == 0 { "En tu red: ninguno se anuncia. Escribe su dirección" } else { "En tu red" }).size(12.0).color(*DIM));
                         if !c.looking {
                             again = ui.small_button("Buscar otra vez").clicked();
                         }
@@ -329,7 +329,7 @@ impl App {
                             if c.pick == Some(i) {
                                 p.rect_filled(rr, 0.0, accent.gamma_multiply(0.45));
                             } else if resp.hovered() {
-                                p.rect_filled(rr, 0.0, HOVER);
+                                p.rect_filled(rr, 0.0, *HOVER);
                             }
                             let y = rr.center().y;
                             icons.draw(p, pos2(rr.left() + 16.0, y), 16.0, Icon::Server, false);
@@ -338,8 +338,8 @@ impl App {
                                 Scheme::Ftp => "FTP",
                                 Scheme::Ftps => "FTPS",
                             };
-                            let g = p.text(pos2(rr.right() - 8.0, y), Align2::RIGHT_CENTER, format!("{kind}   {}", n.ip), sans(12.0), DIM);
-                            line(p, pos2(rr.left() + 32.0, y), &n.name, sans(13.0), TEXT, g.left() - rr.left() - 44.0);
+                            let g = p.text(pos2(rr.right() - 8.0, y), Align2::RIGHT_CENTER, format!("{kind}   {}", n.ip), sans(12.0), *DIM);
+                            line(p, pos2(rr.left() + 32.0, y), &n.name, sans(13.0), *TEXT, g.left() - rr.left() - 44.0);
                             if resp.clicked() {
                                 chosen = Some(i);
                             }
@@ -351,7 +351,7 @@ impl App {
                     ui.add_space(4.0);
                 }
                 let field = |ui: &mut egui::Ui, name: &str, text: &mut String, hint: &str, secret: bool, on: bool| {
-                    ui.label(RichText::new(name).size(12.0).color(DIM));
+                    ui.label(RichText::new(name).size(12.0).color(*DIM));
                     ui.add_enabled(on, TextEdit::singleline(text).hint_text(hint).password(secret).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(6, 5)))
                 };
                 let busy = c.busy;
@@ -380,14 +380,14 @@ impl App {
                     ui.checkbox(&mut c.keep, if cfg!(windows) { "Guardar la contraseña en el Administrador de credenciales" } else { "Guardar la contraseña en la cartera del sistema" });
                 }
                 if c.addr.trim_start().to_ascii_lowercase().starts_with("ftp:") {
-                    ui.label(RichText::new("Con FTP sin cifrar, la contraseña y los archivos se pueden leer desde la misma red. Si tu servidor lo admite, usa ftps://").size(12.0).color(DIM));
+                    ui.label(RichText::new("Con FTP sin cifrar, la contraseña y los archivos se pueden leer desde la misma red. Si tu servidor lo admite, usa ftps://").size(12.0).color(*DIM));
                 }
                 if !c.error.is_empty() {
-                    ui.label(RichText::new(&c.error).size(12.5).color(RED));
+                    ui.label(RichText::new(&c.error).size(12.5).color(*RED));
                 }
                 if let Some(k) = &c.cert {
-                    ui.label(RichText::new(if k.changed { "El certificado de este servidor no es el que aceptaste. Si no lo has cambiado tú, alguien puede estar haciéndose pasar por él." } else { "Es la primera vez que te conectas a este servidor. Si puedes, comprueba que esta es la huella de su certificado (SHA-256):" }).size(12.5).color(if k.changed { RED } else { TEXT }));
-                    ui.label(RichText::new(&k.print).monospace().size(11.0).color(DIM));
+                    ui.label(RichText::new(if k.changed { "El certificado de este servidor no es el que aceptaste. Si no lo has cambiado tú, alguien puede estar haciéndose pasar por él." } else { "Es la primera vez que te conectas a este servidor. Si puedes, comprueba que esta es la huella de su certificado (SHA-256):" }).size(12.5).color(if k.changed { *RED } else { *TEXT }));
+                    ui.label(RichText::new(&k.print).monospace().size(11.0).color(*DIM));
                 }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {

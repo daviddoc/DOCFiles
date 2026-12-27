@@ -105,12 +105,12 @@ fn job(ctx: &egui::Context, v: &[Span], pt: f32, strong: bool, w: f32) -> Layout
     for s in v {
         let b = s.bold || strong;
         let font = if s.code { FontId::monospace(pt * 0.92) } else if b && have { FontId::new(pt, family.clone()) } else { FontId::proportional(pt) };
-        let color = if s.link.is_some() { Color32::from_rgb(0x8A, 0xB4, 0xF8) } else if b { Color32::WHITE } else { TEXT };
+        let color = if s.link.is_some() { *crate::ink::LINK } else if b { *crate::ink::STRONG } else { *TEXT };
         let mut f = TextFormat::simple(font, color);
         f.italics = s.italic;
         f.line_height = Some(pt * 1.45);
         if s.code {
-            f.background = BG2;
+            f.background = *BG2;
         }
         if s.link.is_some() {
             f.underline = Stroke::new(1.0, color.gamma_multiply(0.6));
@@ -162,7 +162,7 @@ pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, pen: &
                 let o = ui.cursor().min;
                 let mark = if *ordered { format!("{}.", *start as usize + i) } else { "•".into() };
                 let f = FontId::proportional(14.0 * z);
-                ui.painter().text(pos2(o.x + 18.0 * z, o.y + 14.0 * z * 0.72), egui::Align2::RIGHT_CENTER, mark, f, DIM);
+                ui.painter().text(pos2(o.x + 18.0 * z, o.y + 14.0 * z * 0.72), egui::Align2::RIGHT_CENTER, mark, f, *DIM);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.add_space(26.0 * z);
@@ -171,11 +171,11 @@ pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, pen: &
             }
         }
         Block::Code(c) => {
-            let mut j = LayoutJob::simple(c.clone(), FontId::monospace(12.0 * z), TEXT, w - 20.0);
+            let mut j = LayoutJob::simple(c.clone(), FontId::monospace(12.0 * z), *TEXT, w - 20.0);
             j.wrap.break_anywhere = true;
             let g = ui.painter().layout_job(j);
             let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y + 16.0), Sense::hover());
-            ui.painter().rect_filled(r, 0.0, BG2);
+            ui.painter().rect_filled(r, 0.0, *BG2);
             pen.draw(ui.painter(), r.min + vec2(10.0, 8.0), g);
             ui.add_space(10.0 * z);
         }
@@ -186,7 +186,7 @@ pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, pen: &
                 ui.add_space(18.0 * z);
                 ui.vertical(|ui| q.iter().for_each(|b| block(ui, b, w - 18.0 * z, z, kit, pen)));
             });
-            ui.painter().vline(o.x + 4.0, o.y..=ui.cursor().min.y - 8.0 * z, Stroke::new(3.0, LINE));
+            ui.painter().vline(o.x + 4.0, o.y..=ui.cursor().min.y - 8.0 * z, Stroke::new(3.0, *LINE));
         }
         Block::Table { rows, header } => table(ui, rows, *header, w, z, pen),
         Block::Rule => {
@@ -198,7 +198,7 @@ pub fn block(ui: &mut egui::Ui, b: &Block, w: f32, z: f32, kit: &mut Kit, pen: &
             let (r, resp) = ui.allocate_exact_size(s, Sense::hover());
             match kit.picture(i, s.x, &ctx) {
                 Some(t) => drop(ui.painter().image(t, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE)),
-                None => drop(ui.painter().rect_filled(r, 0.0, BG2)),
+                None => drop(ui.painter().rect_filled(r, 0.0, *BG2)),
             }
             if !i.alt.is_empty() {
                 resp.on_hover_text(&i.alt);
@@ -229,7 +229,7 @@ fn table(ui: &mut egui::Ui, rows: &[Vec<Vec<Span>>], header: bool, w: f32, z: f3
         let h = gs.iter().map(|g| g.size().y).fold(18.0 * z, f32::max) + 8.0;
         let (rr, _) = ui.allocate_exact_size(vec2(ws.iter().sum(), h), Sense::hover());
         if header && i == 0 {
-            ui.painter().rect_filled(rr, 0.0, BG2);
+            ui.painter().rect_filled(rr, 0.0, *BG2);
         }
         let line = Stroke::new(1.0, DIM.gamma_multiply(0.4));
         let mut x = rr.left();

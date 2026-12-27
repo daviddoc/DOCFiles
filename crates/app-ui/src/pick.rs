@@ -287,7 +287,7 @@ fn free(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// Lo que no pinta nada en este cuadro.
 pub fn blocked(a: Action) -> bool {
     use Action::*;
-    matches!(a, NewTab | NewWindow | CloseTab | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Help | Props | Bar | Dolphin)
+    matches!(a, NewTab | NewWindow | CloseTab | Reopen | Theme | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Help | Props | Bar | Dolphin)
 }
 /// Los elementos del menu contextual que tampoco.
 const NOT: [&str; 12] = ["pestana", "otro_panel", "sistema", "ejecutar", "terminal", "bandeja", "bloque", "dos_paneles", "comparar", "ajustes", "ensenar", "con"];
@@ -594,13 +594,13 @@ impl App {
             // Al cerrarse lo que hubiera encima, para guardar se sigue por el nombre.
             p.want = Some(p.p.want == Want::Save);
         }
-        ui.painter().rect_filled(r, 0.0, BG2);
-        ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, LINE));
+        ui.painter().rect_filled(r, 0.0, *BG2);
+        ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, *LINE));
         ui.interact(r, ui.scope_id().with("elegir fondo"), Sense::click_and_drag());
         let (mut go, mut close, mut filter) = (false, false, None);
         if let Some(f) = &p.over {
             let text = format!("Ya existe «{}». ¿Reemplazarlo?", name_of(f));
-            line(ui.painter(), pos2(r.left() + 14.0, r.top() + 26.0), &text, sans(13.5), TEXT, r.width() - 28.0);
+            line(ui.painter(), pos2(r.left() + 14.0, r.top() + 26.0), &text, sans(13.5), *TEXT, r.width() - 28.0);
             let mut no = false;
             ui.scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 12.0, r.top() + 42.0), vec2(r.width() - 24.0, 28.0))), |ui| {
                 ui.horizontal(|ui| {
@@ -627,14 +627,14 @@ impl App {
         const BUTTON: f32 = 112.0;
         let row = |i: usize| Rect::from_min_size(pos2(r.left() + 14.0, r.top() + 9.0 + i as f32 * 32.0), vec2(r.width() - 28.0, 28.0));
         let label = |ui: &egui::Ui, i: usize, t: &str| {
-            ui.painter().text(row(i).left_center(), Align2::LEFT_CENTER, t, sans(12.5), DIM);
+            ui.painter().text(row(i).left_center(), Align2::LEFT_CENTER, t, sans(12.5), *DIM);
         };
         let field = |i: usize| Rect::from_min_max(row(i).min + vec2(LEFT, 0.0), row(i).max - vec2(BUTTON + 10.0, 0.0));
         let mut named = false;
         if p.p.want == Want::SaveMany {
             label(ui, 0, "Archivos");
             let names = p.p.files.iter().map(|f| f.to_string_lossy()).collect::<Vec<_>>().join(", ");
-            line(ui.painter(), field(0).left_center(), &names, sans(13.0), TEXT, field(0).width());
+            line(ui.painter(), field(0).left_center(), &names, sans(13.0), *TEXT, field(0).width());
         } else {
             label(ui, 0, if folder { "Carpeta" } else { "Nombre" });
             let id = egui::Id::unique("elegir nombre");
@@ -696,7 +696,7 @@ impl App {
                                 v.1 = on.to_string();
                             }
                         } else {
-                            ui.label(RichText::new(&c.label).size(12.5).color(DIM));
+                            ui.label(RichText::new(&c.label).size(12.5).color(*DIM));
                             let now = c.options.iter().find(|o| o.0 == v.1).map_or("", |o| o.1.as_str());
                             egui::ComboBox::from_id_salt(&c.id).selected_text(now).show_ui(ui, |ui| {
                                 for o in &c.options {

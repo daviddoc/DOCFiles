@@ -460,14 +460,14 @@ impl Look {
         let old = got.as_ref().is_some_and(|v| v.path != want);
         let waited = self.since.elapsed();
         let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
-        p.rect_filled(r, 0.0, BG);
+        p.rect_filled(r, 0.0, *BG);
         let Some(v) = got.filter(|_| !old || waited < HOLD) else {
             if waited > HOLD * 3 {
-                p.text(r.center(), Align2::CENTER_CENTER, "Leyendo…", sans(13.0), DIM);
+                p.text(r.center(), Align2::CENTER_CENTER, "Leyendo…", sans(13.0), *DIM);
             } else {
                 ui.ctx().request_repaint_after(HOLD * 3 - waited + Duration::from_millis(5));
             }
-            line(&p, pos2(r.left() + 12.0, r.bottom() - 34.0), &name_of(&want), sans(13.0), TEXT, r.width() - 24.0);
+            line(&p, pos2(r.left() + 12.0, r.bottom() - 34.0), &name_of(&want), sans(13.0), *TEXT, r.width() - 24.0);
             return;
         };
         if old {
@@ -568,7 +568,7 @@ impl Look {
                 let n = parts.len() + usize::from(*cut);
                 flow(ui, r, id, s, pull, n, w, 0.0, &|i| lines.get(i).map_or(30.0, |l| *l as f32 * row), &mut |ui, i, _| {
                     let Some(p) = parts.get(i) else {
-                        ui.label(egui::RichText::new("La vista previa llega hasta aquí. Pulsa Intro para abrir el archivo entero.").size(12.0).color(DIM));
+                        ui.label(egui::RichText::new("La vista previa llega hasta aquí. Pulsa Intro para abrir el archivo entero.").size(12.0).color(*DIM));
                         return;
                     };
                     // El ultimo salto de linea lo pone ya el trozo siguiente.
@@ -587,8 +587,8 @@ impl Look {
             What::Audio { secs, title, artist, album, .. } => self.audio(ui, r, *secs, title, artist, album, accent),
             What::Folder { names, sum, archive } => folder(ui, r, id, names, sum.as_ref(), *archive, accent),
             What::Nothing(why) => {
-                let g = ui.painter().layout(why.clone(), sans(13.0), DIM, r.width() - 24.0);
-                ui.painter().galley(r.center() - g.size() / 2.0, g, DIM);
+                let g = ui.painter().layout(why.clone(), sans(13.0), *DIM, r.width() - 24.0);
+                ui.painter().galley(r.center() - g.size() / 2.0, g, *DIM);
             }
         }
         if s.sheet != sheet {
@@ -671,9 +671,9 @@ impl Look {
             x -= w;
             let resp = ui.interact(b, ui.scope_id().with((place, tip)), Sense::click());
             if resp.hovered() {
-                p.rect_filled(b, 0.0, HOVER);
+                p.rect_filled(b, 0.0, *HOVER);
             }
-            p.text(b.center(), Align2::CENTER_CENTER, text, sans(13.0), if resp.hovered() { TEXT } else { DIM });
+            p.text(b.center(), Align2::CENTER_CENTER, text, sans(13.0), if resp.hovered() { *TEXT } else { *DIM });
             let hit = resp.clicked();
             resp.on_hover_text(tip);
             hit
@@ -709,8 +709,8 @@ impl Look {
                 self.code();
             }
         }
-        line(&p, pos2(r.left() + 12.0, y), &name_of(&v.path), sans(13.0), TEXT, x - r.left() - 18.0);
-        line(&p, pos2(r.left() + 12.0, r.top() + 30.0), &facts.join("   "), FontId::monospace(11.5), DIM, r.width() - 24.0);
+        line(&p, pos2(r.left() + 12.0, y), &name_of(&v.path), sans(13.0), *TEXT, x - r.left() - 18.0);
+        line(&p, pos2(r.left() + 12.0, r.top() + 30.0), &facts.join("   "), FontId::monospace(11.5), *DIM, r.width() - 24.0);
         out
     }
 
@@ -731,10 +731,10 @@ impl Look {
             line(&p, pos2(r.center().x - g / 2.0, y), t, f, c, w + 1.0);
         };
         if !title.is_empty() {
-            mid(y + 8.0, title, sans(16.0), TEXT);
+            mid(y + 8.0, title, sans(16.0), *TEXT);
         }
         let by = [artist, album].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-        mid(y + 30.0, &by, sans(12.5), DIM);
+        mid(y + 30.0, &by, sans(12.5), *DIM);
         self.controls(ui, r.center().x, y + 62.0, w, secs, accent);
     }
 
@@ -793,7 +793,7 @@ impl Look {
         }
         if s.moved.is_none() {
             let t = if r.width() > 560.0 { "Arrastra para girar   Rueda: acercar   Botón derecho: mover   Doble clic: como al principio" } else { "Arrastra para girar   Rueda: acercar" };
-            ui.painter().text(r.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_BOTTOM, t, sans(11.5), DIM);
+            ui.painter().text(r.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_BOTTOM, t, sans(11.5), *DIM);
         }
     }
 
@@ -830,9 +830,9 @@ impl Look {
         if self.media.is_none() {
             let c = pic.center();
             p.circle_filled(c, 28.0, if resp.hovered() { accent } else { Color32::from_black_alpha(170) });
-            p.add(egui::Shape::convex_polygon(vec![c + vec2(-8.0, -12.0), c + vec2(-8.0, 12.0), c + vec2(13.0, 0.0)], TEXT, Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(vec![c + vec2(-8.0, -12.0), c + vec2(-8.0, 12.0), c + vec2(13.0, 0.0)], Color32::WHITE, Stroke::NONE));
         } else if self.film.is_none() && self.media.as_ref().is_some_and(|m| m.error().is_none()) {
-            p.text(pic.center(), Align2::CENTER_CENTER, "Abriendo…", sans(13.0), TEXT);
+            p.text(pic.center(), Align2::CENTER_CENTER, "Abriendo…", sans(13.0), Color32::WHITE);
         }
         if resp.clicked() {
             self.play();
@@ -856,19 +856,19 @@ impl Look {
         p.circle_filled(c, 17.0, if b.hovered() { accent } else { accent.gamma_multiply(0.8) });
         if on {
             for dx in [-4.0, 4.0] {
-                p.rect_filled(Rect::from_center_size(c + vec2(dx, 0.0), vec2(3.5, 13.0)), 0.0, TEXT);
+                p.rect_filled(Rect::from_center_size(c + vec2(dx, 0.0), vec2(3.5, 13.0)), 0.0, Color32::WHITE);
             }
         } else {
-            p.add(egui::Shape::convex_polygon(vec![c + vec2(-4.5, -7.0), c + vec2(-4.5, 7.0), c + vec2(7.5, 0.0)], TEXT, Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(vec![c + vec2(-4.5, -7.0), c + vec2(-4.5, 7.0), c + vec2(7.5, 0.0)], Color32::WHITE, Stroke::NONE));
         }
         if b.on_hover_text("Reproducir o parar (Ctrl+Espacio)").clicked() {
             self.play();
         }
         let bar = |ui: &mut egui::Ui, r: Rect, f: f32, id: &str| {
             let resp = ui.interact(r.expand2(vec2(0.0, 8.0)), ui.scope_id().with(id), Sense::click_and_drag());
-            ui.painter().rect_filled(r, 0.0, LINE);
+            ui.painter().rect_filled(r, 0.0, *LINE);
             ui.painter().rect_filled(r.with_max_x(r.left() + r.width() * f.clamp(0.0, 1.0)), 0.0, accent);
-            ui.painter().circle_filled(pos2(r.left() + r.width() * f.clamp(0.0, 1.0), r.center().y), if resp.hovered() || resp.dragged() { 6.0 } else { 4.0 }, TEXT);
+            ui.painter().circle_filled(pos2(r.left() + r.width() * f.clamp(0.0, 1.0), r.center().y), if resp.hovered() || resp.dragged() { 6.0 } else { 4.0 }, *TEXT);
             let hit = resp.clicked() || resp.dragged();
             resp.interact_pointer_pos().filter(|_| hit).map(|p| ((p.x - r.left()) / r.width()).clamp(0.0, 1.0))
         };
@@ -885,9 +885,9 @@ impl Look {
         }
         let clock = |s: f64| if s >= 3600.0 { format!("{}:{:02}:{:02}", s as u64 / 3600, s as u64 / 60 % 60, s as u64 % 60) } else { format!("{}:{:02}", s as u64 / 60, s as u64 % 60) };
         let t = secs.map_or_else(|| clock(pos), |s| format!("{} / {}", clock(pos), clock(s)));
-        p.text(pos2(track.left(), y + 18.0), Align2::LEFT_CENTER, t, FontId::monospace(11.5), DIM);
+        p.text(pos2(track.left(), y + 18.0), Align2::LEFT_CENTER, t, FontId::monospace(11.5), *DIM);
         let vol = Rect::from_min_max(pos2(left + w - 80.0, y + 16.0), pos2(left + w, y + 20.0));
-        p.text(pos2(vol.left() - 8.0, y + 18.0), Align2::RIGHT_CENTER, "Volumen", sans(11.5), DIM);
+        p.text(pos2(vol.left() - 8.0, y + 18.0), Align2::RIGHT_CENTER, "Volumen", sans(11.5), *DIM);
         if let Some(f) = bar(ui, vol, self.volume, "volumen") {
             self.volume = f;
             if let Some(m) = &self.media {
@@ -895,7 +895,7 @@ impl Look {
             }
         }
         if let Some(e) = self.media.as_ref().and_then(Media::error) {
-            line(&p, pos2(track.left(), y - 14.0), &e, sans(12.5), crate::panels::RED, track.width());
+            line(&p, pos2(track.left(), y - 14.0), &e, sans(12.5), *crate::panels::RED, track.width());
         }
     }
 }
@@ -973,16 +973,16 @@ fn job(text: &str, tint: impl Iterator<Item = (std::ops::Range<usize>, Tint)>, f
     };
     let mut at = 0;
     for (r, t) in tint {
-        put(at..r.start, TEXT);
+        put(at..r.start, *TEXT);
         put(r.clone(), match t {
-            Tint::Comment => Color32::from_rgb(0x8B, 0x8B, 0x95),
-            Tint::Text => Color32::from_rgb(0x9C, 0xCF, 0x9C),
-            Tint::Number => Color32::from_rgb(0xE5, 0xB5, 0x67),
-            Tint::Word | Tint::Head => Color32::from_rgb(0x8A, 0xB4, 0xF8),
+            Tint::Comment => *crate::ink::COMMENT,
+            Tint::Text => *crate::ink::QUOTED,
+            Tint::Number => *crate::ink::NUMBER,
+            Tint::Word | Tint::Head => *crate::ink::LINK,
         });
         at = r.end.max(at);
     }
-    put(at..text.len(), TEXT);
+    put(at..text.len(), *TEXT);
     j
 }
 
@@ -1033,10 +1033,10 @@ fn grid(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, 
                     }
                     sel.cell(b, i, c);
                 }
-                p.hline(ui.clip_rect().x_range(), y + row, Stroke::new(1.0, LINE));
+                p.hline(ui.clip_rect().x_range(), y + row, Stroke::new(1.0, *LINE));
                 for (c, t) in h.rows[i].iter().enumerate().skip(first).take_while(|(c, _)| xs[*c] < vp.right()).filter(|x| !x.1.is_empty()) {
                     let (a, b) = (o.x + xs[c] + 8.0 * z, o.x + xs[c + 1] - 8.0 * z);
-                    let color = if i == 0 { TEXT } else { TEXT.gamma_multiply(0.9) };
+                    let color = if i == 0 { *TEXT } else { TEXT.gamma_multiply(0.9) };
                     if h.right[c] && i > 0 {
                         p.text(pos2(b, y + row / 2.0), Align2::RIGHT_CENTER, t, font.clone(), color);
                     } else {
@@ -1045,29 +1045,29 @@ fn grid(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, 
                 }
             }
             for x in xs.iter().skip(1).filter(|x| **x >= vp.left() && **x <= vp.right()) {
-                p.vline(o.x + x, ui.clip_rect().y_range(), Stroke::new(1.0, LINE));
+                p.vline(o.x + x, ui.clip_rect().y_range(), Stroke::new(1.0, *LINE));
             }
         });
         s.off = out.state.clamped_offset();
     });
     let p = ui.painter();
     let (top, left) = (r.with_max_y(area.top()), r.with_max_x(area.left()));
-    p.rect_filled(top, 0.0, BG2);
-    p.rect_filled(left, 0.0, BG2);
+    p.rect_filled(top, 0.0, *BG2);
+    p.rect_filled(left, 0.0, *BG2);
     let small = sans(11.0 * z);
     let q = p.with_clip_rect(top.with_min_x(area.left()));
     for c in 0..h.widths.len() {
         let x = area.left() + (xs[c] + xs[c + 1]) / 2.0 - seen.left();
         if x > r.left() - 50.0 && x < r.right() + 50.0 {
-            q.text(pos2(x, top.center().y), Align2::CENTER_CENTER, letters(c), small.clone(), DIM);
+            q.text(pos2(x, top.center().y), Align2::CENTER_CENTER, letters(c), small.clone(), *DIM);
         }
     }
     let q = p.with_clip_rect(left.with_min_y(area.top()));
     for i in (seen.top().max(0.0) / row) as usize..((seen.bottom().max(0.0) / row) as usize + 1).min(h.rows.len()) {
-        q.text(pos2(left.right() - 6.0 * z, area.top() + (i as f32 + 0.5) * row - seen.top()), Align2::RIGHT_CENTER, (i + 1).to_string(), small.clone(), DIM);
+        q.text(pos2(left.right() - 6.0 * z, area.top() + (i as f32 + 0.5) * row - seen.top()), Align2::RIGHT_CENTER, (i + 1).to_string(), small.clone(), *DIM);
     }
-    p.hline(r.x_range(), area.top(), Stroke::new(1.0, LINE));
-    p.vline(area.left(), r.y_range(), Stroke::new(1.0, LINE));
+    p.hline(r.x_range(), area.top(), Stroke::new(1.0, *LINE));
+    p.vline(area.left(), r.y_range(), Stroke::new(1.0, *LINE));
 }
 
 fn folder(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug, names: &Names, sum: Option<&Sum>, archive: bool, accent: Color32) {
@@ -1078,11 +1078,11 @@ fn folder(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug
         let row = |ui: &mut egui::Ui, h: f32| ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover()).0;
         let head = |ui: &mut egui::Ui, t: &str| {
             let r = row(ui, 30.0);
-            line(ui.painter(), pos2(left, r.bottom() - 10.0), t, sans(11.5), DIM, w);
+            line(ui.painter(), pos2(left, r.bottom() - 10.0), t, sans(11.5), *DIM, w);
         };
         if let Some(s) = sum {
             let rr = row(ui, 34.0);
-            line(ui.painter(), pos2(left, rr.center().y + 2.0), &format!("{}{}", size(s.bytes), if s.busy { "…" } else { "" }), sans(20.0), TEXT, w);
+            line(ui.painter(), pos2(left, rr.center().y + 2.0), &format!("{}{}", size(s.bytes), if s.busy { "…" } else { "" }), sans(20.0), *TEXT, w);
             let mut t = vec![format!("En total: {} y {}", plural(s.files, "archivo", "archivos"), plural(s.dirs, "subcarpeta", "subcarpetas"))];
             t.push(format!("Aquí mismo: {} y {}", plural(names.total - names.dirs, "archivo", "archivos"), plural(names.dirs, "carpeta", "carpetas")));
             let mut more = Vec::new();
@@ -1098,7 +1098,7 @@ fn folder(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug
             t.push(more.join(", "));
             for t in t.iter().filter(|t| !t.is_empty()) {
                 let r = row(ui, 19.0);
-                line(ui.painter(), pos2(left, r.center().y), t, sans(12.5), DIM, w);
+                line(ui.painter(), pos2(left, r.center().y), t, sans(12.5), *DIM, w);
             }
             let mut k: Vec<(usize, (usize, u64))> = s.kinds.iter().copied().enumerate().filter(|k| k.1 .0 > 0).collect();
             k.sort_by_key(|k| std::cmp::Reverse(k.1 .1));
@@ -1109,27 +1109,27 @@ fn folder(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug
                 let r = row(ui, 24.0);
                 let p = ui.painter();
                 let y = r.top() + 9.0;
-                line(p, pos2(left, y), KINDS[i], sans(12.5), TEXT, 100.0);
-                let g = p.text(pos2(left + w, y), Align2::RIGHT_CENTER, size(b), FontId::monospace(11.5), DIM);
-                p.text(pos2(g.right() - 78.0, y), Align2::RIGHT_CENTER, plural(n, "archivo", "archivos"), sans(12.0), DIM);
+                line(p, pos2(left, y), KINDS[i], sans(12.5), *TEXT, 100.0);
+                let g = p.text(pos2(left + w, y), Align2::RIGHT_CENTER, size(b), FontId::monospace(11.5), *DIM);
+                p.text(pos2(g.right() - 78.0, y), Align2::RIGHT_CENTER, plural(n, "archivo", "archivos"), sans(12.0), *DIM);
                 let bar = Rect::from_min_size(pos2(left, r.top() + 19.0), vec2(w, 2.0));
-                p.rect_filled(bar, 0.0, LINE);
+                p.rect_filled(bar, 0.0, *LINE);
                 p.rect_filled(bar.with_max_x(bar.left() + w * (b as f64 / s.bytes.max(1) as f64) as f32), 0.0, accent);
             }
             if s.big.len() > 1 {
                 head(ui, "Los más grandes");
                 for (b, n) in &s.big {
                     let r = row(ui, 20.0);
-                    ui.painter().text(pos2(left + w, r.center().y), Align2::RIGHT_CENTER, size(*b), FontId::monospace(11.5), DIM);
-                    line(ui.painter(), pos2(left, r.center().y), n, sans(12.5), TEXT, w - 84.0);
+                    ui.painter().text(pos2(left + w, r.center().y), Align2::RIGHT_CENTER, size(*b), FontId::monospace(11.5), *DIM);
+                    line(ui.painter(), pos2(left, r.center().y), n, sans(12.5), *TEXT, w - 84.0);
                 }
             }
             if let (Some(a), Some(b), true) = (&s.newest, &s.oldest, s.files > 1) {
                 for (t, x) in [("Lo último que ha cambiado", a), ("Lo más antiguo", b)] {
                     head(ui, t);
                     let r = row(ui, 20.0);
-                    ui.painter().text(pos2(left + w, r.center().y), Align2::RIGHT_CENTER, date(Some(x.0)), FontId::monospace(11.5), DIM);
-                    line(ui.painter(), pos2(left, r.center().y), &x.1, sans(12.5), TEXT, w - 130.0);
+                    ui.painter().text(pos2(left + w, r.center().y), Align2::RIGHT_CENTER, date(Some(x.0)), FontId::monospace(11.5), *DIM);
+                    line(ui.painter(), pos2(left, r.center().y), &x.1, sans(12.5), *TEXT, w - 130.0);
                 }
             }
             if names.total > 0 {
@@ -1140,7 +1140,7 @@ fn folder(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug
         }
         if names.total == 0 {
             let r = row(ui, 24.0);
-            line(ui.painter(), pos2(left, r.center().y), if archive { "No lleva nada dentro" } else { "Carpeta vacía" }, sans(12.5), DIM, w);
+            line(ui.painter(), pos2(left, r.center().y), if archive { "No lleva nada dentro" } else { "Carpeta vacía" }, sans(12.5), *DIM, w);
         }
         const H: f32 = 20.0;
         let all = row(ui, names.list.len() as f32 * H);
@@ -1149,11 +1149,11 @@ fn folder(ui: &mut egui::Ui, r: Rect, id: impl std::hash::Hash + std::fmt::Debug
         for (i, (n, dir)) in names.list.iter().enumerate().skip(from).take((see.height() / H) as usize + 2) {
             let y = all.top() + (i as f32 + 0.5) * H;
             icon(ui.painter(), pos2(left + 8.0, y), *dir, accent);
-            line(ui.painter(), pos2(left + 24.0, y), n, sans(12.5), TEXT, w - 26.0);
+            line(ui.painter(), pos2(left + 24.0, y), n, sans(12.5), *TEXT, w - 26.0);
         }
         if names.total > names.list.len() {
             let r = row(ui, 26.0);
-            line(ui.painter(), pos2(left, r.center().y), &format!("Y {} más", names.total - names.list.len()), sans(12.0), DIM, w);
+            line(ui.painter(), pos2(left, r.center().y), &format!("Y {} más", names.total - names.list.len()), sans(12.0), *DIM, w);
         }
     });
 }

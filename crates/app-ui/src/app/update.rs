@@ -179,7 +179,7 @@ impl App {
         let cross = |ui: &mut egui::Ui, what: &str| {
             let b = Rect::from_center_size(pos2(right - 8.0, y), vec2(16.0, r.height()));
             let x = ui.interact(b, ui.scope_id().with("apartar"), Sense::click());
-            let c = if x.hovered() { TEXT } else { DIM };
+            let c = if x.hovered() { *TEXT } else { *DIM };
             for d in [1.0, -1.0] {
                 p.line_segment([b.center() + vec2(-3.5, -3.5 * d), b.center() + vec2(3.5, 3.5 * d)], Stroke::new(1.3, c));
             }
@@ -192,9 +192,9 @@ impl App {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
             let part = w.done.load(Relaxed) as f32 / self.update.new.as_ref().map_or(1, |n| n.size.max(1)) as f32;
             let bar = Rect::from_min_size(pos2(right - 130.0, y - 4.0), vec2(110.0, 8.0));
-            p.rect_filled(bar, 0.0, TRAIL);
+            p.rect_filled(bar, 0.0, *TRAIL);
             p.rect_filled(bar.with_max_x(bar.left() + bar.width() * part.min(1.0)), 0.0, accent);
-            return p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, format!("Actualización, {:.0} %", part * 100.0), sans(12.5), TEXT).left() - 14.0;
+            return p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, format!("Actualización, {:.0} %", part * 100.0), sans(12.5), *TEXT).left() - 14.0;
         }
         let (text, button) = match (&self.update.ready, &self.update.new) {
             (Some(_), _) => ("La versión nueva está puesta".to_string(), "Reiniciar"),
@@ -208,18 +208,18 @@ impl App {
             }
             x -= 22.0;
         }
-        let g = p.layout_no_wrap(button.into(), sans(12.5), TEXT);
+        let g = p.layout_no_wrap(button.into(), sans(12.5), *TEXT);
         let b = Rect::from_min_max(pos2(x - g.size().x - 18.0, r.top() + 3.0), pos2(x, r.bottom() - 2.0));
         let hit = ui.interact(b, ui.scope_id().with("actualizar"), Sense::click()).on_hover_text("Descarga la versión nueva, la comprueba y vuelve a abrir DOCFiles con tus pestañas");
-        p.rect_filled(b, 0.0, if hit.hovered() { HOVER } else { accent.gamma_multiply(0.45) });
+        p.rect_filled(b, 0.0, if hit.hovered() { *HOVER } else { accent.gamma_multiply(0.45) });
         p.rect_stroke(b, 0.0, Stroke::new(1.0, accent), egui::StrokeKind::Inside);
-        p.galley(pos2(b.left() + 9.0, y - g.size().y / 2.0), g, TEXT);
+        p.galley(pos2(b.left() + 9.0, y - g.size().y / 2.0), g, *TEXT);
         if hit.clicked() {
             self.update_now();
         }
-        let g = p.layout_no_wrap(text, sans(12.5), TEXT);
+        let g = p.layout_no_wrap(text, sans(12.5), *TEXT);
         let t = Rect::from_min_size(pos2(b.left() - 10.0 - g.size().x, r.top()), vec2(g.size().x, r.height()));
-        p.galley(pos2(t.left(), y - g.size().y / 2.0), g, TEXT);
+        p.galley(pos2(t.left(), y - g.size().y / 2.0), g, *TEXT);
         // El texto lleva a lo que trae.
         if self.update.new.is_some() {
             let hit = ui.interact(t, ui.scope_id().with("novedades"), Sense::click()).on_hover_text("Ver las novedades");

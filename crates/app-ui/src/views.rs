@@ -185,12 +185,12 @@ impl App {
             let r = if area.width() > 520.0 {
                 let r = area.with_min_x((area.right() - (area.width() * 0.36).clamp(240.0, 520.0)).round());
                 area.max.x = r.left();
-                ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, LINE));
+                ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, *LINE));
                 r.with_min_x(r.left() + 1.0)
             } else {
                 let r = area.with_min_y((area.bottom() - area.height() * 0.42).round());
                 area.max.y = r.top();
-                ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, LINE));
+                ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, *LINE));
                 r.with_min_y(r.top() + 1.0)
             };
             let c = self.layout.group(side).tab().col();
@@ -240,8 +240,8 @@ impl App {
                 wide[i] = *w;
             }
             let p = ui.painter().with_clip_rect(h);
-            p.rect_filled(h, 0.0, BG2);
-            p.hline(h.x_range(), h.bottom() - 0.5, Stroke::new(1.0, LINE));
+            p.rect_filled(h, 0.0, *BG2);
+            p.hline(h.x_range(), h.bottom() - 0.5, Stroke::new(1.0, *LINE));
             let mut x = h.right() - wide.iter().sum::<f32>();
             let mut parts = vec![(Rect::from_min_max(h.min, pos2(x, h.bottom())), SortBy::Name, "Nombre", None)];
             for (i, (by, name)) in [(SortBy::Size, "Tamaño"), (SortBy::Date, "Modificado"), (SortBy::Type, "Tipo")].into_iter().enumerate().filter(|(i, _)| wide[*i] > 0.0) {
@@ -251,10 +251,10 @@ impl App {
             for (r, by, name, i) in parts {
                 let resp = ui.interact(r, ui.scope_id().with(("cabecera", side, name)), Sense::click());
                 if resp.hovered() {
-                    p.rect_filled(r.with_max_y(r.bottom() - 1.0), 0.0, HOVER);
+                    p.rect_filled(r.with_max_y(r.bottom() - 1.0), 0.0, *HOVER);
                 }
                 let on = view.by == by;
-                let (w, _) = line(&p, pos2(r.left() + 10.0, r.center().y), name, sans(12.0), if on { TEXT } else { DIM }, r.width() - 26.0);
+                let (w, _) = line(&p, pos2(r.left() + 10.0, r.center().y), name, sans(12.0), if on { *TEXT } else { *DIM }, r.width() - 26.0);
                 if on {
                     let (c, d) = (pos2(r.left() + 19.0 + w, r.center().y), if view.desc { 1.0 } else { -1.0 });
                     p.add(Shape::line(vec![c + vec2(-3.5, -1.8 * d), c + vec2(0.0, 1.8 * d), c + vec2(3.5, -1.8 * d)], Stroke::new(1.3, accent)));
@@ -263,7 +263,7 @@ impl App {
                     self.cmds.push(Cmd::Sort(by));
                 }
                 let Some(i) = i else { continue };
-                p.vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, LINE));
+                p.vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, *LINE));
                 let edge = Rect::from_min_max(pos2(r.left() - 3.0, r.top()), pos2(r.left() + 3.0, r.bottom()));
                 let d = ui.interact(edge, ui.scope_id().with(("ancho", side, name)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
                 if d.dragged() {
@@ -404,12 +404,12 @@ impl App {
                 let p = ui.painter().with_clip_rect(clip);
                 let back = if mode == Mode::Icons { rr.shrink(2.0) } else { rr };
                 if mode == Mode::Detail && self.prefs.filas_alternas && i % 2 == 1 {
-                    p.rect_filled(rr, 0.0, crate::view::ODD);
+                    p.rect_filled(rr, 0.0, *crate::view::ODD);
                 }
                 if sel {
-                    p.rect_filled(back, 0.0, if focused { accent.gamma_multiply(0.45) } else { TRAIL });
+                    p.rect_filled(back, 0.0, if focused { accent.gamma_multiply(0.45) } else { *TRAIL });
                 } else if resp.hovered() && !busy {
-                    p.rect_filled(back, 0.0, HOVER);
+                    p.rect_filled(back, 0.0, *HOVER);
                 }
                 if focused && col.cursor == Some(i) {
                     self.menu_at = Some(if mode == Mode::Icons { rr.center() } else { rr.left_bottom() + vec2(36.0, 2.0) });
@@ -420,7 +420,7 @@ impl App {
                 let label = e.label();
                 let path = join(&col.dir, &e.name);
                 let gone = !self.cut.is_empty() && self.cut.contains(&path);
-                let color = if gone { DIM.gamma_multiply(0.7) } else { TEXT };
+                let color = if gone { DIM.gamma_multiply(0.7) } else { *TEXT };
                 let editing = self.input.as_ref().is_some_and(|x| x.col == col_id && x.from.as_ref() == Some(&e.name));
                 let mut cut = false;
                 // Hasta donde llega lo que se arrastra: el icono y el nombre.
@@ -457,7 +457,7 @@ impl App {
                         let b = Rect::from_min_size(pos2(x, rr.top()), vec2(16.0 * k, rr.height()));
                         if e.dir {
                             let hit = ui.interact(b.intersect(clip), ui.scope_id().with(("desplegar", i)), Sense::click());
-                            let (c, s) = (b.center(), Stroke::new(1.4, if hit.hovered() { TEXT } else { DIM }));
+                            let (c, s) = (b.center(), Stroke::new(1.4, if hit.hovered() { *TEXT } else { *DIM }));
                             let v = if col.is_open(i) { [vec2(-4.0, -2.0), vec2(0.0, 2.5), vec2(4.0, -2.0)] } else { [vec2(-2.0, -4.0), vec2(2.5, 0.0), vec2(-2.0, 4.0)] };
                             p.add(Shape::line(v.iter().map(|v| c + *v * k).collect(), s));
                             if hit.clicked() {
@@ -483,16 +483,16 @@ impl App {
                         let mut a = end;
                         if wide[0] > 0.0 {
                             if !e.dir {
-                                p.text(pos2(a + wide[0] - 12.0, y), Align2::RIGHT_CENTER, size(e.size), small.clone(), DIM);
+                                p.text(pos2(a + wide[0] - 12.0, y), Align2::RIGHT_CENTER, size(e.size), small.clone(), *DIM);
                             }
                             a += wide[0];
                         }
                         if wide[1] > 0.0 {
-                            line(&p, pos2(a + 10.0, y), &date(e.modified), small.clone(), DIM, wide[1] - 14.0);
+                            line(&p, pos2(a + 10.0, y), &date(e.modified), small.clone(), *DIM, wide[1] - 14.0);
                             a += wide[1];
                         }
                         if wide[2] > 0.0 {
-                            line(&p, pos2(a + 10.0, y), &e.kind(), sans(fs * 0.92), DIM, wide[2] - 14.0);
+                            line(&p, pos2(a + 10.0, y), &e.kind(), sans(fs * 0.92), *DIM, wide[2] - 14.0);
                         }
                     }
                 }
@@ -517,7 +517,7 @@ impl App {
                 icons.draw(&p, at, pic, i, gone);
             }
             if let Some(r) = rename {
-                ui.painter().rect_filled(r, 0.0, BG);
+                ui.painter().rect_filled(r, 0.0, *BG);
                 input_box(ui, r, &mut self.input, &mut self.cmds, "");
             }
             if let Some(b) = band {

@@ -65,6 +65,8 @@ pub enum Tool {
     Show,
     All,
     Undo,
+    Invert,
+    Theme,
     // Los demas de la barra.
     SearchIn,
     Pin,
@@ -178,7 +180,7 @@ impl Icons {
 fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
     let k = r.width() / 22.0;
     let c = r.center();
-    let color = if fade { DIM.gamma_multiply(0.4) } else if matches!(i, Icon::Tool(_)) { TEXT } else { DIM };
+    let color = if fade { DIM.gamma_multiply(0.4) } else if matches!(i, Icon::Tool(_)) { *TEXT } else { *DIM };
     let s = Stroke::new((1.4 * k).clamp(1.0, 2.5), color);
     let line = |v: &[(f32, f32)]| p.add(Shape::line(v.iter().map(|(x, y)| c + vec2(*x, *y) * k).collect(), s));
     let folder = || {
@@ -343,6 +345,14 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                 p.rect_stroke(Rect::from_center_size(c, vec2(15.0, 15.0) * k), 0.0, s, StrokeKind::Inside);
                 line(&[(-4.0, 0.0), (-1.0, 3.5), (4.5, -3.5)]);
             }
+            Tool::Invert => {
+                p.rect_stroke(Rect::from_center_size(c, vec2(15.0, 15.0) * k), 0.0, s, StrokeKind::Inside);
+                p.add(Shape::convex_polygon(vec![c + vec2(-7.5, 7.5) * k, c + vec2(7.5, -7.5) * k, c + vec2(7.5, 7.5) * k], color, Stroke::NONE));
+            }
+            Tool::Theme => {
+                p.circle_stroke(c, 7.0 * k, s);
+                p.add(Shape::convex_polygon((0..=16).map(|i| (i as f32 / 16.0 * std::f32::consts::PI).sin_cos()).map(|(x, y)| c + vec2(x, -y) * 7.0 * k).collect(), color, Stroke::NONE));
+            }
             Tool::Undo => {
                 line(&[(-3.0, -7.5), (-7.5, -3.0), (-3.0, 1.5)]);
                 line(&[(-7.5, -3.0), (3.0, -3.0), (6.5, -1.0), (7.5, 2.0), (6.5, 5.0), (3.0, 7.0), (-2.0, 7.0)]);
@@ -504,6 +514,8 @@ impl Source {
                 Tool::Show => &["document-open-folder", "folder-open"],
                 Tool::All => &["edit-select-all"],
                 Tool::Undo => &["edit-undo"],
+                Tool::Invert => &["edit-select-invert"],
+                Tool::Theme => &[],
                 // En los temas no hay uno para buscar en otro sitio: el propio, que se distingue del de buscar.
                 Tool::SearchIn => &[],
                 Tool::Pin => &["window-pin", "pin"],
@@ -532,13 +544,13 @@ impl Source {
     }
 }
 
-/// Los iconos de un solo color de KDE dicen de que color es cada parte, para ponerlos del tono de la ventana. Aqui el fondo es siempre oscuro.
+/// Los iconos de un solo color de KDE dicen de que color es cada parte, para ponerlos del tono de la ventana.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn tint(svg: &str, [high, accent]: [Color32; 2]) -> String {
     let Some(at) = svg.find("current-color-scheme") else { return svg.into() };
     let Some((a, z)) = svg[at..].find('>').map(|i| at + i + 1).and_then(|a| Some((a, a + svg[a..].find("</style>")?))) else { return svg.into() };
     let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
-    let style: String = [("Text", hex(TEXT)), ("ButtonText", hex(TEXT)), ("ViewText", hex(TEXT)), ("Background", "#18181b".into()), ("ViewBackground", "#121214".into()), ("Highlight", hex(high)), ("ButtonFocus", hex(accent)), ("Accent", hex(accent)), ("NegativeText", "#f87171".into()), ("NeutralText", "#fbbf24".into()), ("PositiveText", "#4ade80".into())]
+    let style: String = [("Text", hex(*TEXT)), ("ButtonText", hex(*TEXT)), ("ViewText", hex(*TEXT)), ("Background", hex(*crate::ink::BG2)), ("ViewBackground", hex(*crate::ink::BG)), ("Highlight", hex(high)), ("ButtonFocus", hex(accent)), ("Accent", hex(accent)), ("NegativeText", hex(*crate::ink::RED)), ("NeutralText", hex(*crate::ink::AMBER)), ("PositiveText", hex(*crate::ink::GREEN))]
         .iter()
         .map(|(n, c)| format!(".ColorScheme-{n}{{color:{c};}}"))
         .collect();

@@ -35,6 +35,7 @@ impl App {
             servidores: self.servers.clone(),
             bandeja: self.shelf.clone(),
             bandeja_abierta: self.shelf_open,
+            bandeja_sola: self.shelf_auto,
             programas: self.programs.clone(),
             vistas: self.loader.views.seen.iter().map(|(d, m)| FolderView { carpeta: d.clone(), vista: *m }).collect(),
             paneles,

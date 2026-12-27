@@ -95,8 +95,8 @@ impl App {
     }
 
     pub fn sidebar(&mut self, ui: &mut egui::Ui, r: Rect) {
-        ui.painter().rect_filled(r, 0.0, BG2);
-        ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, LINE));
+        ui.painter().rect_filled(r, 0.0, *BG2);
+        ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, *LINE));
         let accent = self.cfg.accent;
         let (focus, here) = (self.focus, self.tab().dir().to_path_buf());
         let area = r.with_max_x(r.right() - 1.0);
@@ -120,7 +120,7 @@ impl App {
                     let p = ui.painter().clone();
                     let c = pos2(h.left() + 12.0, h.center().y + 3.0);
                     let d = if *shut { [vec2(-1.5, -3.5), vec2(2.0, 0.0), vec2(-1.5, 3.5)] } else { [vec2(-3.5, -1.5), vec2(0.0, 2.0), vec2(3.5, -1.5)] };
-                    let color = if head.hovered() { TEXT } else { DIM };
+                    let color = if head.hovered() { *TEXT } else { *DIM };
                     p.add(egui::Shape::line(d.map(|d| c + d).to_vec(), Stroke::new(1.2, color)));
                     line(&p, pos2(h.left() + 22.0, c.y), name, sans(11.5), color, h.width() - 26.0);
                     if head.clicked() {
@@ -143,7 +143,7 @@ impl App {
                         let (g, _) = ui.allocate_exact_size(vec2(ui.available_width(), if entries.is_empty() { 26.0 } else { 6.0 }), Sense::hover());
                         self.slots.push((g.expand2(vec2(0.0, 2.0)).intersect(area), end));
                         if entries.is_empty() {
-                            line(ui.painter(), pos2(g.left() + 22.0, g.center().y), "Arrastra aquí una carpeta", sans(12.5), DIM, g.width() - 26.0);
+                            line(ui.painter(), pos2(g.left() + 22.0, g.center().y), "Arrastra aquí una carpeta", sans(12.5), *DIM, g.width() - 26.0);
                         }
                     }
                     let more = match *id {
@@ -154,9 +154,9 @@ impl App {
                     if let Some((t, a)) = more {
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
                         if resp.hovered() {
-                            ui.painter().rect_filled(r, 0.0, HOVER);
+                            ui.painter().rect_filled(r, 0.0, *HOVER);
                         }
-                        line(ui.painter(), pos2(r.left() + is + 18.0, r.center().y), t, sans(12.5), if resp.hovered() { TEXT } else { DIM }, r.width() - is - 24.0);
+                        line(ui.painter(), pos2(r.left() + is + 18.0, r.center().y), t, sans(12.5), if resp.hovered() { *TEXT } else { *DIM }, r.width() - is - 24.0);
                         if resp.clicked() {
                             self.cmds.push(Cmd::Do(a));
                         }
@@ -197,7 +197,7 @@ impl App {
         if here == e.path {
             p.rect_filled(r, 0.0, accent.gamma_multiply(0.45));
         } else if resp.hovered() {
-            p.rect_filled(r, 0.0, HOVER);
+            p.rect_filled(r, 0.0, *HOVER);
         }
         let y = r.top() + h / 2.0;
         // Una particion sin montar.
@@ -216,12 +216,12 @@ impl App {
             }
             return;
         }
-        let (_, cut) = line(&p, pos2(x, y), &e.name, sans(13.0), if off { DIM } else { TEXT }, r.right() - x - 6.0);
+        let (_, cut) = line(&p, pos2(x, y), &e.name, sans(13.0), if off { *DIM } else { *TEXT }, r.right() - x - 6.0);
         if let Some((free, total)) = used {
             let b = Rect::from_min_max(pos2(x, r.top() + h), pos2(r.right() - 12.0, r.top() + h + 3.0));
-            p.rect_filled(b, 0.0, LINE);
+            p.rect_filled(b, 0.0, *LINE);
             let f = 1.0 - free as f32 / total as f32;
-            p.rect_filled(b.with_max_x(b.left() + b.width() * f), 0.0, if f > 0.9 { crate::panels::RED } else { accent });
+            p.rect_filled(b.with_max_x(b.left() + b.width() * f), 0.0, if f > 0.9 { *crate::panels::RED } else { accent });
         }
         #[cfg(target_os = "linux")]
         if off {

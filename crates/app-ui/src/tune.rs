@@ -287,14 +287,14 @@ impl App {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
-            p.rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
-            line(&p, pos2(r.left() + 14.0, r.top() + 17.0), title, sans(13.5), TEXT, r.width() / 2.0);
-            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, hint, sans(12.0), DIM);
+            p.rect(r, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
+            line(&p, pos2(r.left() + 14.0, r.top() + 17.0), title, sans(13.5), *TEXT, r.width() / 2.0);
+            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, hint, sans(12.0), *DIM);
             if let What::Keys { text, .. } = &t.what {
                 let b = Rect::from_min_size(r.min + vec2(12.0, 34.0), vec2(r.width() - 24.0, 26.0));
-                p.rect(b, 0.0, BG, Stroke::new(1.0, LINE), StrokeKind::Inside);
+                p.rect(b, 0.0, *BG, Stroke::new(1.0, *LINE), StrokeKind::Inside);
                 let empty = text.is_empty();
-                line(&p, pos2(b.left() + 8.0, b.center().y), if empty { "Nombre de la acción o atajo" } else { text }, sans(13.0), if empty { DIM } else { TEXT }, b.width() - 16.0);
+                line(&p, pos2(b.left() + 8.0, b.center().y), if empty { "Nombre de la acción o atajo" } else { text }, sans(13.0), if empty { *DIM } else { *TEXT }, b.width() - 16.0);
             }
             let list = Rect::from_min_max(pos2(r.left(), r.top() + top), pos2(r.right(), r.bottom() - foot));
             ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
@@ -310,16 +310,16 @@ impl App {
                                 ui.scroll_to_rect(rr, None);
                             }
                         } else if resp.hovered() {
-                            p.rect_filled(rr, 0.0, HOVER);
+                            p.rect_filled(rr, 0.0, *HOVER);
                         }
                         let p = ui.painter();
                         let (y, mut x) = (rr.center().y, rr.left() + 14.0);
                         if let Some(on) = l.on {
                             let b = Rect::from_center_size(pos2(x + 7.0, y), vec2(14.0, 14.0));
-                            p.rect(b, 0.0, if on { accent } else { BG }, Stroke::new(1.0, if on { accent } else { DIM }), StrokeKind::Inside);
+                            p.rect(b, 0.0, if on { accent } else { *BG }, Stroke::new(1.0, if on { accent } else { *DIM }), StrokeKind::Inside);
                             if on {
                                 let c = b.center();
-                                p.add(egui::Shape::line(vec![c + vec2(-3.5, 0.0), c + vec2(-1.0, 3.0), c + vec2(4.0, -3.0)], Stroke::new(1.6, TEXT)));
+                                p.add(egui::Shape::line(vec![c + vec2(-3.5, 0.0), c + vec2(-1.0, 3.0), c + vec2(4.0, -3.0)], Stroke::new(1.6, *TEXT)));
                             }
                             x += 26.0;
                         }
@@ -327,19 +327,19 @@ impl App {
                             self.icons.draw(p, pos2(x + 8.0, y), 16.0, ic.clone(), false);
                             x += 26.0;
                         }
-                        let (mut end, mut color) = (l.end.clone(), if l.own { accent } else { DIM });
+                        let (mut end, mut color) = (l.end.clone(), if l.own { accent } else { *DIM });
                         if let What::Keys { wait, clash, .. } = &t.what {
                             if i == t.sel && wait.is_some() {
-                                (end, color) = ("Pulsa las teclas…   Esc: dejarlo".into(), TEXT);
+                                (end, color) = ("Pulsa las teclas…   Esc: dejarlo".into(), *TEXT);
                             } else if let Some((k, o, _)) = clash.as_ref().filter(|_| i == t.sel) {
                                 let o = ACTIONS.iter().find(|a| a.0 == *o).unwrap().3;
-                                (end, color) = (format!("{} es de «{o}».   Intro: quitárselo   Esc: dejarlo", shown(*k)), TEXT);
+                                (end, color) = (format!("{} es de «{o}».   Intro: quitárselo   Esc: dejarlo", shown(*k)), *TEXT);
                             } else if end.is_empty() {
                                 end = "sin atajo".into();
                             }
                         }
                         let g = p.text(pos2(rr.right() - 16.0, y), Align2::RIGHT_CENTER, end, sans(12.5), color);
-                        line(p, pos2(x, y), &l.text, sans(13.0), TEXT, g.left() - x - 12.0);
+                        line(p, pos2(x, y), &l.text, sans(13.0), *TEXT, g.left() - x - 12.0);
                         if resp.clicked() {
                             click = Some(i);
                         }
@@ -348,16 +348,16 @@ impl App {
             });
             if let What::Keys { no, .. } = &t.what {
                 let f = r.with_min_y(r.bottom() - foot);
-                p.hline(f.x_range(), f.top() + 0.5, Stroke::new(1.0, LINE));
+                p.hline(f.x_range(), f.top() + 0.5, Stroke::new(1.0, *LINE));
                 if let Some(s) = no {
-                    line(&p, pos2(f.left() + 14.0, f.center().y), s, sans(12.5), TEXT, f.width() - 28.0);
+                    line(&p, pos2(f.left() + 14.0, f.center().y), s, sans(12.5), *TEXT, f.width() - 28.0);
                 } else {
                     let mut x = f.left() + 6.0;
                     for (k, s) in [(Key::Enter, "Cambiar (Intro)"), (Key::Insert, "Añadir otro (Insert)"), (Key::Delete, "Dejar sin atajo (Supr)"), (Key::F5, "El de siempre (F5)")] {
-                        let w = p.layout_no_wrap(s.into(), sans(12.5), DIM).size().x + 20.0;
+                        let w = p.layout_no_wrap(s.into(), sans(12.5), *DIM).size().x + 20.0;
                         let b = Rect::from_min_size(pos2(x, f.top() + 5.0), vec2(w, f.height() - 9.0));
                         let resp = ui.interact(b, ui.scope_id().with(s), Sense::click());
-                        p.text(b.center(), Align2::CENTER_CENTER, s, sans(12.5), if resp.hovered() { TEXT } else { DIM });
+                        p.text(b.center(), Align2::CENTER_CENTER, s, sans(12.5), if resp.hovered() { *TEXT } else { *DIM });
                         if resp.clicked() {
                             act = Some(k);
                         }

@@ -116,7 +116,7 @@ impl Sel {
                 i = end + usize::from(r.ends_with_newline);
             }
         }
-        p.galley(at, g.clone(), TEXT);
+        p.galley(at, g.clone(), *TEXT);
         self.seen.push(Piece { key, r: Rect::from_min_size(at, g.size()), kind: Kind::Text(g) });
     }
     /// Las palabras de una pagina, encima de su imagen.

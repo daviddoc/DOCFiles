@@ -52,16 +52,16 @@ impl App {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter().clone();
-            p.rect(r, 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
-            line(&p, pos2(r.left() + 14.0, r.top() + 18.0), &format!("DOCFiles {}: licencias", platform::update::text()), sans(13.5), TEXT, 400.0);
-            p.text(pos2(r.right() - 14.0, r.top() + 18.0), Align2::RIGHT_CENTER, "Esc: cerrar", sans(12.0), DIM);
+            p.rect(r, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Outside);
+            line(&p, pos2(r.left() + 14.0, r.top() + 18.0), &format!("DOCFiles {}: licencias", platform::update::text()), sans(13.5), *TEXT, 400.0);
+            p.text(pos2(r.right() - 14.0, r.top() + 18.0), Align2::RIGHT_CENTER, "Esc: cerrar", sans(12.0), *DIM);
             let p = p.with_clip_rect(list);
             let first = (a.off / ROW) as usize;
             for (i, l) in a.lines.iter().enumerate().skip(first).take((list.height() / ROW) as usize + 2) {
-                p.text(pos2(list.left(), list.top() + i as f32 * ROW - a.off), Align2::LEFT_TOP, l, egui::FontId::monospace(11.5), TEXT);
+                p.text(pos2(list.left(), list.top() + i as f32 * ROW - a.off), Align2::LEFT_TOP, l, egui::FontId::monospace(11.5), *TEXT);
             }
             let bar = Rect::from_min_size(pos2(r.right() - 6.0, list.top() + a.off / all * list.height()), vec2(4.0, (list.height() / all * list.height()).max(20.0)));
-            p.rect_filled(bar, 0.0, DIM);
+            p.rect_filled(bar, 0.0, *DIM);
         });
         if !close {
             self.about = Some(a);

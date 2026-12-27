@@ -624,7 +624,7 @@ impl App {
             let has = l.rows.iter().any(|r| r.icon.is_some() || r.on);
             let left = if has { 34.0 } else { 14.0 };
             let wide = l.rows.iter().map(|r| {
-                let w = |t: &str, s: f32| if t.is_empty() { 0.0 } else { p.layout_no_wrap(t.into(), sans(s), TEXT).size().x };
+                let w = |t: &str, s: f32| if t.is_empty() { 0.0 } else { p.layout_no_wrap(t.into(), sans(s), *TEXT).size().x };
                 left + w(&r.text, 13.0) + 30.0 + w(&r.key, 11.5)
             });
             let w = wide.fold(170.0, f32::max).min(420.0).round();
@@ -638,7 +638,7 @@ impl App {
                 ui.set_clip_rect(r.expand(5.0));
                 ui.allocate_rect(r, Sense::click_and_drag());
                 let p = ui.painter().clone();
-                p.rect(r.expand(4.0), 0.0, BG2, Stroke::new(1.0, accent), StrokeKind::Inside);
+                p.rect(r.expand(4.0), 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Inside);
                 if all > h && pos.is_some_and(|p| r.contains(p)) {
                     l.off -= ui.input(|i| i.smooth_scroll_delta().y);
                 }
@@ -658,11 +658,11 @@ impl App {
                         continue;
                     }
                     if matches!(row.what, What::Line) {
-                        p.hline(rr.x_range(), rr.center().y.round() + 0.5, Stroke::new(1.0, LINE));
+                        p.hline(rr.x_range(), rr.center().y.round() + 0.5, Stroke::new(1.0, *LINE));
                         continue;
                     }
                     if matches!(row.what, What::Say) {
-                        line(&p, pos2(rr.left() + 12.0, rr.center().y), &row.text, sans(12.5), DIM, w - 20.0);
+                        line(&p, pos2(rr.left() + 12.0, rr.center().y), &row.text, sans(12.5), *DIM, w - 20.0);
                         continue;
                     }
                     let resp = ui.interact(rr.intersect(r), ui.scope_id().with(i), Sense::click());
@@ -676,21 +676,21 @@ impl App {
                     if l.sel == Some(i) {
                         p.rect_filled(rr, 0.0, accent.gamma_multiply(0.45));
                     } else if resp.hovered() {
-                        p.rect_filled(rr, 0.0, HOVER);
+                        p.rect_filled(rr, 0.0, *HOVER);
                     }
                     let c = rr.center().y;
                     if let Some(ic) = row.icon.as_ref().filter(|_| !row.on) {
                         icons.draw(&p, pos2(rr.left() + 18.0, c), 16.0, ic.clone(), false);
                     } else if row.on {
                         let b = pos2(rr.left() + 18.0, c);
-                        p.add(egui::Shape::line(vec![b + vec2(-4.0, 0.0), b + vec2(-1.0, 3.5), b + vec2(5.0, -3.5)], Stroke::new(1.6, TEXT)));
+                        p.add(egui::Shape::line(vec![b + vec2(-4.0, 0.0), b + vec2(-1.0, 3.5), b + vec2(5.0, -3.5)], Stroke::new(1.6, *TEXT)));
                     }
-                    line(&p, pos2(rr.left() + left, c), &row.text, sans(13.0), TEXT, w - left - 24.0);
+                    line(&p, pos2(rr.left() + left, c), &row.text, sans(13.0), *TEXT, w - left - 24.0);
                     if matches!(row.what, What::Sub(_)) {
                         let a = pos2(rr.right() - 12.0, c);
-                        p.add(egui::Shape::line(vec![a + vec2(-2.0, -4.0), a + vec2(2.0, 0.0), a + vec2(-2.0, 4.0)], Stroke::new(1.3, DIM)));
+                        p.add(egui::Shape::line(vec![a + vec2(-2.0, -4.0), a + vec2(2.0, 0.0), a + vec2(-2.0, 4.0)], Stroke::new(1.3, *DIM)));
                     } else {
-                        p.text(pos2(rr.right() - 10.0, c), Align2::RIGHT_CENTER, &row.key, sans(11.5), DIM);
+                        p.text(pos2(rr.right() - 10.0, c), Align2::RIGHT_CENTER, &row.key, sans(11.5), *DIM);
                     }
                     if resp.clicked() {
                         l.sel = Some(i);

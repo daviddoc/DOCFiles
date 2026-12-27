@@ -534,6 +534,11 @@ impl Bus {
             _ => Message::read(&mut self.s).map(Some),
         }
     }
+    /// Manda una señal, y espera a que el bus la tenga: cerrando antes, podria perderse.
+    pub fn tell(&mut self, m: &Message) -> Result<()> {
+        self.out.send(m)?;
+        self.dbus("GetId", Vec::new()).map(drop)
+    }
     /// Pregunta algo y espera la respuesta. Lo demas que llegue se guarda para `next`.
     pub fn ask(&mut self, m: &Message) -> Result<Vec<Value>> {
         let n = self.out.send(m)?;
