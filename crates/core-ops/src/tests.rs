@@ -730,6 +730,9 @@ fn repetidos() {
     for (p, v) in [("a/uno.bin", big(1)), ("a/sub/hondo/otro nombre.dat", big(1)), ("b/copia.bin", big(1)), ("a/casi.bin", big(2)), ("a/x.txt", b"hola".into()), ("a/sub/y.txt", b"hola".into()), ("a/z.txt", b"aloh".into()), ("a/vacio1", vec![]), ("a/vacio2", vec![]), ("a/.oculta/uno.bin", big(1))] {
         fs::write(t.at(p), v).unwrap();
     }
+    // En Windows no basta con el punto.
+    #[cfg(windows)]
+    assert!(std::process::Command::new("attrib").arg("+h").arg(t.at("a/.oculta")).status().unwrap().success());
     // Otro nombre del mismo archivo no es una copia.
     fs::hard_link(t.at("a/casi.bin"), t.at("a/casi enlace.bin")).unwrap();
     #[cfg(unix)]
