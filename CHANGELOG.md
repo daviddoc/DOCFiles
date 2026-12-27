@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.17.0] - 2026-12-27
+
 ### Nuevas funcionalidades
 
 - **Buscador de archivos duplicados.** Encuentra los que tienen exactamente lo mismo dentro, aunque se llamen distinto, en una carpeta o entre dos pestañas, con sus subcarpetas. Tiene su botón a la derecha de la barra. Tú marcas lo que sobra, y de cada grupo se queda siempre al menos una copia.
