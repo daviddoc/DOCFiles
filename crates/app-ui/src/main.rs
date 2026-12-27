@@ -37,6 +37,7 @@ mod start;
 mod sync;
 mod tab;
 mod tune;
+mod units;
 mod view;
 mod views;
 

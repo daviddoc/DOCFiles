@@ -348,9 +348,7 @@ impl App {
                 if !mount && !old.as_os_str().is_empty() {
                     // Que no seamos nosotros quienes lo tienen abierto.
                     self.quick = false;
-                    let home = platform::places().into_iter().next().map_or_else(|| "/".into(), |p| p.path);
-                    let l = &self.loader;
-                    self.layout.tabs_mut().filter(|t| t.dir().starts_with(&old)).for_each(|t| t.go(&home, &home, l));
+                    self.vanish(&old, None);
                 }
                 self.note(if mount { "Montando…" } else { "Terminando de escribir y soltando…" });
                 let (tx, ctx, side) = (self.tx.clone(), self.ctx.clone(), self.focus);
@@ -454,6 +452,11 @@ impl App {
                         self.focus = 0;
                     }
                 }
+            }
+            Cmd::Retry(side) => self.retry(side),
+            Cmd::Leave(side) => {
+                let i = self.layout.group(side).active;
+                self.shut(side, i);
             }
             Cmd::Pin(side, i) => self.layout.group(side).toggle_pin(i),
             Cmd::Sort(by) => {

@@ -29,7 +29,8 @@ Ir 'mtp:/Galaxy de David/Almacenamiento interno/DCIM/Camera'; Pulsar '^1' 3
 Foto
 Pulsar '^a'; Pulsar '^c'; Ir "$here"; Pulsar '^v' 4
 Comprobar 'Copiar fotos del teléfono' ((Get-ChildItem $here -Filter *.jpg).Count -eq 6 -and (Get-FileHash "$here\IMG_3.jpg").Hash -eq (Get-FileHash "$cam\IMG_3.jpg").Hash)
-Pulsar '^a'; Pulsar '^c'; Ir 'mtp:/Galaxy de David/Tarjeta SD'; Pulsar '^v' 4
+# Que le de tiempo a leer otra vez la carpeta: si no, solo se elige lo que ya se veia.
+Start-Sleep 4; Pulsar '^a'; Pulsar '^c'; Foto; Ir 'mtp:/Galaxy de David/Tarjeta SD'; Pulsar '^v' 4
 Comprobar 'Copiar al teléfono' ((Get-ChildItem "$t\Tarjeta SD").Count -eq 7 -and (Get-Content "$t\Tarjeta SD\de aquí.txt" -Encoding utf8) -eq 'hola')
 Pulsar '^a'; Pulsar '{DEL}'
 Foto
@@ -38,6 +39,7 @@ Pulsar '{ENTER}' 3
 Comprobar 'Borrar en el teléfono' ((Get-ChildItem "$t\Tarjeta SD").Count -eq 0)
 Set-Content "$t\.orden" 'suelto'; Start-Sleep 5
 $p.Refresh(); Comprobar 'Al desenchufarlo sigue abierto' (-not $p.HasExited -and $p.Responding)
+Start-Sleep 6
 Foto
 $p | Stop-Process
 if ($fallos) { exit 1 }

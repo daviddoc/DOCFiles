@@ -823,6 +823,7 @@ pub fn bare(ui: &mut egui::Ui, clip: Rect, side: usize, c: usize, col: &Column, 
         let msg = match (&col.error, col.loaded) {
             // Esto no es un fallo: dice lo que falta por hacer.
             (Some(e), _) if core_remote::phone::is(&col.dir) && *e == core_remote::phone::Locked.to_string() => format!("D{}.", &e[1..]),
+            (Some(e), _) if e.starts_with("Sin conexión") => format!("{e}. En cuanto vuelva, la carpeta se abre sola."),
             (Some(e), _) => format!("No se puede leer: {e}"),
             (None, true) if !col.filter.is_empty() => "Nada coincide con el filtro".into(),
             (None, true) => "Carpeta vacía".into(),
@@ -841,7 +842,22 @@ pub fn bare(ui: &mut egui::Ui, clip: Rect, side: usize, c: usize, col: &Column, 
         if col.error.is_some() && col.ask.is_none() {
             // Suele decir que hacer: entero, en las lineas que hagan falta.
             let g = p.layout(msg, sans(12.5), *DIM, clip.width() - 20.0);
+            let low = clip.top() + 9.0 + g.size().y + 10.0;
             p.galley(pos2(clip.left() + 12.0, clip.top() + 9.0), g, *DIM);
+            if crate::units::spot(&col.dir).is_some() {
+                let mut x = clip.left() + 12.0;
+                for (t, cmd) in [("Reintentar", Cmd::Retry(side)), ("Cerrar", Cmd::Leave(side))] {
+                    let g = p.layout_no_wrap(t.into(), sans(12.5), *TEXT);
+                    let b = Rect::from_min_size(pos2(x, low), vec2(g.size().x + 24.0, 26.0));
+                    let resp = ui.interact(b.intersect(clip), ui.scope_id().with((t, col.id)), Sense::click());
+                    p.rect(b, 0.0, if resp.hovered() { *HOVER } else { *BG2 }, Stroke::new(1.0, if x < clip.left() + 13.0 { accent } else { *LINE }), StrokeKind::Inside);
+                    p.galley(b.center() - g.size() / 2.0, g, *TEXT);
+                    if resp.clicked() {
+                        cmds.push(cmd);
+                    }
+                    x = b.right() + 8.0;
+                }
+            }
         } else {
             line(&p, pos2(clip.left() + 12.0, clip.top() + 16.0), &msg, sans(12.5), *DIM, clip.width() - 20.0);
         }

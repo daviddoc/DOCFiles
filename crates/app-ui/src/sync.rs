@@ -10,12 +10,12 @@ use egui::{self, pos2, vec2, Align2, Button, Color32, FontId, Key, Rect, RichTex
 use crate::app::{plural, App, Msg};
 use crate::panels::RED;
 use crate::tab::name_of;
-use crate::ink::{AMBER, GREEN};
+use crate::ink::{AMBER, GO, GO_HOT, GREEN};
 use crate::view::{date, line, sans, size, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 const ROW: f32 = 24.0;
 
-/// Lo que se puede esconder de la lista: las tres cosas que se hacen, lo que se deja como esta y lo que no se ha comparado.
+/// Los grupos de la lista: las tres cosas que se hacen, lo que se deja como esta y lo que no se ha comparado. Tachar uno de los que se hacen lo deja sin hacer.
 static GROUPS: [(&str, &crate::ink::Ink); 5] = [("Copiar", &GREEN), ("Sustituir", &AMBER), ("Borrar", &RED), ("Se quedan", &DIM), ("Sin comparar", &DIM)];
 
 pub struct Compare {
@@ -100,6 +100,15 @@ impl Compare {
         self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
     }
 
+    /// Si se va a hacer: elegido, y sin tachar su grupo.
+    fn does(&self, i: usize) -> bool {
+        self.on[i] && !self.hide[group(&self.diffs()[i], self.act(&self.diffs()[i]))]
+    }
+    /// Lo que se hace de cada grupo.
+    fn todo(&self) -> [(usize, u64); 3] {
+        [0, 1, 2].map(|g| if self.hide[g] { (0, 0) } else { self.sums[g] })
+    }
+
     /// Elige o quita una fila. Una carpeta arrastra lo que lleva dentro.
     fn toggle(&mut self, i: usize) {
         let d = &self.diffs()[i];
@@ -126,10 +135,11 @@ impl Compare {
         let mut v = Vec::new();
         let to = self.to();
         let bad = no_trash(to);
-        let is = |x: Act| self.diffs().iter().zip(&self.on).filter(move |(d, on)| **on && self.act(d) == x).map(|x| x.0);
+        let is = |x: Act| self.diffs().iter().enumerate().filter(move |(i, d)| self.act(d) == x && self.does(*i)).map(|x| x.1);
         let there = |d: &Diff| if self.to_b { d.right.clone() } else { d.left.clone() };
         let empty = matches!(&self.got, Some(Ok(r)) if r.empty[usize::from(!self.to_b)]);
-        if empty && self.sums[2].0 > 0 {
+        let [new, _, gone] = self.todo();
+        if empty && gone.0 > 0 {
             v.push((true, format!("«{}» está vacía. Si es un disco o una carpeta de red, puede que no esté montada.", name_of(self.from()))));
         }
         let dirs = is(Act::Remove).filter(|d| there(d).is_some_and(|s| s.dir)).count();
@@ -142,10 +152,14 @@ impl Compare {
             };
             let one = files + dirs == 1;
             v.push(if bad {
-                (true, format!("{what} ({}) se {} del todo de «{}». Ahí no hay papelera: no se {} recuperar.", size(self.sums[2].1), if one { "borra" } else { "borran" }, name_of(to), if one { "podrá" } else { "podrán" }))
+                (true, format!("{what} ({}) se {} del todo de «{}». Ahí no hay papelera: no se {} recuperar.", size(gone.1), if one { "borra" } else { "borran" }, name_of(to), if one { "podrá" } else { "podrán" }))
             } else {
-                (false, format!("{what} ({}) {} a la papelera.", size(self.sums[2].1), if one { "va" } else { "van" }))
+                (false, format!("{what} ({}) {} a la papelera.", size(gone.1), if one { "va" } else { "van" }))
             });
+        }
+        // Lo que tiene otro nombre en el origen es una cosa que falta y otra que sobra.
+        if gone.0 > 0 && new.0 == 0 && self.sums[0].0 > 0 {
+            v.push((bad, format!("«Copiar» está tachado: {} al destino y no se {}. Si has cambiado algo de nombre, se borra el antiguo y no llega el nuevo.", if self.sums[0].0 == 1 { "1 cosa le falta".into() } else { format!("{} cosas le faltan", self.sums[0].0) }, if self.sums[0].0 == 1 { "copia" } else { "copian" })));
         }
         let n = is(Act::Replace).count();
         if bad && n > 0 {
@@ -193,6 +207,13 @@ impl App {
         });
     }
 
+    /// Una de sus dos carpetas estaba en algo que ya no esta.
+    pub fn compare_gone(&mut self, gone: impl Fn(&Path) -> bool) {
+        if self.compare.as_ref().is_some_and(|c| gone(&c.a) || gone(&c.b)) {
+            self.compare = None;
+        }
+    }
+
     pub fn compared(&mut self, id: u64, r: Result<Report, String>) {
         let Some(c) = self.compare.as_mut().filter(|c| c.id == id) else { return };
         c.on = vec![true; r.as_ref().map_or(0, |r| r.diffs.len())];
@@ -205,9 +226,9 @@ impl App {
         let ops: Vec<Op> = c
             .diffs()
             .iter()
-            .zip(&c.on)
-            .filter(|x| *x.1)
-            .map(|(d, _)| {
+            .enumerate()
+            .filter(|x| c.does(x.0))
+            .map(|(_, d)| {
                 let (from, there) = c.sides(d);
                 let (src, dst) = if c.to_b { (&d.a, &d.b) } else { (&d.b, &d.a) };
                 Op { act: c.act(d), src: src.clone(), dst: dst.clone(), from: from.clone(), there: there.clone() }
@@ -234,7 +255,11 @@ impl App {
         c.refresh();
         let keys: Vec<(Key, bool)> = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, modifiers.ctrl || modifiers.command)) } else { None }).collect());
         let page = (((main.height() - 260.0) / ROW) as usize).max(1);
-        let answers = c.ask.map(|_| if c.sums[2].0 > 0 { vec!["Volver", "Sin borrar nada", "Borrar y sincronizar"] } else { vec!["Volver", "Sincronizar"] });
+        let answers = c.ask.map(|_| match c.todo().map(|s| s.0 > 0) {
+            [false, false, true] => vec!["Volver", "Borrar"],
+            [_, _, true] => vec!["Volver", "Sin borrar nada", "Borrar y sincronizar"],
+            _ => vec!["Volver", "Sincronizar"],
+        });
         for (k, ctrl) in keys {
             if let (Some(n), Some(v)) = (c.ask, &answers) {
                 match k {
@@ -290,7 +315,7 @@ impl App {
             // Las dos carpetas, y hacia donde se va.
             let y = inner.top() + 38.0;
             let mid = inner.center().x;
-            let half = inner.width() / 2.0 - 36.0;
+            let half = inner.width() / 2.0 - 42.0;
             for (left, dir) in [(true, &c.a), (false, &c.b)] {
                 let to = left != c.to_b;
                 let b = if left { Rect::from_min_size(pos2(inner.left(), y - 13.0), vec2(half, 26.0)) } else { Rect::from_min_size(pos2(inner.right() - half, y - 13.0), vec2(half, 26.0)) };
@@ -302,7 +327,9 @@ impl App {
                     ui.interact(b, ui.scope_id().with(("ruta", left)), Sense::hover()).on_hover_text(dir.display().to_string());
                 }
             }
-            let turn = ui.put(Rect::from_center_size(pos2(mid, y), vec2(44.0, 26.0)), Button::new(RichText::new(if c.to_b { "→" } else { "←" }).size(17.0))).on_hover_text("Cambiar el sentido");
+            let at = Rect::from_center_size(pos2(mid, y), vec2(68.0, 36.0)).round();
+            let turn = ui.interact(at, ui.scope_id().with("sentido"), Sense::click()).on_hover_text("Cambiar el sentido").on_hover_cursor(egui::CursorIcon::PointingHand);
+            arrow(&p, at, c.to_b, turn.hovered());
             if turn.clicked() {
                 c.to_b ^= true;
                 c.stale = true;
@@ -329,7 +356,11 @@ impl App {
                             w = w.strikethrough();
                         }
                         let b = ui.add(Button::new(w).fill(if c.hide[g] { *BG } else { *LINE }));
-                        if b.on_hover_text("Enseñar o esconder en la lista").clicked() {
+                        if b.on_hover_text(match (g < 3, c.hide[g]) {
+                            (true, false) => "Pulsa para no hacerlo: se tacha y sale de la lista",
+                            (true, true) => "Tachado: no se hace. Pulsa para volver a ponerlo",
+                            _ => "Enseñar o esconder en la lista",
+                        }).clicked() {
                             c.hide[g] ^= true;
                             c.stale = true;
                         }
@@ -340,19 +371,20 @@ impl App {
             let foot = inner.with_min_y(inner.bottom() - 30.0);
             list(ui, c, Rect::from_min_max(pos2(inner.left(), opts.bottom() + 8.0), pos2(inner.right(), foot.top() - 6.0)), accent);
             ui.scope_builder(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-                let n: usize = c.sums[..3].iter().map(|s| s.0).sum();
+                let todo = c.todo();
+                let n: usize = todo.iter().map(|s| s.0).sum();
                 let ok = n > 0 && c.ask.is_none();
-                go |= ui.add_enabled(ok, Button::new("Sincronizar (Ctrl+Intro)").fill(if ok { accent.gamma_multiply(0.6) } else { *BG })).clicked();
+                go |= ui.add_enabled(ok, Button::new(format!("{} (Ctrl+Intro)", goes(todo.map(|s| s.0)))).fill(if ok { accent.gamma_multiply(0.6) } else { *BG })).clicked();
                 close |= ui.button("Cerrar (Esc)").clicked();
                 ui.add_space(8.0);
                 if let Some(Ok(r)) = &c.got {
                     let same = format!("{} {}", plural(r.same as usize, "archivo", "archivos"), if r.same == 1 { "igual" } else { "iguales" });
-                    let bytes = c.sums[0].1 + c.sums[1].1;
-                    let s = if n == 0 { same } else { format!("Se {} {}.  {same}", if n == 1 { "cambia 1 cosa y se copian" } else { "cambian" }, if n == 1 { size(bytes) } else { format!("{n} cosas y se copian {}", size(bytes)) }) };
+                    let bytes = todo[0].1 + todo[1].1;
+                    let s = if n == 0 { same } else if bytes == 0 { format!("{} {}.  {same}", if n == 1 { "Cambia" } else { "Cambian" }, plural(n, "cosa", "cosas")) } else { format!("Se {} {}.  {same}", if n == 1 { "cambia 1 cosa y se copian" } else { "cambian" }, if n == 1 { size(bytes) } else { format!("{n} cosas y se copian {}", size(bytes)) }) };
                     ui.label(RichText::new(s).size(12.5).color(*DIM));
                 }
             });
-            go &= c.sums[..3].iter().any(|s| s.0 > 0) && c.ask.is_none();
+            go &= c.todo().iter().any(|s| s.0 > 0) && c.ask.is_none();
             if let (Some(sel), Some(v)) = (c.ask, &answers) {
                 if let Some(n) = question(ui, inner, &c.warnings(), v, sel, accent) {
                     done = Some(n);
@@ -375,10 +407,27 @@ impl App {
                 self.compare_go(true);
             } else {
                 // Lo que no se puede recuperar no se acepta de un Intro sin querer.
-                c.ask = Some(if w.iter().any(|w| w.0) { 0 } else if c.sums[2].0 > 0 { 2 } else { 1 });
+                c.ask = Some(if w.iter().any(|w| w.0) { 0 } else if matches!(c.todo().map(|s| s.0), [a, b, d] if d > 0 && a + b > 0) { 2 } else { 1 });
             }
         }
     }
+}
+
+/// Lo que dice el boton: «Sincronizar: copiar 3, borrar 12».
+fn goes(n: [usize; 3]) -> String {
+    let v: Vec<_> = ["copiar", "sustituir", "borrar"].iter().zip(n).filter(|x| x.1 > 0).map(|(t, n)| format!("{t} {n}")).collect();
+    if v.is_empty() { "Sincronizar".into() } else { format!("Sincronizar: {}", v.join(", ")) }
+}
+
+/// Hacia donde se copia: una flecha que casi llena su boton.
+fn arrow(p: &egui::Painter, r: Rect, right: bool, hot: bool) {
+    p.rect_filled(r, 0.0, if hot { *GO_HOT } else { *GO });
+    let c = r.center();
+    let x = |d: f32| c.x + if right { d } else { -d };
+    let (tip, neck, tail) = (x(27.0), x(6.0), x(-27.0));
+    let white = Color32::WHITE;
+    p.rect_filled(Rect::from_two_pos(pos2(tail, c.y - 5.0), pos2(neck, c.y + 5.0)), 0.0, white);
+    p.add(egui::Shape::convex_polygon(vec![pos2(neck, c.y - 14.0), pos2(tip, c.y), pos2(neck, c.y + 14.0)], white, Stroke::NONE));
 }
 
 /// La pregunta, encima de la lista. Devuelve el boton pulsado.
@@ -434,7 +483,7 @@ fn list(ui: &mut egui::Ui, c: &mut Compare, r: Rect, accent: Color32) {
             return;
         }
         Some(Ok(_)) if c.rows.is_empty() => {
-            say("Todo está escondido: pulsa arriba en lo que quieras ver", *DIM);
+            say("Todo está tachado: pulsa arriba en lo que quieras hacer o ver", *DIM);
             return;
         }
         _ => {}
@@ -596,8 +645,25 @@ mod tests {
         assert_eq!(c.on, [false, false, true, true, true, true]);
         c.toggle(5);
         assert_eq!(c.on, [false, false, true, true, true, true]);
-        c.hide[2] = true;
+        (c.hide[2], c.stale) = (true, true);
         c.refresh();
         assert_eq!(c.rows, [0, 1, 4, 5]);
+    }
+    #[test]
+    fn lo_tachado_no_se_hace() {
+        let mut c = some();
+        c.b = "ftp://nas/b".into();
+        let does = |c: &Compare| (0..6).filter(|i| c.does(*i)).collect::<Vec<_>>();
+        c.refresh();
+        assert_eq!(goes(c.todo().map(|s| s.0)), "Sincronizar: copiar 2, sustituir 1, borrar 2");
+        // Solo los borrados: ni se copia ni se sustituye, y se avisa de lo que no llega.
+        (c.hide, c.stale) = ([true, true, false, false, false], true);
+        c.refresh();
+        assert_eq!((does(&c), goes(c.todo().map(|s| s.0))), (vec![2, 3, 5], "Sincronizar: borrar 2".into()));
+        assert!(c.warnings().len() == 2 && c.warnings()[1].1.starts_with("«Copiar» está tachado: 2 cosas le faltan"));
+        // Sin borrar ni sustituir no hay nada que preguntar.
+        (c.hide, c.stale) = ([false, true, true, false, false], true);
+        c.refresh();
+        assert_eq!((does(&c), c.warnings().len()), (vec![0, 1, 5], 0));
     }
 }

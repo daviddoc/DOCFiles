@@ -271,6 +271,19 @@ impl Column {
         }
         self.read_top(None, l);
     }
+    /// Deja de enseñar lo que habia, porque ya no se puede llegar a ello.
+    pub fn cut(&mut self, why: String) {
+        self.change(None, |c, top| {
+            top.clear();
+            c.open.clear();
+        });
+        (self.error, self.ask, self.loaded) = (Some(why), None, true);
+    }
+    /// Como la primera vez: con «Conectando…» en vez del error.
+    pub fn again_from_zero(&mut self, l: &Loader) {
+        (self.error, self.ask, self.loaded) = (None, None, false);
+        self.reload(l);
+    }
     fn read_top(&mut self, c: Changed, l: &Loader) {
         if self.reading {
             self.again = Some(both(self.again.take(), c));

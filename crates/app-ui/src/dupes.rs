@@ -237,6 +237,17 @@ fn left(secs: f64) -> String {
 }
 
 impl App {
+    /// Una de sus carpetas estaba en algo que ya no esta.
+    pub fn dupes_gone(&mut self, gone: impl Fn(&Path) -> bool) {
+        let bad = |d: &Dupes| gone(&d.a) || d.b.as_deref().is_some_and(&gone);
+        if self.dupes.as_ref().is_some_and(bad) {
+            self.dupes = None;
+        }
+        if self.dupes_kept.as_ref().is_some_and(bad) {
+            self.dupes_kept = None;
+        }
+    }
+
     /// Las carpetas de las pestañas abiertas, sin repetir. Primero la que se esta viendo.
     fn open_dirs(&mut self) -> Vec<PathBuf> {
         let mut v = vec![self.tab().dir().to_path_buf()];

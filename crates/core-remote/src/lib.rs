@@ -26,7 +26,8 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
-pub use addr::{base, clean, is_remote, is_unc, on_net, uri, up, Addr, Scheme};
+pub use addr::{base, clean, is_remote, is_unc, on_net, spot, uri, up, Addr, Scheme};
+pub use ftp::answers;
 pub use cache::{desk, fetch, leave, sweep, tray};
 pub use pool::{forget, init, keep, login, reset, trust};
 

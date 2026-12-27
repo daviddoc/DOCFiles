@@ -47,6 +47,9 @@ pub static RED: Ink = ink(0xF87171, 0xC81E1E);
 /// Lo que esta dentro de un comprimido, y los avisos.
 pub static AMBER: Ink = ink(0xFBBF24, 0x9A5B00);
 pub static GREEN: Ink = ink(0x4ADE80, 0x14753A);
+/// El fondo de un boton verde, con blanco encima.
+pub static GO: Ink = ink(0x2A6B47, 0x2F7D52);
+pub static GO_HOT: Ink = ink(0x338257, 0x26694A);
 /// Los enlaces, y los colores del codigo.
 pub static LINK: Ink = ink(0x8AB4F8, 0x1A56C4);
 pub static COMMENT: Ink = ink(0x8B8B95, 0x6A6A74);

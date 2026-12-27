@@ -39,13 +39,15 @@ impl App {
                 Msg::Places(p) => self.system_places(p),
                 Msg::Families(v) => self.families = v,
                 Msg::Face(list, f) => self.set_font(list, f),
-                Msg::Drives(d) => self.drives = d,
+                Msg::Drives(d) => self.drives_now(d),
+                Msg::Server(s, up) => self.server_said(s, up),
                 Msg::Checked(asked, r) => self.updates_checked(asked, r),
                 Msg::Updated(r) => self.updated(r),
                 Msg::Phones(v) => {
                     // Al darle permiso en su pantalla vuelve a conectarse: lo que estuviera esperando se lee otra vez.
                     let ids = |v: &[core_remote::phone::Phone]| v.iter().map(|p| (p.host.clone(), p.id.clone())).collect::<Vec<_>>();
                     let new = ids(&v) != ids(&self.phones);
+                    self.phones_now(&v);
                     self.phones = v;
                     if new {
                         self.reload_phones(false);
@@ -132,7 +134,7 @@ impl App {
                     }
                     Ok(p) => {
                         self.note(said);
-                        self.drives = platform::drives();
+                        self.drives_now(platform::drives());
                         if let (Some(side), Some(p)) = (side, p) {
                             let side = side.min(self.layout.count() - 1);
                             if std::mem::take(&mut self.search_there) {

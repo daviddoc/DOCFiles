@@ -269,6 +269,11 @@ pub fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
     Err(silent(last, host))
 }
 
+/// Si acepta que se le llame. No dice nada mas, ni entra.
+pub fn answers(host: &str, port: u16) -> bool {
+    resolve(host, port).is_ok_and(|v| v.iter().any(|a| TcpStream::connect_timeout(a, Duration::from_secs(5)).is_ok()))
+}
+
 pub fn silent(e: io::Error, host: &str) -> io::Error {
     let why = match e.kind() {
         io::ErrorKind::ConnectionRefused => format!("«{host}» está encendido pero no ofrece ese servicio"),

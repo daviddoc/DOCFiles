@@ -32,6 +32,23 @@ pub fn mapped(p: &Path) -> bool {
     unsafe { GetDriveTypeW(&HSTRING::from(format!("{}:\\", l as char))) == REMOTE }
 }
 
+/// El equipo en el que esta, sea `\\equipo\carpeta` o una letra que lleva a ella.
+pub fn server(p: &Path) -> Option<String> {
+    if crate::is_unc(p) {
+        return host(p).map(str::to_string);
+    }
+    if !mapped(p) {
+        return None;
+    }
+    let letter = p.to_str()?.trim_start_matches(r"\\?\").get(..2)?;
+    let mut to = [0u16; 512];
+    let mut n = to.len() as u32;
+    // SAFETY: escribe como mucho lo que se le dice que cabe.
+    let r = unsafe { WNetGetConnectionW(&HSTRING::from(letter), Some(PWSTR(to.as_mut_ptr())), &mut n) };
+    let to = String::from_utf16_lossy(&to[..to.iter().position(|c| *c == 0).unwrap_or(0)]);
+    (r.0 == 0).then(|| host(Path::new(&to)).map(str::to_string)).flatten()
+}
+
 /// Las carpetas compartidas, sin las de administracion.
 pub fn shares(h: &str) -> io::Result<Vec<Item>> {
     let name = HSTRING::from(format!(r"\\{h}"));

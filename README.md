@@ -168,6 +168,7 @@ Con dos paneles, `Ctrl+D` compara la carpeta de uno con la del otro, con todo lo
 
 - `←` y `→` dicen hacia dónde se copia. De entrada, desde el panel en el que estás.
 - Cada línea se puede quitar de la lista con `Espacio` o pulsándola. Una carpeta arrastra lo que lleva dentro.
+- Los botones «Copiar», «Sustituir» y «Borrar» tachan el grupo entero, que se queda sin hacer.
 - Dos archivos son iguales si coinciden el tamaño y la fecha. «Comparar el contenido» los lee enteros en vez de fiarse de la fecha.
 - Los archivos ocultos también cuentan.
 - Antes de borrar o de sustituir sin vuelta atrás, pregunta. En este equipo, lo borrado y lo sustituido va a la papelera y todo se deshace con `Ctrl+Z`. **En un servidor no hay papelera ni se puede deshacer.**

@@ -454,9 +454,9 @@ Pon una carpeta en cada panel. DOCFiles las compara con todo lo que llevan dentr
 | Sobra en el destino | Se queda | Se borra |
 
 ## Elegir qué se hace
-- [[←]] y [[→]] dicen hacia dónde se copia.
+- La flecha verde, o [[←]] y [[→]], dicen hacia dónde se copia.
 - [[Espacio]], o pulsar una línea, la quita o la pone. Una carpeta arrastra lo que lleva dentro.
-- Los botones de arriba («Copiar», «Sustituir», «Borrar», «Se quedan»…) enseñan o esconden cada grupo en la lista.
+- Los botones de arriba tachan un grupo entero: lo tachado sale de la lista y **no se hace**. Con «Copiar» y «Sustituir» tachados, solo se borra lo que sobra. «Se quedan» y «Sin comparar» solo se enseñan o se esconden.
 - «Comparar el contenido» lee los archivos enteros. Sin ello, dos archivos son iguales si coinciden el tamaño y la fecha.
 - [[F5]] compara otra vez.
 
@@ -562,6 +562,7 @@ En Linux hace falta el paquete `kio-extras`, que es el que usa Dolphin para lo m
 ## Discos y particiones
 - **Linux:** salen todas las particiones con archivos. Las que no están montadas se ven apagadas: al pulsarlas se montan y se abren. Con el botón derecho se desmontan o se expulsan. Hace falta `udisksctl`, que ya traen los escritorios. Las cifradas no salen hasta que las desbloqueas con otro programa.
 - **Windows:** los USB y las tarjetas tienen «Expulsar».
+- Si sacas uno con su carpeta abierta, esa pestaña se cierra sola a los pocos segundos. Con el teléfono pasa lo mismo.
 
 Todo esto está también en {{ordenes}}.
 
@@ -593,6 +594,7 @@ Igual que en el disco: vistas, pestañas, filtro, búsqueda, vista previa, copia
 - Para la vista previa trae el archivo entero, hasta 100 MB.
 - Abrir un archivo trae una copia. Si la cambias y la guardas, te pregunta si la sube.
 - Cada archivo se copia con un nombre temporal y se comprueba el tamaño. Si se corta la conexión, lo reintenta.
+- Si el servidor deja de contestar, a los pocos segundos el panel dice «Sin conexión», con «Reintentar» y «Cerrar». No hace falta pulsar nada: cuando vuelve, la carpeta se abre sola.
 - No se pueden usar scripts, ni los menús de otros programas, ni abrir una terminal.
 
 ## Ver un vídeo sin copiarlo

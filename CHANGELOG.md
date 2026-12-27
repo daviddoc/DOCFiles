@@ -9,9 +9,13 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 - **Agrupar por fecha**, carpeta a carpeta: Hoy, Ayer, Esta semana, La semana pasada, Este mes, El mes pasado y, más atrás, por meses. Está en el menú del botón derecho, también sobre la cabecera, y en `Ctrl+K`. Cada carpeta lo recuerda. Pulsar un título elige todo el grupo.
 - **Cada carpeta recuerda su orden**, además de su vista. El de las demás se elige en Ajustes, «Listas».
 - En la barra lateral, el botón derecho abre un lugar, un servidor, un reciente o un disco **en el otro panel**.
+- **Al sacar una memoria USB, un disco o un teléfono**, se cierra lo que tuvieras abierto de ahí, y desaparece de Recientes.
+- **Si un servidor deja de contestar**, su panel lo dice en vez de seguir enseñando los archivos, con «Reintentar» y «Cerrar». Cuando vuelve, la carpeta se abre sola.
 
 ### Mejoras
 
+- En Comparar y sincronizar, tachar «Copiar», «Sustituir» o «Borrar» deja esos cambios sin hacer: antes solo los escondía de la lista. El botón dice lo que se va a hacer («Sincronizar: borrar 12»).
+- La flecha del sentido es mucho más grande, en un botón verde.
 - La pregunta antes de borrar para siempre sale en el centro del panel, grande y en rojo, con los nombres. Lo que se va a borrar se marca en rojo en la lista.
 - Los nombres repetidos al copiar y «¿Reemplazar?» al guardar salen también en el centro.
 - En la vista detallada, lo modificado hace menos de una hora dice «Ahora mismo» o «Hace 7 minutos».

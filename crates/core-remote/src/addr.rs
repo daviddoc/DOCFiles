@@ -59,6 +59,21 @@ pub fn on_net(p: &Path) -> bool {
     false
 }
 
+/// El equipo y el puerto a los que hay que llamar para saber si sigue ahi. Nada, si no esta en un servidor.
+pub fn spot(p: &Path) -> Option<(String, u16)> {
+    #[cfg(windows)]
+    if let Some(h) = crate::unc::server(p) {
+        return Some((h, 445));
+    }
+    let a = Addr::parse(p)?;
+    let port = match a.scheme {
+        Scheme::Smb => 445,
+        Scheme::Ftp | Scheme::Ftps => 21,
+        Scheme::Mtp => return None,
+    };
+    Some((a.host, a.port.unwrap_or(port)))
+}
+
 impl Addr {
     pub fn parse(p: &Path) -> Option<Self> {
         let s = p.to_str()?;

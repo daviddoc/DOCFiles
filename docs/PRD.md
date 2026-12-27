@@ -393,6 +393,9 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Colocación de los grupos en detallada, lista e iconos (test) | Nada se pisa, y se dibuja todo lo que se ve |
 | Modificar un archivo antiguo con la carpeta abierta | Pasa solo a «Hoy», el primero, con «Ahora mismo» |
 | Pulsar en el otro panel el elemento que ya estaba elegido | Pasa el foco |
+| Desmontar una unidad con dos pestañas abiertas en un panel | El panel se cierra en menos de 5 s y se avisa |
+| Parar un servidor FTP con su carpeta a la vista, y volver a encenderlo | A los 17 s dice «Sin conexión»; en menos de 9 s desde que vuelve, enseña la carpeta |
+| Sincronizar con «Copiar» y «Sustituir» tachados | Solo se borra lo que sobra |
 
 ### Versión 0.17.1 (color de las carpetas)
 

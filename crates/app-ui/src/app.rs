@@ -66,6 +66,8 @@ pub enum Msg {
     Call(platform::one::Call),
     /// Una carpeta para una pestaña, y el archivo que hay que elegir en ella.
     Come(PathBuf, Option<PathBuf>),
+    /// Un servidor que ha dejado de contestar, o que vuelve a hacerlo.
+    Server(crate::units::Spot, bool),
     /// Se ha puesto o quitado como gestor del escritorio.
     #[cfg(target_os = "linux")]
     Manager(bool, Result<(), String>),
@@ -112,6 +114,9 @@ pub enum Cmd {
     NewTab(usize, PathBuf),
     Tab(usize, usize),
     Close(usize, usize),
+    /// Volver a llamar a un servidor que no contesta, o dejar de esperarlo.
+    Retry(usize),
+    Leave(usize),
     Pin(usize, usize),
     Sort(SortBy),
     /// Vuelve al orden de las demas carpetas.
@@ -269,6 +274,11 @@ pub struct App {
     pub manager: bool,
     pub drives: Vec<Drive>,
     pub phones: Vec<core_remote::phone::Phone>,
+    /// Los que han salido hace nada, por si vuelven.
+    pub unplugged: Vec<(PathBuf, Instant)>,
+    /// Los servidores a la vista, y a quien se le dicen para que los vigile.
+    pub asking: Vec<crate::units::Spot>,
+    pub net: std::sync::mpsc::Sender<Vec<crate::units::Spot>>,
     /// Cuando se probo por ultima vez con un movil bloqueado.
     phone_try: Instant,
     pub update: update::Update,
@@ -534,11 +544,19 @@ impl App {
                 }
             });
         }
+        let net = {
+            let (tx, w) = (tx.clone(), wake.clone());
+            crate::units::watch(move |s, up| {
+                let ok = tx.send(Msg::Server(s, up)).is_ok();
+                w();
+                ok
+            })
+        };
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
             typing: None, compare: None, dupes: None, dupes_kept: None, day: core_vfs::today(), bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
-            drives: Vec::new(), phones: Vec::new(), phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
+            drives: Vec::new(), phones: Vec::new(), unplugged: Vec::new(), asking: Vec::new(), net, phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
@@ -720,7 +738,7 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{t} {}", if n == 1 { one } else { many })
 }
 
-fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map_or_else(|| Path::new("/").to_path_buf(), PathBuf::from)
 }
 
@@ -787,6 +805,7 @@ impl App {
         self.watcher.set(watch);
         self.watch_opened();
         self.wait_phone();
+        self.watch_units();
         self.watch_updates();
         self.save(false);
 
