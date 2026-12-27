@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.17.1] - 2026-12-27
+
 ### Correcciones de errores
 
 - En KDE, las carpetas salían grises con algunos esquemas de color y las versiones nuevas de Breeze. Ahora tienen el mismo color que en Dolphin.

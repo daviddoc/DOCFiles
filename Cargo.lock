@@ -590,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "core-audio"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "libc",
  "symphonia",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "core-docs"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "anyhow",
  "image",
@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "core-meta"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "chrono",
  "image",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "core-ops"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "blake3",
  "core-meta",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "core-preview"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "calamine",
  "core-audio",
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "core-remote"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "bzip2",
  "chrono",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "core-rename"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "chrono",
  "core-meta",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "core-search"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "chrono",
  "core-remote",
@@ -746,11 +746,11 @@ dependencies = [
 
 [[package]]
 name = "core-solid"
-version = "0.17.0"
+version = "0.17.1"
 
 [[package]]
 name = "core-vfs"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "core-remote",
  "notify",
@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "core-video"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "core-audio",
  "windows",
@@ -937,7 +937,7 @@ dependencies = [
 
 [[package]]
 name = "docfiles"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "base64",
  "bytemuck",
@@ -2803,7 +2803,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "core-remote",
  "libc",
