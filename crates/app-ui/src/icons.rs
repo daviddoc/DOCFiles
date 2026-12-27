@@ -442,9 +442,9 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
 struct Source {
     #[cfg(target_os = "linux")]
     theme: platform::theme::Theme,
-    /// Los de lo elegido y el realce en el escritorio.
+    /// El de lo elegido en el escritorio.
     #[cfg(target_os = "linux")]
-    colors: [Color32; 2],
+    color: Color32,
 }
 
 impl Source {
@@ -454,7 +454,7 @@ impl Source {
             theme: platform::theme::Theme::load(_theme),
             // Sin KDE, el azul que traen los iconos de Breeze.
             #[cfg(target_os = "linux")]
-            colors: platform::theme::colors().map(|c| c.map_or(Color32::from_rgb(0x3d, 0xae, 0xe9), |[r, g, b]| Color32::from_rgb(r, g, b))),
+            color: platform::theme::color().map_or(Color32::from_rgb(0x3d, 0xae, 0xe9), |[r, g, b]| Color32::from_rgb(r, g, b)),
         }
     }
 
@@ -548,17 +548,17 @@ impl Source {
         if f.extension().is_some_and(|e| e == "png") {
             return core_preview::png(&b);
         }
-        core_preview::svg_icon(tint(&String::from_utf8_lossy(&b), self.colors).as_bytes(), *px)
+        core_preview::svg_icon(tint(&String::from_utf8_lossy(&b), self.color).as_bytes(), *px)
     }
 }
 
 /// Los iconos de un solo color de KDE dicen de que color es cada parte, para ponerlos del tono de la ventana.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn tint(svg: &str, [high, accent]: [Color32; 2]) -> String {
+fn tint(svg: &str, high: Color32) -> String {
     let Some(at) = svg.find("current-color-scheme") else { return svg.into() };
     let Some((a, z)) = svg[at..].find('>').map(|i| at + i + 1).and_then(|a| Some((a, a + svg[a..].find("</style>")?))) else { return svg.into() };
     let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
-    let style: String = [("Text", hex(*TEXT)), ("ButtonText", hex(*TEXT)), ("ViewText", hex(*TEXT)), ("Background", hex(*crate::ink::BG2)), ("ViewBackground", hex(*crate::ink::BG)), ("Highlight", hex(high)), ("ButtonFocus", hex(accent)), ("Accent", hex(accent)), ("NegativeText", hex(*crate::ink::RED)), ("NeutralText", hex(*crate::ink::AMBER)), ("PositiveText", hex(*crate::ink::GREEN))]
+    let style: String = [("Text", hex(*TEXT)), ("ButtonText", hex(*TEXT)), ("ViewText", hex(*TEXT)), ("Background", hex(*crate::ink::BG2)), ("ViewBackground", hex(*crate::ink::BG)), ("Highlight", hex(high)), ("ButtonFocus", hex(high)), ("Accent", hex(high)), ("NegativeText", hex(*crate::ink::RED)), ("NeutralText", hex(*crate::ink::AMBER)), ("PositiveText", hex(*crate::ink::GREEN))]
         .iter()
         .map(|(n, c)| format!(".ColorScheme-{n}{{color:{c};}}"))
         .collect();
@@ -591,8 +591,9 @@ mod tests {
     }
     #[test]
     fn colores_de_kde() {
-        let s = tint("<svg><style id=\"current-color-scheme\">.ColorScheme-Text{color:#232629}</style><path class=\"ColorScheme-Text\" style=\"fill:currentColor\" d=\"M0 0h9v9H0z\"/></svg>", [Color32::BLUE, Color32::RED]);
+        let s = tint("<svg><style id=\"current-color-scheme\">.ColorScheme-Text{color:#232629}</style><path class=\"ColorScheme-Text\" style=\"fill:currentColor\" d=\"M0 0h9v9H0z\"/></svg>", Color32::BLUE);
+        assert!(s.contains(".ColorScheme-Highlight{color:#0000ff;}") && s.contains(".ColorScheme-Accent{color:#0000ff;}"));
         assert!(s.contains(".ColorScheme-Text{color:#e4e4e7;}") && !s.contains("#232629") && s.contains("<path"), "{s}");
-        assert_eq!(tint("<svg/>", [Color32::BLUE; 2]), "<svg/>");
+        assert_eq!(tint("<svg/>", Color32::BLUE), "<svg/>");
     }
 }

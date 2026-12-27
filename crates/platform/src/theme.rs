@@ -60,18 +60,17 @@ fn chosen() -> Option<String> {
         .or_else(|| read("/etc/xdg/kdeglobals".into(), "Icons", "Theme"))
 }
 
-/// Los colores que KDE pone a los iconos que se dejan: el de lo elegido, que es el de las carpetas, y el de realce.
-pub fn colors() -> [Option<[u8; 3]>; 2] {
-    let Some(c) = config() else { return [None; 2] };
+/// El color que KDE pone a los iconos que se dejan, como las carpetas: el de lo elegido. Breeze lo llama `Highlight` y, en las versiones nuevas, `Accent`;
+/// para KDE son el mismo, y no el del borde de lo enfocado.
+pub fn color() -> Option<[u8; 3]> {
+    let c = config()?;
     let all: Vec<String> = [c.join("kdeglobals"), c.join("kdedefaults/kdeglobals"), "/etc/xdg/kdeglobals".into()].iter().filter_map(|f| std::fs::read_to_string(f).ok()).collect();
     paint(&all)
 }
 
-fn paint(all: &[String]) -> [Option<[u8; 3]>; 2] {
+fn paint(all: &[String]) -> Option<[u8; 3]> {
     let get = |s: &str, k: &str| all.iter().find_map(|t| rgb(&value(t, s, k)?));
-    let own = get("General", "AccentColor");
-    let high = get("Colors:Selection", "BackgroundNormal").or(own);
-    [high, get("Colors:View", "DecorationFocus").or(own).or(high)]
+    get("Colors:Selection", "BackgroundNormal").or_else(|| get("General", "AccentColor"))
 }
 
 /// `61,174,233` o `#3daee9`.
@@ -299,9 +298,11 @@ mod tests {
     #[test]
     fn colores_de_kde() {
         let t = |s: &str| paint(&[s.to_string()]);
-        assert_eq!(t("[Colors:Selection]\nBackgroundNormal=61,174,233\n[Colors:View]\nDecorationFocus=#ff102030\n"), [Some([61, 174, 233]), Some([16, 32, 48])]);
-        assert_eq!(t("[General]\nAccentColor=1,2,3\n"), [Some([1, 2, 3]); 2]);
-        assert_eq!(t("[General]\nAccentColor=1,2\n"), [None; 2]);
+        // KritaDarker: el borde de lo enfocado es gris, y las carpetas no.
+        assert_eq!(t("[Colors:Selection]\nBackgroundNormal=83,114,142\nDecorationFocus=160,160,160\n[Colors:View]\nDecorationFocus=160,160,160\n"), Some([83, 114, 142]));
+        assert_eq!(t("[General]\nAccentColor=1,2,3\n"), Some([1, 2, 3]));
+        assert_eq!(t("[General]\nAccentColor=1,2\n"), None);
+        assert_eq!(rgb("#ff102030"), Some([16, 32, 48]));
         assert_eq!(rgb("#ñandúx"), None);
     }
 

@@ -385,6 +385,12 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.17.1 (color de las carpetas)
+
+| Prueba | Resultado |
+| --- | --- |
+| Carpetas con el esquema KritaDarker y los iconos nuevos de Breeze | `#53728e`, como en Dolphin; antes, `#a0a0a0` |
+
 ### Versión 0.17.0 (tema claro y bandeja)
 
 | Prueba | Resultado |
