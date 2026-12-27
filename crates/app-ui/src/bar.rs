@@ -14,7 +14,7 @@ const LINE_ID: &str = "|";
 const GAP_ID: &str = "<>";
 
 /// La de siempre. Por el nombre que tiene cada accion en `config.toml`.
-const NORMAL: [&str; 16] = ["atras", "adelante", "subir", "carpeta_personal", LINE_ID, "vista_iconos", "vista_lista", "vista_detallada", "vista_columnas", GAP_ID, "comparar", "dos_paneles", "ultima_columna", "buscar", "buscar_en", "ajustes"];
+const NORMAL: [&str; 17] = ["atras", "adelante", "subir", "carpeta_personal", LINE_ID, "vista_iconos", "vista_lista", "vista_detallada", "vista_columnas", GAP_ID, "comparar", "dos_paneles", "ultima_columna", "buscar", "buscar_en", "duplicados", "ajustes"];
 
 const WIDE: f32 = 36.0;
 const THIN: f32 = 13.0;
@@ -55,6 +55,7 @@ pub fn tool(a: Action) -> Tool {
         Jump | Forget => Tool::Clock,
         Search => Tool::Search,
         SearchIn => Tool::SearchIn,
+        Dupes => Tool::Dupes,
         Commands => Tool::Commands,
         Settings => Tool::Settings,
         Connect => Tool::Net,
@@ -295,6 +296,7 @@ impl App {
             Commands => orders,
             Settings => self.settings.is_some(),
             Compare => self.compare.is_some(),
+            Dupes => self.dupes.is_some(),
             Look => self.quick,
             Diagnostics => self.diagnostics,
             _ => false,

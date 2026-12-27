@@ -382,7 +382,7 @@ impl App {
 }
 
 /// La pregunta, encima de la lista. Devuelve el boton pulsado.
-fn question(ui: &mut egui::Ui, inner: Rect, w: &[(bool, String)], answers: &[&str], sel: usize, accent: Color32) -> Option<usize> {
+pub fn question(ui: &mut egui::Ui, inner: Rect, w: &[(bool, String)], answers: &[&str], sel: usize, accent: Color32) -> Option<usize> {
     let p = ui.painter().clone();
     let width = (inner.width() - 40.0).min(660.0);
     let texts: Vec<_> = w.iter().map(|(bad, t)| p.layout(t.clone(), sans(13.5), if *bad { *RED } else { *TEXT }, width - 36.0)).collect();

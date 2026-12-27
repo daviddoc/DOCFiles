@@ -217,6 +217,7 @@ impl App {
             self.connect_box(ui, main);
             self.bulk_box(ui, main);
             self.compare_box(ui, main);
+            self.dupes_box(ui, main);
             self.menu_box(ui);
         }
         if self.diagnostics {

@@ -392,6 +392,10 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Contraste de los textos y colores con cada fondo, en los dos temas (test) | 4,5 a 1 o más, lo que pide la WCAG |
 | Cambiar de tema en KDE con las ventanas abiertas: listas, vista previa, menú, buscador, renombrar, ajustes, ayuda | Al momento, y todo se lee |
 | Aviso a KDE al cambiar el icono | Llega al bus de la sesión |
+| Duplicados en `/usr`: 178.058 archivos, 9,2 GB, sin nada en memoria | Menos de 24 s: 12.212 de más. Leyendo por carpetas; en desorden, a los 32 s iba por el 31 % |
+| Dos archivos de 700 MB que se diferencian en un byte del medio | No salen como duplicados |
+| Duplicados entre una carpeta del equipo y una de un servidor SMB, y quitar uno del servidor | Bien; avisa de que se borra del todo |
+| Quitar cuando el que se queda, o el que sobra, ha cambiado (test) | No se toca nada |
 
 ### Versión 0.16.0 (versiones numeradas)
 
@@ -768,6 +772,7 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | El teléfono por USB entra en el programa, a través del servicio de KDE | Petición del usuario. Un teléfono solo admite un programa a la vez: con el servicio de KDE, Dolphin y DOCFiles lo comparten |
 | En la vista detallada, arrastrar fuera del nombre elige varios en vez de llevarse el archivo | Petición del usuario. Es lo que hace Dolphin |
 | Icono nuevo, con degradado. A 16 y 24 píxeles el trazo se encaja en la cuadrícula | Petición del usuario. `herramientas/icono.py` saca el `.ico` y el `.png` del SVG |
+| Buscador de archivos duplicados, por contenido, en una carpeta o entre dos pestañas | Petición del usuario. No marca nada solo, y siempre queda una copia |
 | Tema claro, además del oscuro | Petición del usuario. Los colores se eligen al usarlos (`ink.rs`), y los iconos de un trazo se vuelven a pintar |
 | Volver a abrir pestañas con `Ctrl+Shift+W` | `Ctrl+Shift+T`, lo habitual, ya era la terminal |
 | La bandeja se oculta al vaciarse solo si se abrió sola | Petición del usuario: que no ocupe sitio sin usarse |

@@ -11,6 +11,7 @@ mod config;
 mod dx;
 mod find;
 mod help;
+mod dupes;
 mod icons;
 mod ink;
 #[cfg(windows)]

@@ -60,6 +60,7 @@ fn title(t: &Task) -> String {
         Task::Fetch(p) => format!("Traer «{}»", name(p)),
         Task::Out(v) => format!("Sacar {}", n(v)),
         Task::Sync { from, to, .. } => format!("Llevar los cambios de «{}» a {}", core_remote::base(from).map_or_else(|| from.display().to_string(), |n| n.to_string_lossy().into_owned()), to.display()),
+        Task::Spare(v) => format!("Quitar {}", plural(v.iter().map(|g| g.1.len()).sum(), "repetido", "repetidos")),
         Task::Props { items, .. } => format!("Cambiar las propiedades de {}", n(items)),
         Task::Undo { title, .. } => format!("Deshacer: {title}"),
     }
@@ -178,6 +179,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
         }
         Task::Resolve(v) => d.ok = cx.resolve(&v),
         Task::Sync { to, ops, .. } => d.ok = cx.mirror(&ops, &to),
+        Task::Spare(v) => d.ok = cx.spare(&v),
         Task::Trash(v) => d.ok = cx.trash_all(&v),
         Task::Delete(v) => d.ok = cx.delete_all(&v),
         Task::Undo { steps, .. } => {

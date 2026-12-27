@@ -222,7 +222,7 @@ impl Cx<'_> {
 }
 
 /// Lo borra con todo lo que tenga dentro. Se puede cancelar: lo que aun no se ha borrado se queda.
-fn remove_tree(p: &Path, on: &crate::Progress) -> io::Result<()> {
+pub fn remove_tree(p: &Path, on: &crate::Progress) -> io::Result<()> {
     let m = fs::symlink_metadata(p)?;
     // Un enlace a una carpeta no es una carpeta: se quita el enlace.
     if m.is_dir() {

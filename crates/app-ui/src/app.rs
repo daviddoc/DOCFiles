@@ -97,6 +97,7 @@ pub enum Msg {
     Shell(u64, Result<platform::shell_menu::Asked, String>),
     /// Las dos carpetas, comparadas.
     Compared(u64, Result<core_ops::Report, String>),
+    Dupes(u64, Result<core_ops::Twins, String>),
     /// Las fechas de unas fotos, y si son las ultimas.
     Photos(u64, Vec<(PathBuf, Option<chrono::NaiveDateTime>)>, bool),
 }
@@ -327,6 +328,9 @@ pub struct App {
     pub input: Option<Input>,
     pub bulk: Option<crate::bulk::Bulk>,
     pub compare: Option<crate::sync::Compare>,
+    pub dupes: Option<crate::dupes::Dupes>,
+    /// La que se ha dejado para ir a ver una carpeta.
+    pub dupes_kept: Option<crate::dupes::Dupes>,
     /// Los pasos de la ultima vez.
     pub bulk_steps: Vec<core_rename::Step>,
     /// Para el fotograma siguiente: lo que se pega en un cuadro de texto, y lo tecleado justo despues de abrirlo o cerrarlo.
@@ -533,7 +537,7 @@ impl App {
         }
         let tools = Look::dirs(cfg.dir.as_ref());
         let mut a = Self {
-            typing: None, compare: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
+            typing: None, compare: None, dupes: None, dupes_kept: None, bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
@@ -668,6 +672,9 @@ impl App {
         let mut w = self.found_look().map(|p| (p, true));
         if w.is_none() && self.quick {
             w = self.under_cursor().map(|p| (p, true));
+        }
+        if let Some(d) = &self.dupes {
+            w = d.preview().map(|p| (p, true));
         }
         self.look.want(w, self.loader.view);
         for side in 0..2 {

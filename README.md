@@ -147,6 +147,16 @@ Se elige arrastrando con el ratón y se copia con `Ctrl+C` o con el botón derec
 
 `Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. Mientras se escribe, es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
 
+## Archivos duplicados
+
+El botón de las dos hojas, a la derecha de la barra (o `Ctrl+K`, «Buscar archivos duplicados»), busca en la carpeta de la pestaña y sus subcarpetas, o entre dos pestañas. Compara lo que hay dentro, no los nombres: primero el tamaño, después el principio y el final, y al final el archivo entero con BLAKE3. Dice por dónde va y lo que falta, y se puede cancelar.
+
+- Los grupos salen por lo que ocupan de más. Se filtran como las listas: `>10mb`, `:foto`.
+- No marca nada solo. «Marcar…» deja de una vez el más antiguo, el más reciente o los de una de las dos pestañas.
+- No deja marcar todas las copias de un grupo. Antes de quitar cada una comprueba que la que se queda sigue ahí y no ha cambiado.
+- Van a la papelera y se pueden deshacer. En un servidor se borran del todo, y lo avisa.
+- No cuenta los vacíos, los enlaces, los enlaces duros ni lo que está solo en la nube. Lo oculto, solo si se está enseñando.
+
 ## Comparar y sincronizar
 
 Con dos paneles, `Ctrl+D` compara la carpeta de uno con la del otro, con todo lo que llevan dentro, y enseña solo las diferencias. No se cambia nada hasta aceptarlo.

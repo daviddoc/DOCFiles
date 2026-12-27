@@ -69,6 +69,7 @@ pub enum Tool {
     Theme,
     // Los demas de la barra.
     SearchIn,
+    Dupes,
     Pin,
     Text,
     Side,
@@ -362,6 +363,13 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                 p.circle_stroke(c + vec2(3.0, 2.5) * k, 3.2 * k, s);
                 line(&[(5.4, 4.9), (8.5, 8.0)]);
             }
+            // Dos hojas, y en la de delante el signo de igual.
+            Tool::Dupes => {
+                line(&[(-4.0, 4.5), (-7.5, 4.5), (-7.5, -8.0), (3.0, -8.0), (3.0, -5.0)]);
+                p.rect_stroke(Rect::from_min_max(c + vec2(-3.5, -4.5) * k, c + vec2(7.5, 8.5) * k), 0.0, s, StrokeKind::Inside);
+                line(&[(-0.5, 0.5), (4.5, 0.5)]);
+                line(&[(-0.5, 3.8), (4.5, 3.8)]);
+            }
             Tool::Pin => {
                 line(&[(-4.0, -7.5), (4.0, -7.5)]);
                 line(&[(-2.5, -7.5), (-2.5, -1.0), (-5.5, 2.0), (5.5, 2.0), (2.5, -1.0), (2.5, -7.5)]);
@@ -517,7 +525,7 @@ impl Source {
                 Tool::Invert => &["edit-select-invert"],
                 Tool::Theme => &[],
                 // En los temas no hay uno para buscar en otro sitio: el propio, que se distingue del de buscar.
-                Tool::SearchIn => &[],
+                Tool::SearchIn | Tool::Dupes => &[],
                 Tool::Pin => &["window-pin", "pin"],
                 Tool::Text => &["edit-rename", "document-edit"],
                 Tool::Side => &["view-sidetree", "sidebar-show"],

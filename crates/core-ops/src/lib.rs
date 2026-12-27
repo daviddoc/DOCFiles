@@ -15,6 +15,7 @@ mod queue;
 mod rename;
 mod sys;
 mod transfer;
+mod twins;
 mod undo;
 
 use std::io;
@@ -28,6 +29,7 @@ pub use mirror::Op;
 pub use props::{sums, Bits, Set, Sums};
 pub use queue::{Info, Queue};
 pub use transfer::clean_name;
+pub use twins::{twins, Hunt, Spare, Twin, Twins, Watch};
 pub use undo::Step;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -71,6 +73,8 @@ pub enum Task {
     Out(Vec<PathBuf>),
     /// Lo elegido al comparar dos carpetas. `to`: la que cambia.
     Sync { from: PathBuf, to: PathBuf, ops: Vec<Op> },
+    /// Las copias que sobran de unos archivos repetidos.
+    Spare(Vec<Spare>),
     /// Permisos, datos y nombre, desde el cuadro de propiedades.
     Props { items: Vec<PathBuf>, set: Set },
     Undo { title: String, steps: Vec<Step> },

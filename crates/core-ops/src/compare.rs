@@ -117,7 +117,7 @@ fn ftp(p: &Path) -> bool {
 }
 
 /// En un servidor la barra es siempre la misma, tambien en Windows.
-fn join(d: &Path, n: &OsStr) -> PathBuf {
+pub fn join(d: &Path, n: &OsStr) -> PathBuf {
     match (cfg!(windows) && is_remote(d), d.to_str(), n.to_str()) {
         (true, Some(d), Some(n)) => PathBuf::from(format!("{}/{n}", d.trim_end_matches(['/', '\\']))),
         _ => d.join(n),
@@ -125,7 +125,7 @@ fn join(d: &Path, n: &OsStr) -> PathBuf {
 }
 
 /// Lo nuestro a medias, y lo que cada sistema guarda para si en la raiz de sus discos.
-fn ours(n: &OsStr) -> bool {
+pub fn ours(n: &OsStr) -> bool {
     let n = n.to_string_lossy();
     n.starts_with(".docfiles-") && n.ends_with(".part") || n.starts_with(".Trash-") || ["$RECYCLE.BIN", "System Volume Information", "lost+found"].contains(&&*n)
 }

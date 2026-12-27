@@ -100,6 +100,7 @@ impl App {
                     self.note(format!("Tu reproductor solo abre archivos de este equipo: trayendo «{}»…", crate::tab::name_of(&p)));
                     self.queue.add(Task::Fetch(p));
                 }
+                Msg::Dupes(id, r) => self.dupes_found(id, r),
                 Msg::Compared(id, r) => self.compared(id, r),
                 Msg::Placed(dirs, at, odd) => self.placed(dirs, at, odd),
                 #[cfg(target_os = "linux")]

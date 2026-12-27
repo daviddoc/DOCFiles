@@ -400,6 +400,30 @@ En las fechas, el día va en mayúsculas y la hora en minúsculas: `AAAA` `AA` a
 ## Guardar combinaciones
 «Guardar estos pasos…» les pone nombre, y después están en «Combinaciones». Se guardan en `renombrar.toml`, que puedes copiar a otro equipo.
 
+# Archivos duplicados
+
+## Buscar archivos duplicados
+@ duplicados
+Encuentra los archivos que tienen exactamente lo mismo dentro, aunque se llamen distinto. Está en el botón de las dos hojas, a la derecha de la barra, o en {{ordenes}}. Si has cambiado los botones de la barra, añádelo en los ajustes, «Qué botones tiene la barra».
+
+- En «Buscar en» sale la carpeta de tu pestaña. En «y en» puedes elegir la de otra pestaña abierta; con dos paneles, ya sale la del otro.
+- Con dos pestañas, enseña solo lo que está en las dos. Marca «También los repetidos dentro de cada una» si quieres verlo todo.
+- Entra en las subcarpetas. Quita «Con las subcarpetas» para mirar solo la carpeta.
+- [[Intro]] empieza. Dice por dónde va y lo que falta, y [[Esc]] cancela.
+
+Dos fotos parecidas no son duplicados: tienen que ser iguales del todo. Tampoco cuentan los archivos vacíos, los enlaces, lo que hay dentro de un comprimido ni lo que está solo en la nube. Lo oculto se mira si lo estás viendo en las listas.
+
+## Quitar los que sobran
+Al terminar no hay nada marcado. Cada grupo tiene sus copias, con su carpeta y su fecha, y primero salen los que más ocupan de más.
+
+- [[Intro]], o un clic en la casilla, marca una copia o le quita la marca.
+- «Marcar…» lo hace de una vez: dejar el más antiguo de cada grupo, el más reciente, o los de una de las dos pestañas.
+- [[Espacio]] enseña la vista previa. Con el botón derecho puedes verlo en su carpeta: al volver a pulsar el botón de duplicados, la lista sigue como estaba.
+- Escribe para filtrar, como en las listas: `>10mb`, `:foto`, `informe`. «Marcar…» y «Quitar los marcados» solo tocan lo que se ve.
+- [[Ctrl+Intro]] quita los marcados, después de preguntar.
+
+De cada grupo se queda siempre al menos una copia, y antes de quitar cada archivo se comprueba que la que se queda sigue ahí y no ha cambiado. Van a la papelera, y {{deshacer}} los devuelve. **En un servidor se borran del todo.**
+
 # Comparar y sincronizar
 
 ## Comparar dos carpetas

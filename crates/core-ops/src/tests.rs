@@ -712,3 +712,71 @@ fn el_aviso_de_internet_pasa_a_lo_extraido() {
     assert_eq!(fs::read_to_string(format!("{}:Zone.Identifier", t.at("dst/f12.txt").display())).unwrap(), mark);
     assert_eq!(fs::metadata(t.at("dst/f12.txt")).unwrap().modified().unwrap(), core_remote::stat(&a.join("f12.txt")).unwrap().modified.unwrap());
 }
+
+fn hunt(dirs: &[PathBuf], inside: bool) -> Twins {
+    twins(&Hunt { dirs: dirs.to_vec(), deep: true, inside, hidden: false }, &Watch::default()).unwrap()
+}
+fn names(t: &T, r: &Twins) -> Vec<Vec<String>> {
+    r.groups.iter().map(|g| g.iter().map(|x| x.path.strip_prefix(&t.dir).unwrap().to_string_lossy().replace('\\', "/")).collect()).collect()
+}
+
+#[test]
+fn repetidos() {
+    let t = T::new();
+    let big = |last: u8| { let mut v = vec![7u8; 300_000]; v[150_000] = last; v };
+    for d in ["a/sub/hondo", "b", "a/.oculta"] {
+        fs::create_dir_all(t.at(d)).unwrap();
+    }
+    for (p, v) in [("a/uno.bin", big(1)), ("a/sub/hondo/otro nombre.dat", big(1)), ("b/copia.bin", big(1)), ("a/casi.bin", big(2)), ("a/x.txt", b"hola".into()), ("a/sub/y.txt", b"hola".into()), ("a/z.txt", b"aloh".into()), ("a/vacio1", vec![]), ("a/vacio2", vec![]), ("a/.oculta/uno.bin", big(1))] {
+        fs::write(t.at(p), v).unwrap();
+    }
+    // Otro nombre del mismo archivo no es una copia.
+    fs::hard_link(t.at("a/casi.bin"), t.at("a/casi enlace.bin")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(t.at("a/x.txt"), t.at("a/enlace.txt")).unwrap();
+
+    let r = hunt(&[t.at("a")], false);
+    assert_eq!(names(&t, &r), [vec!["a/sub/hondo/otro nombre.dat", "a/uno.bin"], vec!["a/sub/y.txt", "a/x.txt"]]);
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    // En dos, solo lo que esta en las dos; o todo.
+    assert_eq!(names(&t, &hunt(&[t.at("a"), t.at("b")], false)), [vec!["a/sub/hondo/otro nombre.dat", "a/uno.bin", "b/copia.bin"]]);
+    assert_eq!(hunt(&[t.at("a"), t.at("b")], true).groups.len(), 2);
+    // Sin entrar en las subcarpetas.
+    assert!(twins(&Hunt { dirs: vec![t.at("a")], deep: false, inside: false, hidden: false }, &Watch::default()).unwrap().groups.is_empty());
+    // Una dentro de la otra: lo de dentro es solo de la de dentro.
+    let r = hunt(&[t.at("a"), t.at("a/sub")], false);
+    assert_eq!(r.groups.iter().map(|g| g.iter().map(|x| x.second).collect::<Vec<_>>()).collect::<Vec<_>>(), [[false, true], [false, true]]);
+    assert!(twins(&Hunt { dirs: vec![t.at("a"), t.at("a")], deep: true, inside: false, hidden: false }, &Watch::default()).is_err());
+    // Cancelado, no dice nada a medias.
+    let w = Watch::default();
+    w.p.cancel.store(true, Relaxed);
+    assert_eq!(twins(&Hunt { dirs: vec![t.at("a")], deep: true, inside: false, hidden: false }, &w).unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+}
+
+#[test]
+fn quitar_repetidos() {
+    let t = T::new();
+    for (p, v) in [("1", "igual"), ("2", "igual"), ("3", "igual")] {
+        fs::write(t.at(p), v).unwrap();
+    }
+    let pick = |p: &str| (t.at(p), compare::side(&t.at(p)).unwrap().unwrap());
+    let (one, two, three) = (pick("1"), pick("2"), pick("3"));
+    // El que se quedaba ha cambiado: no se toca ninguno.
+    fs::write(t.at("1"), "otra cosa").unwrap();
+    let d = t.run(Task::Spare(vec![(vec![one], vec![two.clone()])]));
+    assert_eq!((d.ok, d.errors.len()), (0, 1));
+    assert!(t.at("2").exists());
+    // El que sobraba ha cambiado: tampoco.
+    fs::write(t.at("3"), "nuevo contenido").unwrap();
+    assert_eq!(t.run(Task::Spare(vec![(vec![two.clone()], vec![three])])).ok, 0);
+    assert!(t.at("3").exists());
+    // Quitarse a si mismo no vale, aunque se pida.
+    assert_eq!(t.run(Task::Spare(vec![(vec![two.clone()], vec![two.clone()])])).ok, 0);
+    fs::write(t.at("4"), "igual").unwrap();
+    let four = (t.at("4"), compare::side(&t.at("4")).unwrap().unwrap());
+    let d = t.run(Task::Spare(vec![(vec![two], vec![four])]));
+    assert_eq!(d.ok, 1);
+    assert!(t.at("2").exists() && !t.at("4").exists());
+    let d = t.run(Task::Undo { title: d.title, steps: d.steps });
+    assert!(d.ok == 1 && t.at("4").exists());
+}

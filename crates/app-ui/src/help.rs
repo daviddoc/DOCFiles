@@ -436,6 +436,8 @@ impl App {
             "Cómo funciona"
         } else if self.compare.is_some() {
             "Comparar dos carpetas"
+        } else if self.dupes.is_some() {
+            "Buscar archivos duplicados"
         } else if self.connect.is_some() {
             "Conectar"
         } else if self.editor.is_some() {

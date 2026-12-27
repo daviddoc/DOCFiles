@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 core-remote = { path = "../core-remote" }
+core-vfs = { path = "../core-vfs" }
 core-meta = { path = "../core-meta" }
 # Las sumas que dan las paginas de descargas.
 md-5 = { version = "0.11", default-features = false }

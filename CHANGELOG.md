@@ -6,6 +6,7 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ### Nuevas funcionalidades
 
+- **Buscador de archivos duplicados.** Encuentra los que tienen exactamente lo mismo dentro, aunque se llamen distinto, en una carpeta o entre dos pestañas, con sus subcarpetas. Tiene su botón a la derecha de la barra. Tú marcas lo que sobra, y de cada grupo se queda siempre al menos una copia.
 - **Tema claro.** Se cambia al momento con `Ctrl+Mayús+D`, o en Ajustes, «Aspecto». De entrada sigue el oscuro.
 - **Volver a abrir una pestaña cerrada**, con `Ctrl+Mayús+W`: en su sitio, con su carpeta y su vista. Recuerda las 30 últimas, hasta cerrar el programa.
 - **Invertir la selección**, con `Ctrl+Mayús+A`.

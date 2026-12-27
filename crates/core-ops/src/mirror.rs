@@ -29,9 +29,9 @@ pub struct Op {
     pub there: Option<Side>,
 }
 
-const MOVED: &str = "ha cambiado desde que se comparó y no se ha tocado";
+pub const MOVED: &str = "ha cambiado desde que se miró y no se ha tocado";
 
-fn same(now: &Side, then: &Side) -> bool {
+pub fn same(now: &Side, then: &Side) -> bool {
     now.dir == then.dir && now.link == then.link && (now.dir || now.size == then.size && now.modified == then.modified)
 }
 
@@ -98,7 +98,7 @@ fn one(w: &Way, replace: bool, p: &Progress, j: &Journal, bin: &Mutex<()>, steps
 
 impl Cx<'_> {
     /// Lo que hay ahora en esa ruta.
-    fn now(&mut self, p: &Path) -> io::Result<Option<Side>> {
+    pub fn now(&mut self, p: &Path) -> io::Result<Option<Side>> {
         if is_remote(p) {
             return Ok(self.look(p)?.as_ref().map(Side::from));
         }
