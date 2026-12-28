@@ -37,17 +37,21 @@ function Estado($que) { $p.Refresh(); "$que`: responde $($p.Responding), delante
 
 Teclas '^a'; Teclas '^c'; Teclas '^l'; Teclas "$gd{ENTER}"
 # Minimizada y quieta, para comparar.
-[V]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; $cero = Barra; Foto 'minimizada, sin hacer nada'; [V]::ShowWindow($h, 9) | Out-Null; Start-Sleep 1
+[V]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; $cero = Barra; Foto 'minimizada, sin hacer nada'; 
+# Lo mismo que luego, pero sin haber copiado nada: lo que cambie aqui es de Windows.
+[V]::ShowWindow($h, 9) | Out-Null; [V]::SetForegroundWindow($h) | Out-Null; Start-Sleep 2; Foto 'control: de vuelta'
+[V]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; Foto "control: minimizada otra vez, cambian $(Cambia $cero (Barra)) puntos"
+[V]::ShowWindow($h, 9) | Out-Null; Start-Sleep 1
 Pega; $reloj = [Diagnostics.Stopwatch]::StartNew(); $mas = 0; $fotos = 0
 while ($reloj.Elapsed.TotalSeconds -lt 120) {
   Start-Sleep -Milliseconds 500; $hechos = @(Get-ChildItem $gd -Filter 'grande ?.bin').Count
   if ($hechos -eq 3) { break }
   $n = Cambia $cero (Barra); if ($n -gt $mas + 10 -and $fotos -lt 5) { $mas = $n; $fotos++; Foto "copiando, $hechos hechos, cambian $n puntos" } elseif ($n -gt $mas) { $mas = $n }
 }
-"Copiado en $([int]$reloj.Elapsed.TotalSeconds) s"; Start-Sleep 3; Foto 'acabado, sin volver'
+"Copiado en $([int]$reloj.Elapsed.TotalSeconds) s"; 1..8 | ForEach-Object { Start-Sleep 1; Foto "acabado hace $_ s" }
 Comprobar 'El icono enseña el progreso' ($mas -gt 20)
 Estado 'Acabado'
-[V]::ShowWindow($h, 9) | Out-Null; [V]::SetForegroundWindow($h) | Out-Null; Start-Sleep 2; Estado 'De vuelta'
+[V]::ShowWindow($h, 9) | Out-Null; [V]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1; Foto 'de vuelta hace 1 s'; Start-Sleep 2; Foto 'de vuelta hace 3 s'; Estado 'De vuelta'
 [V]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; $n = Cambia $cero (Barra); Foto "de vuelta y minimizada, cambian $n puntos"
 Comprobar 'Al volver, se quita' ($n -lt 20)
 # Uno nuevo y dos repetidos, que se quedan por decidir.
