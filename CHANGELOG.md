@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.19.0] - 2026-12-28
+
 ### Nuevas funcionalidades
 
 - **El progreso, en el icono de la barra de tareas**, en Windows y en KDE (también en Dash to Dock y Plank): copiar, mover, sincronizar, comparar, buscar duplicados y quitarlos. Con varios trabajos, el total de todos. Sigue con la ventana minimizada.
