@@ -394,7 +394,7 @@ En Windows, `ITaskbarList3` y `FlashWindowEx`. En Linux, la señal `com.canonica
 | Copia de 28 s a un FTP lento con la ventana minimizada, en Plasma 5.27 | El icono se rellena hasta el final, avisa y a los 5 s se queda como estaba |
 | La misma, con un nombre repetido | Se queda marcado, y se quita al volver a la ventana |
 | Buscar duplicados entre una carpeta y el FTP lento | Enseña lo leído |
-| Copiar 4,5 GB en Windows con la ventana minimizada (automática) | Verde mientras copia, nada al acabar; amarillo si queda algo por decidir, hasta volver |
+| Copiar 4,5 GB en Windows con la ventana minimizada (automática) | Windows 11 dibuja una línea bajo el icono, con el color de realce. Al acabar parpadea y se queda marcado hasta volver; con algo por decidir, línea amarilla |
 
 ### Versión 0.18.0 (grupos por fecha, orden por carpeta, preguntas a la vista, actividad e informes)
 
