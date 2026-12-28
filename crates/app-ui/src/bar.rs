@@ -77,7 +77,6 @@ pub fn tool(a: Action) -> Tool {
         Bar => Tool::Bar,
         #[cfg(target_os = "linux")]
         Dolphin => Tool::Star,
-        #[cfg(windows)]
         Dialog => Tool::Open,
     }
 }

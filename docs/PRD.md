@@ -396,6 +396,7 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Desmontar una unidad con dos pestañas abiertas en un panel | El panel se cierra en menos de 5 s y se avisa |
 | Parar un servidor FTP con su carpeta a la vista, y volver a encenderlo | A los 17 s dice «Sin conexión»; en menos de 9 s desde que vuelve, enseña la carpeta |
 | Sincronizar con «Copiar» y «Sustituir» tachados | Solo se borra lo que sobra |
+| Pestañas de la ventana normal en la de guardar, y `Ctrl+G` dos veces | Salen con la de delante marcada; va a cada una sin tocar el nombre escrito |
 
 ### Versión 0.17.1 (color de las carpetas)
 

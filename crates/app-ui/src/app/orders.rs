@@ -242,6 +242,10 @@ impl App {
             Action::Forget => self.run(Cmd::Forget),
             #[cfg(target_os = "linux")]
             Action::Dolphin => self.import_places(),
+            #[cfg(target_os = "linux")]
+            Action::Dialog if self.picking() => self.pick_jump(),
+            #[cfg(not(windows))]
+            Action::Dialog => self.note(format!("Se usa en la ventana de abrir y guardar de los demás programas. Allí, {} va a la carpeta que tienes aquí", self.cfg.key_text(Action::Dialog))),
             #[cfg(windows)]
             Action::Dialog => self.note(format!("Se usa en los demás programas: con su cuadro de abrir o guardar delante, pulsa {}", self.cfg.key_text(Action::Dialog))),
             Action::Connect => self.connect = if self.connect.is_some() { None } else { Some(Connect::new()) },

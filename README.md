@@ -15,6 +15,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - El móvil por USB, en Windows y en Linux con KDE: sale en Dispositivos, y se mira y se copia como una carpeta más.
 - En KDE puede ser el gestor de archivos predeterminado: se pone y se quita en los ajustes.
 - En Windows, `Ctrl+G` sobre el cuadro de abrir o guardar de otro programa lo lleva a una de tus carpetas.
+- En Linux, su propia ventana de abrir y guardar enseña las pestañas que tienes en DOCFiles, y `Ctrl+G` va a la de delante.
 - Uno o dos paneles: arrastra una pestaña al borde izquierdo o derecho.
 - Arrastrar archivos entre paneles, y hacia y desde otros programas (Windows y Linux con Wayland).
 - Las carpetas se actualizan solas cuando algo cambia en el disco.

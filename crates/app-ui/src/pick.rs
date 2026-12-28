@@ -165,6 +165,39 @@ pub struct Picker {
     choices: Vec<(String, String)>,
     pub answer: Option<Picked>,
     told: bool,
+    /// Las pestañas de la ventana normal, y si esta abierta ahora.
+    tabs: (Vec<Spot>, bool),
+    /// Este cuadro tenia el teclado la ultima vez que se miro.
+    front: bool,
+}
+
+/// El nombre, la carpeta, y si es la que se tiene delante.
+pub type Spot = (String, PathBuf, bool);
+
+/// Las carpetas abiertas en la ventana normal, sin repetir: la que se tiene delante, la del otro panel y las demas.
+fn open_tabs(s: &Session, local: bool) -> Vec<Spot> {
+    let n = s.paneles.len();
+    let focus = s.foco.min(n.saturating_sub(1));
+    let order: Vec<_> = s.paneles.iter().skip(focus).chain(s.paneles.iter().take(focus)).collect();
+    let front = order.iter().filter_map(|p| p.pestanas.get(p.activa));
+    let rest = order.iter().flat_map(|p| p.pestanas.iter().enumerate().filter(|(i, _)| *i != p.activa).map(|x| x.1));
+    let mut v: Vec<PathBuf> = Vec::new();
+    let mut first = None;
+    for t in front.chain(rest) {
+        first.get_or_insert(&t.carpeta);
+        // Ahi no puede guardar otro programa.
+        if !t.carpeta.as_os_str().is_empty() && !v.contains(&t.carpeta) && !(local && core_remote::is_remote(&t.carpeta)) {
+            v.push(t.carpeta.clone());
+        }
+    }
+    let names: Vec<_> = v.iter().map(|p| name_of(p)).collect();
+    v.iter()
+        .zip(&names)
+        .map(|(p, n)| {
+            let up = core_vfs::up(p).filter(|_| names.iter().filter(|x| *x == n).count() > 1);
+            (up.map_or(n.clone(), |u| format!("{n} ({})", name_of(&u))), p.clone(), first == Some(p))
+        })
+        .collect()
 }
 
 impl Picker {
@@ -182,13 +215,15 @@ impl Picker {
         a.barra_botones = true;
         (s.orden, s.descendente, s.ocultos) = (kept.orden.clone(), kept.descendente, kept.ocultos);
         s.bandeja_abierta = false;
+        let local = p.dirs || p.want != Want::Open;
+        let tabs = (open_tabs(&was, local), platform::one::alive(dir));
         s.paneles.clear();
         s.vistas.clear();
         s.foco = 0;
         // Eligiendo una carpeta no hay tipos que valgan.
         let kinds = if p.dirs || p.want == Want::SaveMany { Vec::new() } else { kinds(&p) };
         let choices = p.choices.iter().map(|c| (c.id.clone(), if c.value.is_empty() { c.options.first().map_or("false".into(), |o| o.0.clone()) } else { c.value.clone() })).collect();
-        Self { filter: p.filter.min(kinds.len().saturating_sub(1)), kinds, name: p.name.clone(), named: p.want == Want::Save, want: Some(p.want == Want::Save), was: (was, a.clone()), kept, boxed: false, seen: None, over: None, far: Vec::new(), copy: false, choices, answer: None, told: false, p }
+        Self { filter: p.filter.min(kinds.len().saturating_sub(1)), kinds, name: p.name.clone(), named: p.want == Want::Save, want: Some(p.want == Want::Save), was: (was, a.clone()), kept, boxed: false, seen: None, over: None, far: Vec::new(), copy: false, choices, answer: None, told: false, tabs, front: true, p }
     }
     /// Donde se empieza: donde diga el programa y, si no, donde se estuvo con el la ultima vez.
     pub fn start(&self, home: PathBuf) -> PathBuf {
@@ -301,6 +336,39 @@ impl App {
     /// Los sitios de la red, que solo valen para abrir.
     pub fn pick_local(&self) -> bool {
         self.pick.as_ref().is_some_and(Picker::local)
+    }
+    /// Las pestañas de la ventana normal, y el titulo que les toca.
+    pub fn pick_tabs(&self) -> (&'static str, &[Spot]) {
+        match &self.pick {
+            Some(p) => (if p.tabs.1 { "Pestañas" } else { "Últimas pestañas" }, &p.tabs.0),
+            None => ("", &[]),
+        }
+    }
+    /// Al volver de la ventana normal, puede haber otras.
+    fn pick_tabs_again(&mut self) {
+        let on = self.ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        let Some(p) = &mut self.pick else { return };
+        if on && !std::mem::replace(&mut p.front, on) {
+            p.tabs = (open_tabs(&self.cfg.session(), p.local()), platform::one::alive(self.cfg.dir.as_deref()));
+        }
+        p.front = on;
+    }
+    /// A la carpeta que se tiene delante en la ventana normal; otra vez, a la siguiente.
+    pub fn pick_jump(&mut self) {
+        let here = self.tab().dir().to_path_buf();
+        let side = self.focus;
+        let Some(p) = &self.pick else { return };
+        let v = &p.tabs.0;
+        let next = v.iter().position(|t| t.1 == here).map_or(0, |i| (i + 1) % v.len());
+        match v.get(next) {
+            None => self.note("No hay pestañas de DOCFiles que valgan aquí"),
+            Some(t) if t.1 == here => self.note("Ya estás en la única pestaña de DOCFiles"),
+            Some(t) => {
+                let s = format!("{} ({} de {})", t.0, next + 1, v.len());
+                self.cmds.push(Cmd::Go(side, t.1.clone()));
+                self.note(s);
+            }
+        }
     }
     pub fn pick_height(&self) -> f32 {
         self.pick.as_ref().map_or(0.0, Picker::height)
@@ -551,6 +619,7 @@ impl App {
 
     /// El panel de abajo.
     pub fn pick_panel(&mut self, ui: &mut egui::Ui, r: Rect, boxed: bool) {
+        self.pick_tabs_again();
         let dir = self.tab().dir().to_path_buf();
         let c = self.tab().col();
         let sel = c.selected();
@@ -749,6 +818,24 @@ mod tests {
         Picker::new(p, None, &mut Session::default())
     }
 
+    #[test]
+    fn las_pestañas_de_la_ventana() {
+        use crate::config::{PaneSession, TabSession};
+        let pane = |activa, v: &[&str]| PaneSession { activa, pestanas: v.iter().map(|c| TabSession { carpeta: c.into(), ..TabSession::default() }).collect() };
+        let mut s = Session { paneles: vec![pane(1, &["/a", "/b/2026", "smb://nas/x"]), pane(0, &["/c/2026", "/a", "/d"])], foco: 1, ..Session::default() };
+        let is = |s: &Session, local| open_tabs(s, local).into_iter().map(|t| (t.0, t.2)).collect::<Vec<_>>();
+        let t = |n: &str, f| (n.to_string(), f);
+        assert_eq!(is(&s, true), [t("2026 (c)", true), t("2026 (b)", false), t("a", false), t("d", false)]);
+        assert_eq!(is(&s, false).len(), 5);
+        // La que se tiene delante es la de un servidor, que no vale: ninguna va marcada.
+        (s.foco, s.paneles[0].activa) = (0, 2);
+        assert_eq!(is(&s, true)[0], t("2026 (c)", false));
+        // Un foco de cuando habia dos paneles.
+        s.paneles.truncate(1);
+        s.foco = 1;
+        assert_eq!(is(&s, true), [t("a", false), t("2026", false)]);
+        assert!(is(&Session::default(), true).is_empty());
+    }
     #[test]
     fn la_extension() {
         let mut p = picker(&[("Fotos", "*.jpeg *.jpg"), ("Todo", "*")]);

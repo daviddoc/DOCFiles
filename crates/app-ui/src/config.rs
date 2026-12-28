@@ -106,7 +106,6 @@ pub enum Action {
     Forget,
     #[cfg(target_os = "linux")]
     Dolphin,
-    #[cfg(windows)]
     Dialog,
 }
 
@@ -189,6 +188,8 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::Dolphin, "lugares_dolphin", "", "Importar los lugares de Dolphin"),
     #[cfg(windows)]
     (Action::Dialog, "ir_desde_cuadro", "Ctrl+G", "En el cuadro de abrir o guardar de otro programa, ir a una carpeta"),
+    #[cfg(not(windows))]
+    (Action::Dialog, "ir_desde_cuadro", "Ctrl+G", "En la ventana de abrir y guardar, ir a la carpeta que tienes en DOCFiles"),
 ];
 
 pub type Shortcut = (Modifiers, Key);

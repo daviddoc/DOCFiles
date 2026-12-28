@@ -681,9 +681,12 @@ En los ajustes, «Abrir y guardar con la ventana de DOCFiles». Es la que saldr�
 | [[Ctrl+Intro]] | Guardar, abrir o elegir la carpeta, estés donde estés |
 | [[Tab]] | Pasar del nombre a la lista, y al revés |
 | [[Ctrl+↑]] / [[Ctrl+↓]] | Cambiar el tipo de archivo |
+| [[Ctrl+G]] | Ir a la carpeta que tienes delante en DOCFiles. Otra vez: a la del otro panel, y a las demás pestañas |
 | {{buscar_en}}, {{saltar}}, {{editar_ruta}} | Ir a otro sitio |
 | {{crear}} | Crear una carpeta y entrar en ella |
 | [[Esc]] | Cancelar |
+
+**Tus pestañas de DOCFiles** salen arriba en la barra lateral, con una raya azul en la que tienes delante. También son las primeras al pulsar {{buscar_en}}. Con DOCFiles cerrado, son las últimas que tuviste. Al guardar no salen las de un servidor ni las de dentro de un comprimido.
 
 En el nombre se puede escribir una ruta entera. Para abrir sirven los servidores, que traen una copia. Para guardar, no.
 

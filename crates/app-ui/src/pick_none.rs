@@ -21,6 +21,9 @@ impl App {
     pub fn pick_local(&self) -> bool {
         false
     }
+    pub fn pick_tabs(&self) -> (&'static str, &[(String, PathBuf, bool)]) {
+        ("", &[])
+    }
     pub fn pick_height(&self) -> f32 {
         0.0
     }

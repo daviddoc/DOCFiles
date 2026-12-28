@@ -126,13 +126,14 @@ impl App {
         let q = plain(folders(text).1);
         let mut v: Vec<(i32, usize, Item)> = Vec::new();
         let used: Vec<PathBuf> = self.frequent.find("", &[]).into_iter().filter(|v| v.dir).map(|v| v.path).collect();
-        for (id, section) in crate::side::SECTIONS.iter().filter(|s| s.0 != "recientes") {
+        for (id, section) in std::iter::once((crate::side::TABS, self.pick_tabs().0)).chain(crate::side::SECTIONS).filter(|s| s.0 != "recientes") {
             for e in self.entries(id) {
                 if crate::side::is_trash(&e.path) {
                     continue;
                 }
                 let Some(score) = fuzzy(&q, &plain(&e.name)) else { continue };
-                let rank = used.iter().position(|u| *u == e.path).unwrap_or(usize::MAX);
+                // Las pestañas, delante de lo que casa igual, y en su orden.
+                let rank = if id == crate::side::TABS { 0 } else { 1 + used.iter().position(|u| *u == e.path).unwrap_or(usize::MAX - 1) };
                 // Al mismo sitio por dos caminos, el primero.
                 if !e.path.as_os_str().is_empty() && v.iter().any(|x| matches!(&x.2, Item::Place { path, .. } if *path == e.path)) {
                     continue;
@@ -446,7 +447,8 @@ impl App {
                 self.search_there = !show;
                 Cmd::Disk(crate::app::Disk::Mount, disk.clone())
             }
-            Item::Place { path, name, .. } if !show => {
+            // A una pestaña se va: ya se sabe lo que hay.
+            Item::Place { path, name, section, .. } if !show && *section != self.pick_tabs().0 => {
                 let (path, name) = (path.clone(), name.clone());
                 return self.find_in(path, name);
             }
@@ -618,7 +620,7 @@ impl App {
                 }
                 right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), *DIM).left() - 14.0;
             }
-            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Places { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { if f.list {
+            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Places { if self.pick_tabs().1.is_empty() { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { "Intro: ir a la pestaña o la carpeta, o buscar en el lugar   Ctrl+Intro: ir sin buscar" } } else { if f.list {
                 "Tab: al texto   Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
             } else if f.text.is_empty() {
                 "Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"

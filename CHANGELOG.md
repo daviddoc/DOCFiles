@@ -11,6 +11,7 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 - En la barra lateral, el botón derecho abre un lugar, un servidor, un reciente o un disco **en el otro panel**.
 - **Al sacar una memoria USB, un disco o un teléfono**, se cierra lo que tuvieras abierto de ahí, y desaparece de Recientes.
 - **Si un servidor deja de contestar**, su panel lo dice en vez de seguir enseñando los archivos, con «Reintentar» y «Cerrar». Cuando vuelve, la carpeta se abre sola.
+- **Las pestañas de DOCFiles, en su ventana de abrir y guardar** (Linux): arriba del todo en la barra lateral y las primeras en `Ctrl+Mayús+F`. Con `Ctrl+G` se va a la carpeta que tienes delante en DOCFiles; otra vez, a la siguiente pestaña.
 
 ### Mejoras
 

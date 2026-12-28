@@ -117,6 +117,10 @@ mod sys {
         s.set_write_timeout(Some(Duration::from_secs(3)))?;
         say(&mut s, c)
     }
+    /// Si hay una ventana escuchando. No se le pide nada.
+    pub fn alive(dir: Option<&Path>) -> bool {
+        place(dir).is_some_and(|p| UnixStream::connect(p).is_ok())
+    }
     pub fn listen(dir: Option<&Path>) -> Option<Ear> {
         use std::os::fd::AsRawFd;
         let p = place(dir)?;
@@ -212,6 +216,8 @@ mod sys {
     }
 }
 pub use sys::{send, Ear};
+#[cfg(unix)]
+pub use sys::alive;
 
 pub fn first(dir: Option<&Path>, c: &Call) -> First {
     for _ in 0..3 {

@@ -16,6 +16,11 @@ pub const BAR: f32 = 36.0;
 /// Las secciones de la barra lateral: como se guardan y como se leen.
 pub const SECTIONS: [(&str, &str); 4] = [("lugares", "Lugares"), ("remotos", "Remotos"), ("recientes", "Recientes"), ("dispositivos", "Dispositivos")];
 
+/// En el cuadro de abrir y guardar, delante de las demas: lo que hay abierto en la ventana normal.
+pub const TABS: &str = "pestanas";
+/// Las que se enseñan sin pedirlas todas.
+const SOME: usize = 6;
+
 /// Un sitio de la barra lateral. Sin nombre, el de la carpeta; sin icono, el que le toque.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
@@ -57,6 +62,8 @@ pub struct Entry {
     /// Su puesto entre los lugares guardados.
     mark: Option<usize>,
     used: Option<(u64, u64)>,
+    /// La que se tiene delante en la ventana normal.
+    front: bool,
     /// La particion, y si se puede sacar.
     pub disk: (String, bool),
 }
@@ -79,18 +86,19 @@ impl App {
             path: m.ruta.clone(),
             mark: Some(i),
             used: None,
-            disk: Default::default(),
+            front: false, disk: Default::default(),
         };
         match section {
+            TABS => self.pick_tabs().1.iter().filter(|t| crate::units::there(&t.1, &self.drives)).map(|t| Entry { name: t.0.clone(), path: t.1.clone(), icon: if far(&t.1) { Icon::Server } else { crate::icons::arch(&t.1).unwrap_or_else(|| Icon::Place(t.1.clone())) }, mark: None, used: None, front: t.2, disk: Default::default() }).collect(),
             "lugares" => self.marks.iter().enumerate().filter(|m| !far(&m.1.ruta)).map(mark).collect(),
             "remotos" => {
                 let mut v: Vec<Entry> = self.marks.iter().enumerate().filter(|m| far(&m.1.ruta)).map(mark).collect();
-                v.extend(self.servers.iter().filter(|s| !self.marks.iter().any(|m| m.ruta == **s)).map(|s| Entry { name: crate::net::title(s), path: s.clone(), icon: Icon::Server, mark: None, used: None, disk: Default::default() }));
+                v.extend(self.servers.iter().filter(|s| !self.marks.iter().any(|m| m.ruta == **s)).map(|s| Entry { name: crate::net::title(s), path: s.clone(), icon: Icon::Server, mark: None, used: None, front: false, disk: Default::default() }));
                 v
             }
             // Uno comprimido, con su icono: no es una carpeta cualquiera.
-            "recientes" => self.frequent.recent(true, 30).into_iter().filter(|p| !(self.pick_local() && far(p)) && crate::units::there(p, &self.drives)).take(6).map(|p| Entry { name: name_of(p), path: p.into(), icon: if core_remote::phone::is(p) { Icon::Phone } else if far(p) { Icon::Server } else { crate::icons::arch(p).unwrap_or_else(|| Icon::Place(p.into())) }, mark: None, used: None, disk: Default::default() }).collect(),
-            _ => self.phones.iter().filter(|_| !self.pick_local()).map(|p| Entry { name: core_remote::phone::label(&p.host), path: p.root(), icon: Icon::Phone, mark: None, used: Some((p.free, p.total)), disk: Default::default() }).chain(self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(if d.device.is_empty() || cfg!(windows) { d.path.clone() } else { "/".into() }) }, mark: None, used: Some((d.free, d.total)), disk: (d.device.clone(), d.eject) })).collect(),
+            "recientes" => self.frequent.recent(true, 30).into_iter().filter(|p| !(self.pick_local() && far(p)) && crate::units::there(p, &self.drives)).take(6).map(|p| Entry { name: name_of(p), path: p.into(), icon: if core_remote::phone::is(p) { Icon::Phone } else if far(p) { Icon::Server } else { crate::icons::arch(p).unwrap_or_else(|| Icon::Place(p.into())) }, mark: None, used: None, front: false, disk: Default::default() }).collect(),
+            _ => self.phones.iter().filter(|_| !self.pick_local()).map(|p| Entry { name: core_remote::phone::label(&p.host), path: p.root(), icon: Icon::Phone, mark: None, used: Some((p.free, p.total)), front: false, disk: Default::default() }).chain(self.drives.iter().map(|d| Entry { name: d.name.clone(), path: d.path.clone(), icon: if d.eject && cfg!(target_os = "linux") { Icon::Named("drive-removable-media".into()) } else { Icon::Drive(if d.device.is_empty() || cfg!(windows) { d.path.clone() } else { "/".into() }) }, mark: None, used: Some((d.free, d.total)), front: false, disk: (d.device.clone(), d.eject) })).collect(),
         }
     }
 
@@ -102,8 +110,11 @@ impl App {
         let area = r.with_max_x(r.right() - 1.0);
         let icons = self.icons.clone();
         let is = self.prefs.iconos_lateral as f32;
-        let sections: Vec<(&str, &str, bool, Vec<Entry>)> = SECTIONS
-            .iter()
+        let tabs = (TABS, self.pick_tabs().0);
+        let sections: Vec<(&str, &str, bool, Vec<Entry>)> = Some(&tabs)
+            .filter(|_| !self.pick_tabs().1.is_empty())
+            .into_iter()
+            .chain(&SECTIONS)
             .filter(|s| !self.prefs.ocultas.iter().any(|o| o == s.0) && !(s.0 == "remotos" && self.pick_local()))
             .map(|(id, name)| {
                 let shut = self.prefs.plegadas.iter().any(|o| o == id);
@@ -131,7 +142,8 @@ impl App {
                     if *id == "lugares" {
                         self.slots.push((h.intersect(area), 0));
                     }
-                    for e in entries {
+                    let all = *id != TABS || self.tabs_all || entries.len() <= SOME + 1;
+                    for e in entries.iter().take(if all { usize::MAX } else { SOME }) {
                         self.side_row(ui, e, area, is, &here, focus, &icons, accent, &mut drop_at);
                     }
                     if *shut {
@@ -145,6 +157,14 @@ impl App {
                         if entries.is_empty() {
                             line(ui.painter(), pos2(g.left() + 22.0, g.center().y), "Arrastra aquí una carpeta", sans(12.5), *DIM, g.width() - 26.0);
                         }
+                    }
+                    if !all {
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, 0.0, *HOVER);
+                        }
+                        line(ui.painter(), pos2(r.left() + is + 18.0, r.center().y), &format!("Ver las {}…", entries.len()), sans(12.5), if resp.hovered() { *TEXT } else { *DIM }, r.width() - is - 24.0);
+                        self.tabs_all = resp.clicked();
                     }
                     let more = match *id {
                         "remotos" => Some(("Conectar…", Action::Connect)),
@@ -198,6 +218,9 @@ impl App {
             p.rect_filled(r, 0.0, accent.gamma_multiply(0.45));
         } else if resp.hovered() {
             p.rect_filled(r, 0.0, *HOVER);
+        }
+        if e.front {
+            p.rect_filled(r.with_max_x(r.left() + 3.0), 0.0, accent);
         }
         let y = r.top() + h / 2.0;
         // Una particion sin montar.
@@ -317,6 +340,9 @@ impl App {
             if let Some((free, total)) = used {
                 tip += &format!("\n{} libres de {}", size(free), size(total));
             }
+            if e.front {
+                tip += "\nLa que tienes delante en DOCFiles";
+            }
             resp.on_hover_text(tip);
         }
     }
@@ -330,7 +356,7 @@ impl App {
             ui.separator();
         }
         ui.menu_button("Secciones", |ui| {
-            for (id, name) in SECTIONS {
+            for (id, name) in Some((TABS, "Pestañas")).filter(|_| self.picking()).into_iter().chain(SECTIONS) {
                 let mut show = !self.prefs.ocultas.iter().any(|o| o == id);
                 if ui.checkbox(&mut show, name).changed() {
                     self.toggle_section(id);
