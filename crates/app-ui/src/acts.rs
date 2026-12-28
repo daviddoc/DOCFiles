@@ -771,7 +771,8 @@ mod tests {
         // Lo que falla, lo primero; y un nombre raro no rompe la tabla.
         assert!(s.find("## Con problemas: 1").unwrap() < s.find("## Sin tocar: 1").unwrap() && s.contains("| b\\|\\_x.txt | Sustituir | sin permiso |\n"), "{s}");
         assert!(s.contains("| a/uno.txt | Copiado | 2,0 KB |\n") && s.contains("| a | Creada |  |\n"), "{s}");
-        let c = p.text(true);
+        // En Windows, lo unido lleva la otra barra.
+        let c = p.text(true).replace('\\', "/");
         assert!(c.starts_with("\u{feff}Estado;") && c.contains("\"Sin tocar\";\"Borrar\";\"/de/c;\"\"d\"\".txt\";2048;\"Ya no estaba\"\r\n"), "{c}");
         assert_eq!(c.lines().count(), 5);
         assert!(p.name().ends_with(" Sincronización de Copia"));
