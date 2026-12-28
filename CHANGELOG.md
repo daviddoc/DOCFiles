@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.18.0] - 2026-12-28
+
 ### Nuevas funcionalidades
 
 - **Agrupar por fecha**, carpeta a carpeta: Hoy, Ayer, Esta semana, La semana pasada, Este mes, El mes pasado y, más atrás, por meses. Está en el menú del botón derecho, también sobre la cabecera, y en `Ctrl+K`. Cada carpeta lo recuerda. Pulsar un título elige todo el grupo.
