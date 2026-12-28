@@ -30,7 +30,7 @@ function Cambia($a, $b) { $n = 0; for ($y = 0; $y -lt $a.Height; $y++) { for ($x
 $gr = "$(New-Item -ItemType Directory -Force 'C:\icono\grande')"; $gd = "$(New-Item -ItemType Directory -Force 'C:\icono\aqui')"
 $trozo = New-Object byte[] (64MB); (New-Object Random 1).NextBytes($trozo)
 1..3 | ForEach-Object { $w = [IO.File]::Create("$gr\grande $_.bin"); 1..24 | ForEach-Object { $w.Write($trozo, 0, $trozo.Length) }; $w.Close() }
-$p = Start-Process "$dir\docfiles.exe" $gr -PassThru; Start-Sleep 6; $p.Refresh(); $h = $p.MainWindowHandle
+$env:DOCFILES_AVISO = '1'; $p = Start-Process "$dir\docfiles.exe" $gr -PassThru; Start-Sleep 6; $p.Refresh(); $h = $p.MainWindowHandle
 function Teclas($t) { [V]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds 1500 }
 function Pega { [V]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 700; [V]::ShowWindow($h, 6) | Out-Null }
 function Estado($que) { $p.Refresh(); "$que`: responde $($p.Responding), delante $([V]::GetForegroundWindow() -eq $h), ventana $($p.MainWindowHandle -eq $h) «$($p.MainWindowTitle)»" }
@@ -49,7 +49,9 @@ while ($reloj.Elapsed.TotalSeconds -lt 120) {
   $n = Cambia $cero (Barra); if ($n -gt $mas + 10 -and $fotos -lt 5) { $mas = $n; $fotos++; Foto "copiando, $hechos hechos, cambian $n puntos" } elseif ($n -gt $mas) { $mas = $n }
 }
 "Copiado en $([int]$reloj.Elapsed.TotalSeconds) s"; 1..8 | ForEach-Object { Start-Sleep 1; Foto "acabado hace $_ s" }
+$n = Cambia $cero (Barra)
 Comprobar 'El icono enseña el progreso' ($mas -gt 20)
+Comprobar 'Avisa al acabar' ($n -gt 500)
 Estado 'Acabado'
 [V]::ShowWindow($h, 9) | Out-Null; [V]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1; Foto 'de vuelta hace 1 s'; Start-Sleep 2; Foto 'de vuelta hace 3 s'; Estado 'De vuelta'
 [V]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; $n = Cambia $cero (Barra); Foto "de vuelta y minimizada, cambian $n puntos"

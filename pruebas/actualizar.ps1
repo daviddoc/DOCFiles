@@ -24,8 +24,10 @@ function Foto {
   "PANTALLA $([Convert]::ToBase64String($m.ToArray()))"
 }
 function Comprobar($que, $bien) { if ($bien) { "OK    $que" } else { "FALLO $que"; $script:fallos++; Foto } }
-$ws = New-Object -ComObject WScript.Shell
-function Pulsar($k, $s = 1.2) { $ws.AppActivate((Vivo).Id) | Out-Null; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $s }
+Add-Type 'using System; using System.Runtime.InteropServices; public static class F { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
+# Delante, y solo si no lo esta: con el AppActivate de WScript se perdia a veces el Ctrl de la tecla siguiente.
+function Delante($h) { for ($i = 0; $i -lt 20 -and [F]::GetForegroundWindow() -ne $h; $i++) { [F]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 200 } }
+function Pulsar($k, $s = 1.2) { Delante (Vivo).MainWindowHandle; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $s }
 function Vivo { Get-Process docfiles -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1 }
 function Suma($f) { (Get-FileHash $f).Hash }
 function Listo { $w = [Diagnostics.Stopwatch]::StartNew(); while (-not (Vivo) -and $w.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 300 }; Start-Sleep 6 }

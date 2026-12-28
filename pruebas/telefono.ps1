@@ -17,8 +17,10 @@ function Foto {
 }
 function Comprobar($que, $bien) { if ($bien) { "OK    $que" } else { "FALLO $que"; $script:fallos++; Foto } }
 function Ir($r) { & "$d\docfiles.exe" $r; Start-Sleep 3 }
-$ws = New-Object -ComObject WScript.Shell
-function Pulsar($k, $s = 1.5) { $ws.AppActivate($p.Id) | Out-Null; Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $s }
+Add-Type 'using System; using System.Runtime.InteropServices; public static class F { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
+# Delante, y solo si no lo esta: con el AppActivate de WScript se perdia a veces el Ctrl de la tecla siguiente.
+function Delante($h) { for ($i = 0; $i -lt 20 -and [F]::GetForegroundWindow() -ne $h; $i++) { [F]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 200 } }
+function Pulsar($k, $s = 1.5) { $p.Refresh(); Delante $p.MainWindowHandle; Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $s }
 
 Set-Content "$t\.orden" 'bloqueado'
 $p = Start-Process "$d\docfiles.exe" '"mtp:/Galaxy de David"' -PassThru; Start-Sleep 8

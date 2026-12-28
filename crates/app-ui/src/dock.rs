@@ -46,7 +46,6 @@ enum End {
 }
 
 /// Lo que se hace de una sentada: desde que empieza algo hasta que no queda nada.
-#[derive(Default)]
 struct Mind {
     since: Option<Instant>,
     /// Los que ya han acabado de esta sentada.
@@ -56,9 +55,14 @@ struct Mind {
     stopped: bool,
     /// Se ha acabado sin nadie delante: desde cuando se avisa, y como fue.
     hold: Option<(Instant, End)>,
+    /// Lo que tiene que durar para avisar.
+    long: Duration,
 }
 
 impl Mind {
+    fn new(long: Duration) -> Self {
+        Self { since: None, done: 0, bad: false, asks: false, stopped: false, hold: None, long }
+    }
     /// `away`: no se tiene la ventana delante. `brief`: el aviso de que ha ido bien se quita solo.
     fn step(&mut self, now: Instant, live: &[One], ends: &[End], away: bool, brief: bool) -> Show {
         if !live.is_empty() || !ends.is_empty() {
@@ -82,7 +86,7 @@ impl Mind {
             };
         }
         if let Some(s) = self.since.take() {
-            let long = now.duration_since(s) >= LONG && !self.stopped;
+            let long = now.duration_since(s) >= self.long && !self.stopped;
             let how = if self.bad {
                 End::Bad
             } else if self.asks {
@@ -144,7 +148,9 @@ impl Dock {
         let s = Arc::new(Shared { t0: Instant::now(), on: AtomicBool::new(true), focus: AtomicBool::new(true), drawn: AtomicU64::new(0), held: AtomicBool::new(false), others: Mutex::default() });
         let t = s.clone();
         std::thread::spawn(move || {
-            let mut mind = Mind::default();
+            // En las pruebas, en segundos: con un disco rapido no hay copia que dure tanto.
+            let long = std::env::var("DOCFILES_AVISO").ok().and_then(|v| v.parse().ok()).map_or(LONG, Duration::from_secs);
+            let mut mind = Mind::new(long);
             let mut known: HashMap<u64, Arc<Progress>> = HashMap::new();
             let mut last = Show::default();
             loop {
@@ -260,7 +266,7 @@ mod tests {
 
     #[test]
     fn mientras_se_trabaja() {
-        let (t, mut m) = (Instant::now(), Mind::default());
+        let (t, mut m) = (Instant::now(), Mind::new(LONG));
         assert!(!m.step(t, &[one(0.1)], &[], true, true).on);
         assert_eq!(m.step(at(t, 2.0), &[one(0.5)], &[], true, true), Show { on: true, part: Some(0.5), ..NONE });
         // Otro que espera cuenta como sin hacer; y el que acaba, como hecho.
@@ -271,13 +277,13 @@ mod tests {
         let s = m.step(at(t, 5.0), &[One { paused: true, ..one(0.5) }], &[End::Bad], true, true);
         assert!(s.paused && s.bad && s.on);
         // Sin saber cuanto falta.
-        assert_eq!(Mind { since: Some(t), ..Mind::default() }.step(at(t, 2.0), &[One::default()], &[], true, true), Show { on: true, ..NONE });
+        assert_eq!(Mind { since: Some(t), ..Mind::new(LONG) }.step(at(t, 2.0), &[One::default()], &[], true, true), Show { on: true, ..NONE });
     }
     #[test]
     fn al_acabar() {
         let t = Instant::now();
         let run = |secs: f32, e: End, away: bool| {
-            let mut m = Mind::default();
+            let mut m = Mind::new(LONG);
             m.step(t, &[one(0.1)], &[], away, true);
             let s = m.step(at(t, secs), &[], &[e], away, true);
             (m, s)
@@ -297,6 +303,6 @@ mod tests {
         // Con algo por decidir, tambien, pero no es un fallo.
         assert_eq!(run(3.0, End::Asks, true).1, Show { on: true, part: Some(1.0), paused: true, bad: false, call: true });
         // Uno que empieza y acaba entre dos miradas tambien cuenta.
-        assert!(Mind::default().step(t, &[], &[End::Bad], true, true).bad);
+        assert!(Mind::new(LONG).step(t, &[], &[End::Bad], true, true).bad);
     }
 }
