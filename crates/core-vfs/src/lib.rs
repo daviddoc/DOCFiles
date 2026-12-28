@@ -82,8 +82,24 @@ pub struct View {
     pub dirs_first: bool,
     /// Las carpetas, delante y siempre de la A a la Z, vayan como vayan los archivos.
     pub dirs_az: bool,
-    /// Por dias: hoy, ayer, esta semana… `by` ordena dentro de cada grupo, con las carpetas mezcladas.
-    pub days: bool,
+    /// Por dias: hoy, ayer, esta semana… `by` ordena dentro de cada grupo.
+    pub days: Days,
+}
+
+/// Que se agrupa por fecha.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Days {
+    #[default]
+    No,
+    /// Todo, con las carpetas mezcladas.
+    All,
+    /// Los archivos. Las carpetas van en su grupo: delante, si van delante en las listas, y si no, al final.
+    Files,
+}
+impl Days {
+    pub fn on(self) -> bool {
+        self != Self::No
+    }
 }
 
 /// El grupo de una fecha: su orden, de lo mas nuevo a lo mas viejo, y como se llama.
@@ -220,12 +236,17 @@ fn is_hidden(name: &std::ffi::OsStr, _: &std::fs::Metadata) -> bool {
 /// Carpetas primero, si se quiere; a igualdad, por nombre.
 pub fn sort(v: &mut Vec<Entry>, view: View) {
     let of = |e: &Entry| if view.by == SortBy::Type { fold(&e.kind()) } else { String::new() };
-    let now = view.days.then(today);
-    let day = |e: &Entry| now.map_or(0, |n| day_group(e.modified, n).0);
-    let mut keyed: Vec<((String, String, i32), Entry)> = v.drain(..).map(|e| ((fold(&e.label()), of(&e), day(&e)), e)).collect();
+    let now = view.days.on().then(today);
+    let ahead = view.dirs_first || view.dirs_az;
+    let day = |e: &Entry| match now {
+        None => 0,
+        Some(_) if view.days == Days::Files && e.dir => if ahead { -1 } else { i64::MAX },
+        Some(n) => day_group(e.modified, n).0.into(),
+    };
+    let mut keyed: Vec<((String, String, i64), Entry)> = v.drain(..).map(|e| ((fold(&e.label()), of(&e), day(&e)), e)).collect();
     keyed.sort_by(|((ka, ta, da), a), ((kb, tb, db), b)| {
         let name = || natural(ka, kb).then_with(|| a.name.cmp(&b.name));
-        if view.dirs_az && !view.days && a.dir && b.dir {
+        if view.dirs_az && view.days != Days::All && a.dir && b.dir {
             return name();
         }
         let mut o = match view.by {
@@ -240,7 +261,7 @@ pub fn sort(v: &mut Vec<Entry>, view: View) {
         if view.desc {
             o = o.reverse();
         }
-        let dirs = if (view.dirs_first || view.dirs_az) && !view.days { b.dir.cmp(&a.dir) } else { Ordering::Equal };
+        let dirs = if ahead && view.days != Days::All { b.dir.cmp(&a.dir) } else { Ordering::Equal };
         da.cmp(db).then(dirs).then(o).then_with(name)
     });
     v.extend(keyed.into_iter().map(|(_, e)| e));
@@ -395,7 +416,7 @@ mod tests {
         }
     }
 
-    const V: View = View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false, days: false };
+    const V: View = View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false, days: Days::No };
 
     #[test]
     fn orden_natural_en_espanol() {
@@ -414,6 +435,22 @@ mod tests {
         assert!(az.is_sorted() && az.len() == v.iter().filter(|e| e.dir).count(), "{az:?}");
         sort(&mut v, View { dirs_first: false, ..V });
         assert_eq!(names(&v), ["a", "b", "d"]);
+    }
+    #[test]
+    fn por_fecha_solo_los_archivos() {
+        let now = SystemTime::now();
+        let at = |mut e: Entry, d: u64| { e.modified = Some(now - std::time::Duration::from_secs(d * 86400)); e };
+        // Un archivo sin fecha, para que las carpetas vayan tambien detras de el.
+        let mut v = vec![e("raro", false, 0), at(e("viejo", false, 0), 400), at(e("B", true, 0), 0), at(e("nuevo", false, 0), 0), at(e("A", true, 0), 400)];
+        let by = View { by: SortBy::Date, desc: true, days: Days::Files, ..V };
+        sort(&mut v, by);
+        assert_eq!(names(&v), ["B", "A", "nuevo", "viejo", "raro"]);
+        sort(&mut v, View { dirs_az: true, dirs_first: false, ..by });
+        assert_eq!(names(&v), ["A", "B", "nuevo", "viejo", "raro"]);
+        sort(&mut v, View { dirs_first: false, ..by });
+        assert_eq!(names(&v), ["nuevo", "viejo", "raro", "B", "A"]);
+        sort(&mut v, View { days: Days::All, ..by });
+        assert_eq!(names(&v), ["B", "nuevo", "A", "viejo", "raro"], "mezcladas");
     }
     #[test]
     fn lee_y_cancela() {

@@ -26,7 +26,7 @@ pub fn tool(a: Action) -> Tool {
         NewTab | Reopen | CloneTab | InTab | NewWindow => Tool::Tab,
         CloseTab | Delete => Tool::Delete,
         Invert => Tool::Invert,
-        Days => Tool::Days,
+        Days | DaysFiles => Tool::Days,
         Theme => Tool::Theme,
         NextTab | Forward => Tool::Forward,
         PrevTab | Back => Tool::Back,
@@ -280,6 +280,7 @@ impl App {
             Cut | Copy | ToShelf | Trash | Delete => !t.col().sel.is_empty(),
             _ => true,
         };
+        let grouped = self.loader.view_of(t.dir()).days;
         let lit = match a {
             ViewIcons => mode == Mode::Icons,
             ViewList => mode == Mode::List,
@@ -291,7 +292,8 @@ impl App {
             Hidden => hidden,
             Shelf => self.shelf_open,
             Theme => self.prefs.tema_claro,
-            Days => self.loader.view_of(self.layout.groups()[self.focus].tabs[self.layout.groups()[self.focus].active].dir()).days,
+            Days => grouped == core_vfs::Days::All,
+            DaysFiles => grouped == core_vfs::Days::Files,
             Search => search,
             SearchIn => places,
             Jump => jump,

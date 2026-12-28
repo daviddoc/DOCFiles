@@ -47,6 +47,7 @@ pub enum Action {
     Reload,
     SelectAll,
     Days,
+    DaysFiles,
     Invert,
     Reopen,
     Theme,
@@ -133,6 +134,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::LastCol, "ultima_columna", "F11", "Vista previa al lado de la lista"),
     (Action::Theme, "tema_claro", "Ctrl+Shift+D", "Cambiar entre el tema claro y el oscuro"),
     (Action::Days, "agrupar_fecha", "", "Agrupar esta carpeta por fecha"),
+    (Action::DaysFiles, "agrupar_archivos", "", "Agrupar por fecha solo los archivos"),
     (Action::Diagnostics, "diagnostico", "F12", "Medidas de rendimiento"),
     (Action::Cut, "cortar", "Ctrl+X", "Cortar"),
     (Action::Copy, "copiar", "Ctrl+C", "Copiar"),
@@ -614,6 +616,9 @@ pub struct FolderView {
     /// Agrupada por fecha, y el orden dentro de cada grupo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub por_fecha: Option<String>,
+    /// Las carpetas, aparte.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub solo_archivos: bool,
 }
 
 const ORDERS: [(SortBy, &str); 4] = [(SortBy::Name, "nombre"), (SortBy::Size, "tamano"), (SortBy::Date, "fecha"), (SortBy::Type, "tipo")];
@@ -631,12 +636,12 @@ pub fn order_of(s: &str) -> Option<Order> {
 
 impl From<&Own> for FolderView {
     fn from(o: &Own) -> Self {
-        Self { carpeta: o.dir.clone(), vista: o.mode, orden: o.order.map(order_text), por_fecha: o.days.map(order_text) }
+        Self { carpeta: o.dir.clone(), vista: o.mode, orden: o.order.map(order_text), por_fecha: o.days.map(order_text), solo_archivos: o.files }
     }
 }
 impl From<&FolderView> for Own {
     fn from(v: &FolderView) -> Self {
-        Self { dir: v.carpeta.clone(), mode: v.vista, order: v.orden.as_deref().and_then(order_of), days: v.por_fecha.as_deref().and_then(order_of) }
+        Self { dir: v.carpeta.clone(), mode: v.vista, order: v.orden.as_deref().and_then(order_of), days: v.por_fecha.as_deref().and_then(order_of), files: v.solo_archivos }
     }
 }
 
@@ -744,7 +749,7 @@ mod tests {
         s.lugares = Some(vec![Mark { nombre: "│█│ Año".into(), ..Mark::new("/tmp/Año".into()) }]);
         s.ajustes.letra_paneles = Some(Face { nombre: "X".into(), archivo: "/x.ttf".into(), indice: 1 });
         s.ajustes.inicio = Some("/tmp".into());
-        s.vistas = vec![FolderView { carpeta: "/tmp/Año".into(), vista: Some(Mode::List), orden: None, por_fecha: None }, FolderView::from(&Own { dir: "/tmp/Descargas".into(), mode: None, order: Some((SortBy::Name, false)), days: Some((SortBy::Date, true)) })];
+        s.vistas = vec![FolderView { carpeta: "/tmp/Año".into(), vista: Some(Mode::List), orden: None, por_fecha: None, solo_archivos: false }, FolderView::from(&Own { dir: "/tmp/Descargas".into(), mode: None, order: Some((SortBy::Name, false)), days: Some((SortBy::Date, true)), files: true })];
         assert_eq!(FolderView::from(&Own::from(&s.vistas[1])), s.vistas[1]);
         // Como lo guardaban las versiones anteriores.
         assert_eq!(toml::from_str::<FolderView>("carpeta = \"/x\"\nvista = \"lista\"").unwrap().vista, Some(Mode::List));

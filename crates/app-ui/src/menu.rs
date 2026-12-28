@@ -21,6 +21,7 @@ pub enum Sub {
     #[cfg(target_os = "linux")]
     Every(Vec<PathBuf>),
     Sort,
+    Days,
     /// Lo que otros han puesto en un mismo submenu.
     Group(Vec<Other>, Vec<PathBuf>),
     /// Las opciones del Explorador: se le preguntan al abrirlo.
@@ -348,7 +349,7 @@ impl App {
         v.push(split());
         v.push(it("ordenar", sub("Ordenar por", Sub::Sort)));
         if !self.picking() {
-            v.push(Row { on: self.loader.view_of(dir).days, ..self.act_row("agrupar", Action::Days) });
+            v.push(it("agrupar", Row { on: self.loader.view_of(dir).days.on(), ..sub("Agrupar por fecha", Sub::Days) }));
         }
         v.push(Row { on: hidden, ..self.act_row("ocultos", Action::Hidden) });
         v.push(self.act_row("actualizar", Action::Reload));
@@ -522,6 +523,17 @@ impl App {
             Sub::Shell(v) => self.shell_rows(v, false),
             #[cfg(target_os = "linux")]
             Sub::Every(files) => platform::apps::every().into_iter().map(|a| with(a, files)).collect(),
+            Sub::Days => {
+                use core_vfs::Days;
+                let g = &self.layout.groups()[self.focus];
+                let now = self.loader.view_of(g.tabs[g.active].dir()).days;
+                let of = |d, t, a| Row { on: now == d, key: self.cfg.key_text(a), ..row(t, vec![Cmd::Group(d)]) };
+                let mut v = vec![of(Days::All, "Archivos y carpetas", Action::Days), of(Days::Files, "Solo archivos", Action::DaysFiles)];
+                if now.on() {
+                    v.extend([split(), row("Sin agrupar", vec![Cmd::Group(now)])]);
+                }
+                v
+            }
             Sub::Sort => {
                 let g = &self.layout.groups()[self.focus];
                 let dir = g.tabs[g.active].dir();

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use core_search::Filter;
-use core_vfs::{Changed, Entry, SortBy, View};
+use core_vfs::{Changed, Days, Entry, SortBy, View};
 use serde::{Deserialize, Serialize};
 
 /// Como se ve una carpeta.
@@ -37,6 +37,8 @@ pub struct Own {
     pub order: Option<Order>,
     /// Agrupada por fecha, y como van dentro de cada grupo.
     pub days: Option<Order>,
+    /// Agrupados, solo los archivos.
+    pub files: bool,
 }
 
 /// La vista y el orden elegidos en cada carpeta.
@@ -73,7 +75,7 @@ impl Views {
         let own = self.own(d);
         let days = own.and_then(|o| o.days);
         let (by, desc) = days.or(own.and_then(|o| o.order)).unwrap_or((base.by, base.desc));
-        View { by, desc, days: days.is_some(), ..base }
+        View { by, desc, days: match own { Some(o) if days.is_some() => if o.files { Days::Files } else { Days::All }, _ => Days::No }, ..base }
     }
 }
 
@@ -98,8 +100,8 @@ pub struct Listing {
     pub result: std::io::Result<Vec<Entry>>,
     /// Lo que ha costado leerla. Las de un servidor no cuentan: esas no avisan de sus cambios.
     pub took: Duration,
-    /// Va agrupada por fecha.
-    pub days: bool,
+    /// Si va agrupada por fecha.
+    pub days: Days,
 }
 
 /// Lee carpetas en unos pocos hilos. Cerrar una columna cancela su lectura.
@@ -224,7 +226,7 @@ pub struct Column {
     open: BTreeMap<OsString, Branch>,
     /// Cambia con la lista.
     pub stamp: u64,
-    days: bool,
+    days: Days,
     /// Donde empieza cada grupo, como se llama y cuantos tiene. Vacio si no va agrupada.
     pub heads: Vec<(usize, String, usize)>,
     /// Los anchos de las columnas de la vista de lista, y para que se midieron.
@@ -259,7 +261,7 @@ impl Drop for Column {
 impl Column {
     pub fn new(dir: PathBuf, want: Option<OsString>, l: &Loader) -> Self {
         let mut c = Self {
-            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), filter: String::new(), all: Vec::new(), open: BTreeMap::new(), stamp: 0, days: false, heads: Vec::new(), widths: Default::default(), loaded: false, error: None, ask: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
+            id: NEXT.fetch_add(1, Relaxed), dir, entries: Vec::new(), filter: String::new(), all: Vec::new(), open: BTreeMap::new(), stamp: 0, days: Days::No, heads: Vec::new(), widths: Default::default(), loaded: false, error: None, ask: None, cursor: None, sel: BTreeSet::new(), anchor: 0, want, picked: false,
             reveal: false, off: 0.0, cancel: Arc::new(AtomicBool::new(false)), reading: false, again: None,
         };
         c.reload(l);
@@ -310,7 +312,7 @@ impl Column {
         let dir = sub.as_ref().map_or_else(|| self.dir.clone(), |s| join(&self.dir, s));
         let view = l.view_of(&self.dir);
         // Lo de dentro de una desplegada va con ella, no por grupos.
-        let view = View { days: view.days && sub.is_none(), ..view };
+        let view = View { days: if sub.is_none() { view.days } else { Days::No }, ..view };
         let _ = to.send(Request { col: self.id, sub, dir, view, only: l.only.clone(), had, cancel: self.cancel.clone() });
     }
     fn read_sub(&mut self, d: &std::ffi::OsStr, c: Changed, l: &Loader) {
@@ -336,7 +338,7 @@ impl Column {
         std::iter::once(self.dir.clone()).chain(self.open.iter().filter(|b| b.1.list.is_some()).map(|b| join(&self.dir, b.0)))
     }
     /// Si va agrupada por fecha.
-    pub fn by_days(&self) -> bool {
+    pub fn by_days(&self) -> Days {
         self.days
     }
     pub fn is_open(&self, i: usize) -> bool {
@@ -358,7 +360,7 @@ impl Column {
             (self.all, self.entries) = (Vec::new(), top);
         }
         self.stamp += 1;
-        self.heads = if self.days { heads(&self.entries, core_vfs::today()) } else { Vec::new() };
+        self.heads = if self.days.on() { heads(&self.entries, self.days, core_vfs::today()) } else { Vec::new() };
         self.sel = if names.is_empty() { BTreeSet::new() } else { self.entries.iter().enumerate().filter(|(_, e)| names.contains(&e.name)).map(|(i, _)| i).collect() };
         self.cursor = cur.and_then(|n| self.entries.iter().position(|e| e.name == n));
         self.anchor = self.cursor.unwrap_or(0);
@@ -405,7 +407,7 @@ impl Column {
         out
     }
     /// Pone lo leido conservando por nombre la seleccion y el cursor.
-    pub fn fill(&mut self, r: std::io::Result<Vec<Entry>>, days: bool, l: &Loader) {
+    pub fn fill(&mut self, r: std::io::Result<Vec<Entry>>, days: Days, l: &Loader) {
         self.days = days;
         self.reading = false;
         let again = self.again.take();
@@ -571,11 +573,12 @@ impl Column {
 }
 
 /// Los grupos de una lista ya ordenada. Lo que va dentro de una carpeta desplegada es del grupo de la carpeta.
-fn heads(v: &[Entry], today: chrono::NaiveDate) -> Vec<(usize, String, usize)> {
+fn heads(v: &[Entry], days: Days, today: chrono::NaiveDate) -> Vec<(usize, String, usize)> {
     let mut out: Vec<(usize, String, usize)> = Vec::new();
     let mut last = None;
     for (i, e) in v.iter().enumerate().filter(|(_, e)| depth(&e.name) == 0) {
-        let (n, name) = core_vfs::day_group(e.modified, today);
+        // Las carpetas aparte llevan un numero que no tiene ninguna fecha.
+        let (n, name) = if days == Days::Files && e.dir { (-1, "Carpetas".into()) } else { core_vfs::day_group(e.modified, today) };
         if last.replace(n) != Some(n) {
             // El primero, desde el principio: con un filtro puede ir delante algo desplegado.
             out.push((if out.is_empty() { 0 } else { i }, name, 0));
@@ -935,7 +938,7 @@ impl Tab {
     }
 
     /// Lectura terminada de la columna `id`, o de la carpeta `sub` desplegada en ella. `false` si no es de esta pestana.
-    pub fn fill(&mut self, id: u64, sub: Option<&std::ffi::OsStr>, r: &mut Option<std::io::Result<Vec<Entry>>>, days: bool, l: &Loader) -> bool {
+    pub fn fill(&mut self, id: u64, sub: Option<&std::ffi::OsStr>, r: &mut Option<std::io::Result<Vec<Entry>>>, days: Days, l: &Loader) -> bool {
         let Some(c) = self.cols.iter().position(|c| c.id == id) else { return false };
         if let Some(d) = sub {
             self.fail = self.cols[c].fill_sub(d, r.take().unwrap(), l);
@@ -1113,7 +1116,7 @@ mod tests {
             }
             std::fs::write(dir.join("a/f.txt"), "1").unwrap();
             std::fs::write(dir.join("m.txt"), "1").unwrap();
-            let mut l = Loader::new(View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false, days: false }, || {});
+            let mut l = Loader::new(View { by: SortBy::Name, desc: false, hidden: false, dirs_first: true, dirs_az: false, days: Days::No }, || {});
             l.views.normal = Mode::Columns;
             Self { dir, l }
         }
@@ -1282,6 +1285,14 @@ mod tests {
         let c = tab.col();
         assert_eq!((c.heads[0].0, c.heads[0].1.as_str(), c.heads.len()), (0, "Hoy", 2));
         assert_eq!(c.heads.iter().map(|h| h.2).sum::<usize>(), c.entries.len());
+        // Solo los archivos: las carpetas, delante y con su titulo.
+        t.l.views.remember(&dir, |o| o.files = true);
+        let mut tab = Tab::open(&dir, &t.l);
+        t.settle(&mut tab);
+        let c = tab.col();
+        let dirs = c.entries.iter().filter(|e| e.dir).count();
+        assert!(dirs > 0 && c.entries[..dirs].iter().all(|e| e.dir));
+        assert_eq!((&c.heads[0], c.heads[1].0, c.heads[1].1.as_str(), c.heads.len()), (&(0, "Carpetas".to_string(), dirs), dirs, "Hoy", 3));
         // Las demas carpetas, igual que estaban; y sin nada elegido no se apunta.
         assert_eq!(t.l.view_of(&dir.join("a")), t.l.view);
         t.l.views.remember(&dir, |o| (o.order, o.days) = (None, None));

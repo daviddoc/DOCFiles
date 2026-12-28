@@ -121,16 +121,23 @@ Cada carpeta recuerda la vista y el orden que elijas en ella (las 500 últimas).
 - Cada carpeta recuerda su orden. El de las que no has tocado se elige en los ajustes, «Listas».
 - «Ordenar por», «Como las demás carpetas», olvida lo que habías elegido en esa.
 - Lo modificado hace menos de una hora dice «Ahora mismo» o «Hace 7 minutos», y después la fecha.
-- El orden vale para todas las carpetas.
 - En los nombres, los números se ordenan por su valor: `foto 2` va antes que `foto 10`.
 
 ## Agrupar por fecha
-@ agrupar_fecha
+@ agrupar_fecha agrupar_archivos
 Muy cómodo en Descargas: reparte la carpeta en Hoy, Ayer, Esta semana, La semana pasada, Este mes, El mes pasado y, más atrás, por meses, con lo último arriba.
 
-- Botón derecho en un hueco, en la cabecera o en un título, y «Agrupar por fecha». Otra vez, lo quita. También está en {{ordenes}}, y puedes ponerle un botón en la barra o un atajo.
+Botón derecho en un hueco, en la cabecera o en un título, y «Agrupar por fecha»:
+
+| Opción | Qué hace |
+| --- | --- |
+| Archivos y carpetas | Las carpetas van en su fecha, mezcladas con los archivos |
+| Solo archivos | Las carpetas van juntas en su propio grupo, «Carpetas». Sale delante si en los ajustes están «Carpetas primero en las listas» o las carpetas por orden alfabético; si no, al final |
+| Sin agrupar | Como estaba. Sale cuando la carpeta está agrupada |
+
+- Las dos primeras están también en {{ordenes}}, y puedes ponerles un botón en la barra o un atajo. Otra vez, lo quitan.
 - Es de cada carpeta, y se recuerda.
-- Dentro de cada grupo, las carpetas van mezcladas con los archivos. Pulsando la cabecera cambias el orden dentro de los grupos.
+- Pulsando la cabecera cambias el orden dentro de los grupos.
 - Un clic en un título elige todo el grupo.
 - Funciona en detallada, lista e iconos. En columnas no salen los títulos.
 
@@ -294,7 +301,6 @@ Abajo a la derecha salen el archivo que se está copiando, el porcentaje y la ve
 
 - Pulsa un trabajo para ver cada elemento: en cola (gris), en curso (azul), hecho (verde), sin tocar (naranja) o con un problema (rojo), con el motivo. Lo que falla sale arriba.
 - «Pausar» y «Cancelar» están en su fila. Lo ya copiado se queda.
-- El icono de DOCFiles en la barra de tareas enseña lo que llevan, también al buscar duplicados y con la ventana minimizada. Avisa al terminar si el trabajo ha durado más de 10 segundos y estás en otra ventana. Si algo ha fallado, o hay un nombre repetido por decidir, se queda marcado hasta que vuelvas. Se ve en Windows y en KDE.
 - «Solo los problemas» esconde lo demás. «Vaciar» olvida lo terminado, y al cerrar DOCFiles se olvida solo.
 - De los trabajos enormes se apuntan los 50.000 primeros elementos, y todos los que fallen.
 
@@ -303,6 +309,21 @@ Abajo a la derecha salen el archivo que se está copiando, el porcentaje y la ve
 - Un archivo a medio copiar nunca aparece con su nombre definitivo.
 - Al mover a otro disco, el original solo se borra cuando la copia está completa.
 - Si se va la luz, al volver a abrir te dice qué se quedó a medias.
+
+## El progreso en la barra de tareas
+El icono de DOCFiles en la barra de tareas enseña cuánto llevan los trabajos, aunque la ventana esté minimizada: copiar, mover, sincronizar, comparar y buscar o quitar duplicados. Con varios a la vez, el total de todos.
+
+| | En KDE | En Windows 11 |
+| --- | --- | --- |
+| Trabajando | El icono se va llenando | Una línea avanza bajo el icono |
+| Ha terminado | Naranja 5 segundos | Parpadea y se queda en rojo hasta que vuelvas. Ese rojo es el de cualquier aviso, no un fallo |
+| Algo ha fallado | Naranja hasta que vuelvas | Marcado hasta que vuelvas |
+| Hay un nombre repetido por decidir | Naranja hasta que vuelvas | Línea amarilla hasta que vuelvas |
+
+- Al terminar bien, solo avisa si el trabajo ha durado más de 10 segundos y estás en otra ventana.
+- Lo que dura menos de un segundo no se enseña.
+- Los colores pueden cambiar con el tema del escritorio.
+- Se quita en los ajustes, «Aspecto».
 
 ## Comprobar las copias
 En los ajustes, «Comprobar cada copia leyéndola de nuevo». Lee del disco lo que acaba de escribir y lo compara con el original (con BLAKE3). Tarda más. Si no coinciden, descarta la copia y te lo dice.
@@ -758,7 +779,7 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 | Iconos | En Linux, los del escritorio u otro tema que tengas |
 | Barra de botones | Ponerla o quitarla |
 | Qué botones tiene la barra | Mira «La barra de botones» |
-| Progreso de los trabajos en el icono de la barra de tareas | También el aviso al terminar |
+| Progreso de los trabajos en el icono de la barra de tareas | También el aviso al terminar. Mira «El progreso en la barra de tareas» |
 | Con dos paneles, apagar un poco el que no se usa | La vista previa no se apaga, para poder comparar |
 
 | Listas | |

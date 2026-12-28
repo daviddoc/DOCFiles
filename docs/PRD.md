@@ -385,6 +385,12 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.20.0 (agrupar por fecha solo los archivos)
+
+| Prueba | Resultado |
+| --- | --- |
+| Solo archivos, con y sin carpetas primero | Las carpetas, en su grupo: delante o al final. Dentro, el orden elegido, o de la A a la Z si así está en los ajustes |
+
 ### Versión 0.19.0 (progreso en el icono de la barra de tareas)
 
 En Windows, `ITaskbarList3` y `FlashWindowEx`. En Linux, la señal `com.canonical.Unity.LauncherEntry.Update`, que entienden Plasma, Dash to Dock y Plank. Va en un hilo propio: minimizada en Wayland, la ventana no se dibuja ni sabe que ya no se tiene delante.

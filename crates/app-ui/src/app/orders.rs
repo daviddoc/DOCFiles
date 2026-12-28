@@ -60,16 +60,8 @@ impl App {
                 t.cols[c].sel = (0..t.cols[c].entries.len()).collect();
                 t.follow(c, l);
             }
-            Action::Days if self.picking() => {}
-            Action::Days => {
-                let d = self.tab().dir().to_path_buf();
-                // Dentro de cada dia, lo ultimo arriba.
-                self.loader.views.remember(&d, |o| o.days = if o.days.is_none() { Some((SortBy::Date, true)) } else { None });
-                self.reload_dir(&d);
-                if self.tab().mode == Show::Columns && self.loader.view_of(&d).days {
-                    self.note("Agrupada por fecha. En la vista de columnas no se ven los títulos");
-                }
-            }
+            Action::Days => self.run(Cmd::Group(core_vfs::Days::All)),
+            Action::DaysFiles => self.run(Cmd::Group(core_vfs::Days::Files)),
             Action::Invert => {
                 let l = &self.loader;
                 let t = self.layout.group(f).tab();
@@ -473,12 +465,23 @@ impl App {
                     (self.loader.view.by, self.loader.view.desc) = new;
                     return self.reload_all();
                 }
-                self.loader.views.remember(&d, |o| if v.days { o.days = Some(new) } else { o.order = Some(new) });
+                self.loader.views.remember(&d, |o| if v.days.on() { o.days = Some(new) } else { o.order = Some(new) });
                 self.reload_dir(&d);
+            }
+            Cmd::Group(_) if self.picking() => {}
+            Cmd::Group(g) => {
+                let d = self.tab().dir().to_path_buf();
+                let on = g != self.loader.view_of(&d).days;
+                // Dentro de cada dia, lo ultimo arriba; al pasar de una forma a otra, como estuviera.
+                self.loader.views.remember(&d, |o| (o.days, o.files) = if on { (o.days.or(Some((SortBy::Date, true))), g == core_vfs::Days::Files) } else { (None, false) });
+                self.reload_dir(&d);
+                if on && self.tab().mode == Show::Columns {
+                    self.note("Agrupada por fecha. En la vista de columnas no se ven los títulos");
+                }
             }
             Cmd::Unsort => {
                 let d = self.tab().dir().to_path_buf();
-                self.loader.views.remember(&d, |o| (o.order, o.days) = (None, None));
+                self.loader.views.remember(&d, |o| (o.order, o.days, o.files) = (None, None, false));
                 self.reload_dir(&d);
             }
             Cmd::Do(a) => self.act(a),

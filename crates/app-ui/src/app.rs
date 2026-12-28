@@ -121,6 +121,8 @@ pub enum Cmd {
     Sort(SortBy),
     /// Vuelve al orden de las demas carpetas.
     Unsort,
+    /// Agrupar por fecha, o dejar de hacerlo si ya esta asi.
+    Group(core_vfs::Days),
     Do(Action),
     Favorite(PathBuf),
     Unfavorite(PathBuf),
@@ -421,7 +423,7 @@ impl App {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let by = crate::config::order_of(&s.orden).map_or(SortBy::Name, |o| o.0);
-        let mut loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero, dirs_az: s.ajustes.carpetas_az, days: false }, wake.clone());
+        let mut loader = Loader::new(View { by, desc: s.descendente, hidden: s.ocultos, dirs_first: s.carpetas_primero, dirs_az: s.ajustes.carpetas_az, days: core_vfs::Days::No }, wake.clone());
         loader.views = Views { normal: prefs.vista, seen: s.vistas.iter().map(Into::into).collect() };
         let mut panes: Vec<TabGroup> = s
             .paneles
@@ -801,7 +803,7 @@ impl App {
         // Al pasar de medianoche, lo de hoy ya es de ayer.
         if std::mem::replace(&mut self.day, core_vfs::today()) != self.day {
             let l = &self.loader;
-            self.layout.tabs_mut().flat_map(|t| &mut t.cols).filter(|c| c.by_days()).for_each(|c| c.reload(l));
+            self.layout.tabs_mut().flat_map(|t| &mut t.cols).filter(|c| c.by_days().on()).for_each(|c| c.reload(l));
         }
 
         self.count_visit();
