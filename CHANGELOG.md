@@ -4,6 +4,11 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Nuevas funcionalidades
+
+- **El progreso, en el icono de la barra de tareas**, en Windows y en KDE (también en Dash to Dock y Plank): copiar, mover, sincronizar, comparar, buscar duplicados y quitarlos. Con varios trabajos, el total de todos. Sigue con la ventana minimizada.
+- **El icono avisa al terminar** si no tienes DOCFiles delante y el trabajo ha durado más de 10 segundos. Si algo ha fallado o hay un nombre repetido por decidir, se queda marcado hasta que vuelvas. Se quita en Ajustes, «Aspecto».
+
 ## [0.18.0] - 2026-12-28
 
 ### Nuevas funcionalidades

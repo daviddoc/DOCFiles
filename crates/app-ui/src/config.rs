@@ -522,6 +522,8 @@ pub struct Prefs {
     pub miniaturas_red: bool,
     /// Guardar solos los ultimos informes.
     pub informes: bool,
+    /// Lo que llevan las copias, en el icono de la barra de tareas.
+    pub progreso_icono: bool,
     /// Mirar en GitHub, al abrir, si hay una version nueva.
     pub actualizaciones: bool,
     /// Fuera de la vista de columnas, que tiene lo suyo.
@@ -547,7 +549,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, actualizaciones: true, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
     }
 }
 

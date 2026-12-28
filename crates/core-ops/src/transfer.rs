@@ -55,6 +55,7 @@ impl<'a> Cx<'a> {
     /// Hay otro con ese nombre: se aparta, y se pregunta al final.
     pub fn clash(&mut self, kind: Kind, src: &Path, dst: PathBuf) {
         self.p.track.close_all(src, Fate::Skipped, "Ya hay otro con ese nombre");
+        self.p.asks.store(true, Relaxed);
         self.conflicts.push(Conflict { kind, src: src.into(), dst });
     }
 

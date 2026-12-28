@@ -56,6 +56,7 @@ enum Set {
     Minis,
     FarMinis,
     Reports,
+    Taskbar,
     Side,
     SideIcons,
     Section(usize),
@@ -121,6 +122,7 @@ impl App {
             (Set::ListSize, "Aspecto", "Tamaño de la letra de los paneles".into(), Val::Pick(p.tamano_paneles.to_string())),
             yes(Set::Tools, "Aspecto", "Barra de botones", p.barra_botones),
             (Set::Buttons, "Aspecto", "Qué botones tiene la barra".into(), Val::Open(if p.barra.is_some() { "los tuyos" } else { "los de siempre" }.into())),
+            yes(Set::Taskbar, "Aspecto", "Progreso de los trabajos en el icono de la barra de tareas", p.progreso_icono),
             yes(Set::Dim, "Aspecto", "Con dos paneles, apagar un poco el que no se usa", p.apagar_panel),
             (Set::Mode, "Listas", "Vista de las carpetas en las que no has elegido otra".into(), Val::Pick(MODES[MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0)].1.into())),
             (Set::Order, "Listas", "Orden de las carpetas en las que no has elegido otro".into(), Val::Pick(SORTS[SORTS.iter().position(|s| s.0 == (v.by, v.desc)).unwrap_or(0)].1.into())),
@@ -208,6 +210,7 @@ impl App {
             Set::AutoCheck => p.actualizaciones ^= true,
             Set::FarMinis => p.miniaturas_red ^= true,
             Set::Reports => p.informes ^= true,
+            Set::Taskbar => p.progreso_icono ^= true,
             Set::Mode => {
                 let i = MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0) as i32;
                 p.vista = MODES[(i + if by == 0 { 1 } else { by }).rem_euclid(4) as usize].0;

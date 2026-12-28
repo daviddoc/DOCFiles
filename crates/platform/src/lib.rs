@@ -12,6 +12,8 @@ pub mod apps;
 #[cfg(windows)]
 pub mod dialog;
 pub mod dnd;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod dock;
 #[cfg(target_os = "linux")]
 pub mod manager;
 pub mod one;

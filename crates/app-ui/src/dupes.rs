@@ -288,8 +288,12 @@ impl App {
         d.cleaned = false;
         let hunt = Hunt { dirs: std::iter::once(d.a.clone()).chain(d.b.clone()).collect(), deep: d.deep, inside: d.inside, hidden };
         let (id, w, tx, ctx) = (d.id, d.w.clone(), self.tx.clone(), self.ctx.clone());
+        let going = self.dock.as_ref().map(|d| d.begin(crate::dock::Other::Hunt(w.clone())));
         std::thread::spawn(move || {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| core_ops::twins(&hunt, &w))).unwrap_or_else(|_| Err(std::io::Error::other("ha fallado al leer"))).map_err(|e| core_ops::explain(&e));
+            if let Some(mut g) = going {
+                g.bad = r.is_err();
+            }
             if !w.p.cancel.load(Relaxed) {
                 let _ = tx.send(Msg::Dupes(id, r));
                 ctx.request_repaint();

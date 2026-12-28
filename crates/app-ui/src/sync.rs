@@ -198,8 +198,12 @@ impl App {
         c.on.clear();
         c.stale = true;
         let (id, a, b, content, p, n, tx, ctx) = (c.id, c.a.clone(), c.b.clone(), c.content, c.p.clone(), c.count.clone(), self.tx.clone(), self.ctx.clone());
+        let going = self.dock.as_ref().map(|d| d.begin(crate::dock::Other::Compare(p.clone())));
         std::thread::spawn(move || {
             let r = core_ops::compare(&a, &b, content, &p, &n).map_err(|e| core_ops::explain(&e));
+            if let Some(mut g) = going {
+                g.bad = r.is_err();
+            }
             if !p.cancel.load(Relaxed) {
                 let _ = tx.send(Msg::Compared(id, r));
                 ctx.request_repaint();

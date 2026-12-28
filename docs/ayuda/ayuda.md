@@ -294,6 +294,7 @@ Abajo a la derecha salen el archivo que se está copiando, el porcentaje y la ve
 
 - Pulsa un trabajo para ver cada elemento: en cola (gris), en curso (azul), hecho (verde), sin tocar (naranja) o con un problema (rojo), con el motivo. Lo que falla sale arriba.
 - «Pausar» y «Cancelar» están en su fila. Lo ya copiado se queda.
+- El icono de DOCFiles en la barra de tareas enseña lo que llevan, también al buscar duplicados y con la ventana minimizada. Avisa al terminar si el trabajo ha durado más de 10 segundos y estás en otra ventana. Si algo ha fallado, o hay un nombre repetido por decidir, se queda marcado hasta que vuelvas. Se ve en Windows y en KDE.
 - «Solo los problemas» esconde lo demás. «Vaciar» olvida lo terminado, y al cerrar DOCFiles se olvida solo.
 - De los trabajos enormes se apuntan los 50.000 primeros elementos, y todos los que fallen.
 
@@ -757,6 +758,7 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 | Iconos | En Linux, los del escritorio u otro tema que tengas |
 | Barra de botones | Ponerla o quitarla |
 | Qué botones tiene la barra | Mira «La barra de botones» |
+| Progreso de los trabajos en el icono de la barra de tareas | También el aviso al terminar |
 | Con dos paneles, apagar un poco el que no se usa | La vista previa no se apaga, para poder comparar |
 
 | Listas | |

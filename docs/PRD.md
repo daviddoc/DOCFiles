@@ -385,6 +385,17 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
+### Versión 0.19.0 (progreso en el icono de la barra de tareas)
+
+En Windows, `ITaskbarList3` y `FlashWindowEx`. En Linux, la señal `com.canonical.Unity.LauncherEntry.Update`, que entienden Plasma, Dash to Dock y Plank. Va en un hilo propio: minimizada en Wayland, la ventana no se dibuja ni sabe que ya no se tiene delante.
+
+| Prueba | Resultado |
+| --- | --- |
+| Copia de 28 s a un FTP lento con la ventana minimizada, en Plasma 5.27 | El icono se rellena hasta el final, avisa y a los 5 s se queda como estaba |
+| La misma, con un nombre repetido | Se queda marcado, y se quita al volver a la ventana |
+| Buscar duplicados entre una carpeta y el FTP lento | Enseña lo leído |
+| Copiar 4,5 GB en Windows con la ventana minimizada (automática) | Verde mientras copia, nada al acabar; amarillo si queda algo por decidir, hasta volver |
+
 ### Versión 0.18.0 (grupos por fecha, orden por carpeta, preguntas a la vista, actividad e informes)
 
 | Prueba | Resultado |

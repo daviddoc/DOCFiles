@@ -364,6 +364,8 @@ pub struct App {
     pub jobs_open: bool,
     /// Lo hecho desde que se abrio, y como va lo que se esta haciendo.
     pub acts: crate::acts::Acts,
+    /// El icono de la barra de tareas. El cuadro de abrir y guardar no lo toca.
+    pub dock: Option<crate::dock::Dock>,
     pub shelf: Vec<PathBuf>,
     pub shelf_open: bool,
     /// Nadie la ha abierto a proposito: se cierra al vaciarse.
@@ -507,6 +509,7 @@ impl App {
             q.verify.store(s.comprobar_copias, Relaxed);
             q
         };
+        let dock = own.then(|| crate::dock::Dock::new(platform::dock::Dock::new(win), queue.view()));
         let quiet = Arc::new(AtomicU64::new(0));
         let watcher = {
             let (tx, c, quiet) = (tx.clone(), ctx.clone(), quiet.clone());
@@ -560,7 +563,7 @@ impl App {
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), unplugged: Vec::new(), asking: Vec::new(), tabs_all: false, net, phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
-            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
+            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
         };
@@ -812,6 +815,10 @@ impl App {
         self.save(false);
 
         let busy = !self.queue.jobs().is_empty();
+        if let Some(d) = &mut self.dock {
+            let focus = self.ctx.input(|i| i.viewport().focused.unwrap_or(true) && i.viewport().minimized != Some(true));
+            d.frame(self.prefs.progreso_icono, focus, busy);
+        }
         if busy {
             self.ctx.request_repaint_after(Duration::from_millis(100));
         }

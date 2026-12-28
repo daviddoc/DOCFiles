@@ -12,6 +12,7 @@ mod config;
 mod dx;
 mod find;
 mod help;
+mod dock;
 mod dupes;
 mod icons;
 mod ink;

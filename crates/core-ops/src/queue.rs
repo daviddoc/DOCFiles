@@ -71,6 +71,11 @@ fn name(p: &Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+fn jobs(i: &Mutex<Inner>) -> Vec<Info> {
+    let i = i.lock().unwrap();
+    i.running.iter().map(|r| r.0.clone()).chain(i.waiting.iter().map(|j| j.info.clone())).collect()
+}
+
 impl Queue {
     /// `dir`: donde llevar el diario.
     pub fn new(dir: Option<PathBuf>, finished: impl Fn(Done) + Send + Sync + 'static) -> Self {
@@ -124,8 +129,13 @@ impl Queue {
 
     /// En marcha y en espera, por orden.
     pub fn jobs(&self) -> Vec<Info> {
-        let i = self.inner.lock().unwrap();
-        i.running.iter().map(|r| r.0.clone()).chain(i.waiting.iter().map(|j| j.info.clone())).collect()
+        jobs(&self.inner)
+    }
+
+    /// Lo mismo, para mirarlo desde otro hilo.
+    pub fn view(&self) -> impl Fn() -> Vec<Info> + Send + 'static {
+        let i = self.inner.clone();
+        move || jobs(&i)
     }
 
     pub fn cancel(&self, id: u64) {

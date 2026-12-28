@@ -92,6 +92,8 @@ pub struct Progress {
     pub verify: AtomicBool,
     /// Las copias comprobadas.
     pub checked: AtomicU64,
+    /// Al acabar habra que preguntar por algo.
+    pub asks: AtomicBool,
     /// Cada cosa, y como va.
     pub track: Track,
 }

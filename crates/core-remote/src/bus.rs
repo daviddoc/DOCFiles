@@ -307,6 +307,8 @@ impl Reader<'_> {
 pub const CALL: u8 = 1;
 pub const REPLY: u8 = 2;
 pub const FAIL: u8 = 3;
+/// Un aviso para quien escuche.
+pub const SIGNAL: u8 = 4;
 
 #[derive(Clone, Debug, Default)]
 pub struct Message {

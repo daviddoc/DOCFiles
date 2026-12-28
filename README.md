@@ -177,6 +177,7 @@ Con dos paneles, `Ctrl+D` compara la carpeta de uno con la del otro, con todo lo
 - Lo que cambie entre la comparación y la copia no se toca: se avisa. Si algo no se puede copiar, no se borra nada.
 - Una carpeta que no se puede leer se deja como está en los dos lados.
 - Mientras se copia, la ventana enseña cada elemento (en cola, en curso, hecho, sin tocar o con un problema), lo que lleva, la velocidad y lo que falta. Con `Esc` sigue de fondo.
+- El icono de la barra de tareas enseña el progreso, en Windows y en KDE, y avisa al terminar.
 
 Muchos servidores FTP ponen a cada archivo la fecha en que se subió. Por eso, si ocupa lo mismo y el más nuevo es el del FTP, se da por igual.
 
