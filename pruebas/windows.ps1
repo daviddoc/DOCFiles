@@ -25,7 +25,6 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, ref Q r);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   public struct P { public int X, Y; }
   public struct Q { public int L, T, W, H; }
   public static void Click(int x, int y) { SetCursorPos(x, y); Thread.Sleep(150); mouse_event(2,0,0,0,IntPtr.Zero); Thread.Sleep(60); mouse_event(4,0,0,0,IntPtr.Zero); Thread.Sleep(400); }
@@ -359,36 +358,6 @@ $mucho = New-Item -ItemType Directory -Force "C:\datos-$modo\mucho"; 1..20000 | 
 [U]::SetForegroundWindow($h) | Out-Null; Teclas '^l'; Teclas "$mucho{ENTER}"; Start-Sleep 4; $p.Refresh(); $antes = $p.TotalProcessorTime.TotalMilliseconds
 1..60 | ForEach-Object { [IO.File]::AppendAllText("$mucho\bajando.part", 'x'); Start-Sleep -Milliseconds 100 }
 $p.Refresh(); $gasto = $p.TotalProcessorTime.TotalMilliseconds - $antes; "Con cambios seguidos en 20000 archivos: $([int]$gasto) ms de procesador en 6 s"
-# El progreso en el icono de la barra de tareas, con la ventana minimizada: verde mientras copia, y amarillo si queda algo por decidir.
-function Barra {
-  $s = [System.Windows.Forms.Screen]::PrimaryScreen; $alto = $s.Bounds.Height - $s.WorkingArea.Height
-  $i = New-Object System.Drawing.Bitmap $s.Bounds.Width, $alto; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, $s.WorkingArea.Height, 0, 0, $i.Size)
-  $v = 0; $m = 0
-  for ($y = 0; $y -lt $alto; $y++) { for ($x = 200; $x -lt $i.Width - 230; $x++) { $c = $i.GetPixel($x, $y); if ($c.G -gt $c.R + 50 -and $c.G -gt $c.B + 50) { $v++ } elseif ($c.R -gt 150 -and $c.G -gt 90 -and $c.G -lt $c.R -and $c.B -lt $c.G - 60) { $m++ } } }
-  [pscustomobject]@{ Verde = $v; Amarillo = $m }
-}
-$gr = New-Item -ItemType Directory -Force "C:\datos-$modo\grande"; $gd = New-Item -ItemType Directory -Force "C:\datos-$modo\grande-aqui"
-$trozo = New-Object byte[] (64MB); (New-Object Random 1).NextBytes($trozo)
-1..3 | ForEach-Object { $w = [IO.File]::Create("$gr\grande $_.bin"); 1..24 | ForEach-Object { $w.Write($trozo, 0, $trozo.Length) }; $w.Close() }
-Teclas '^l'; Teclas "$gr{ENTER}"; Start-Sleep 1; Teclas '^a'; Teclas '^c'; Teclas '^l'; Teclas "$gd{ENTER}"; Start-Sleep 1
-$cero = Barra; [U]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 700; [U]::ShowWindow($h, 6) | Out-Null
-$verde = 0; $reloj = [Diagnostics.Stopwatch]::StartNew(); $n = 0
-while ($reloj.Elapsed.TotalSeconds -lt 90) {
-  $c = Barra; if ($c.Verde -gt $verde) { $verde = $c.Verde; if ($n -lt 6) { $n++; Foto "9-icono-$n" } }
-  if ((Get-ChildItem $gd -Filter 'grande ?.bin').Count -eq 3) { break }; Start-Sleep -Milliseconds 300
-}
-Start-Sleep 2; $c = Barra; Foto '9-icono-fin'; "Icono: verde $($cero.Verde) -> $verde -> $($c.Verde), amarillo $($cero.Amarillo) -> $($c.Amarillo), en $([int]$reloj.Elapsed.TotalSeconds) s"
-Comprobar 'El icono enseña el progreso' ($verde -gt $cero.Verde + 8)
-Comprobar 'Y lo quita al acabar' ($c.Verde -le $cero.Verde + 4)
-# Un solo archivo nuevo tarda lo justo para minimizar, y los tres repetidos se quedan por decidir.
-[U]::ShowWindow($h, 9) | Out-Null; Start-Sleep 1; Remove-Item "$gd\grande 1.bin"; Start-Sleep 1; $cero = Barra
-[U]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 300; [U]::ShowWindow($h, 6) | Out-Null
-$reloj.Restart(); while ($reloj.Elapsed.TotalSeconds -lt 60 -and -not (Test-Path "$gd\grande 1.bin")) { Start-Sleep -Milliseconds 300 }; Start-Sleep 3
-$c = Barra; Foto '9-icono-pregunta'; "Icono: amarillo $($cero.Amarillo) -> $($c.Amarillo), en $([int]$reloj.Elapsed.TotalSeconds) s"
-Comprobar 'El icono avisa de que hay algo por decidir' ($c.Amarillo -gt $cero.Amarillo + 8)
-[U]::ShowWindow($h, 9) | Out-Null; [U]::SetForegroundWindow($h) | Out-Null; Start-Sleep 2; $c = Barra; Foto '9-icono-vuelta'
-Comprobar 'Y se quita al volver' ($c.Amarillo -le $cero.Amarillo + 4)
-Teclas '{ESC}'; Teclas '{ESC}'; Remove-Item $gr, $gd -Recurse -Force
 $p.CloseMainWindow() | Out-Null
 Comprobar 'Se cierra bien' ($p.WaitForExit(5000) -and $p.ExitCode -eq 0)
 Comprobar 'Guarda la sesion a su lado' (Test-Path "$dir\sesion.toml")

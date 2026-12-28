@@ -78,6 +78,9 @@ jobs:
       - name: Los programas del dibujo
         shell: pwsh
         run: ./herramientas/sombras.ps1 -comprobar
+      - name: El icono de la barra de tareas
+        shell: pwsh
+        run: ./pruebas/icono.ps1
       - name: Prueba en el escritorio
         shell: pwsh
         run: ./pruebas/windows.ps1
