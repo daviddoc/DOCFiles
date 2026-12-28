@@ -199,6 +199,8 @@ Set-Content "$a\s\origen\sub\nuevo.txt" 'n'; Set-Content "$a\s\origen\cambia.txt
 (Get-Item "$a\s\destino\cambia.txt").LastWriteTime = (Get-Date).AddDays(-3)
 Teclas '^l'; Teclas "$a\s\origen{ENTER}"; Teclas '^\'; Teclas '^l'; Teclas "$a\s\destino{ENTER}"; Teclas '{TAB}'; Teclas '^d'; Teclas 'e'; Foto '9-comparar'
 Teclas '^{ENTER}'; Foto '9-confirmar'; Teclas '{ENTER}'; Start-Sleep 3; Foto '9-sincronizado'
+Comprobar 'Informe guardado solo' ((Get-ChildItem "$dir\informes" -Filter '*destino.md' -ErrorAction SilentlyContinue | Get-Content -Raw -Encoding utf8) -match 'cambia.txt \| Sustituido')
+Teclas '{ESC}'
 Comprobar 'Sincronizar en espejo' ((Test-Path "$a\s\destino\sub\nuevo.txt") -and (Get-Content "$a\s\destino\cambia.txt") -eq 'despues' -and -not (Test-Path "$a\s\destino\vieja"))
 Teclas '^z'; Start-Sleep 3
 Comprobar 'Deshacer la sincronizacion' ((Get-Content "$a\s\destino\cambia.txt") -eq 'antes, y mas largo' -and (Test-Path "$a\s\destino\vieja\sobra.txt") -and -not (Test-Path "$a\s\destino\sub"))
@@ -222,7 +224,7 @@ Comprobar 'Cambiar la barra' ([bool](Select-String -Path "$dir\sesion.toml" -Pat
 Teclas '^k'; Teclas 'cambiar los botones'; Teclas '{ENTER}'; Teclas '{F5}'; Teclas '{ESC}'; Start-Sleep 2
 Comprobar 'La barra de siempre' (-not (Select-String -Path "$dir\sesion.toml" -Pattern '^barra = ' -Quiet))
 # Un atajo cambiado desde los ajustes queda apuntado y sirve en el momento.
-Teclas '^,'; Teclas '{END}'; Teclas '{UP 7}'; Teclas '{ENTER}'; Teclas 'ocultos'; Teclas '{ENTER}'; Teclas '^j'; Foto '9-atajos'
+Teclas '^,'; Teclas '{END}'; Teclas '{UP 8}'; Teclas '{ENTER}'; Teclas 'ocultos'; Teclas '{ENTER}'; Teclas '^j'; Foto '9-atajos'
 Comprobar 'Cambiar un atajo' ([bool](Select-String -Path "$dir\config.toml" -Pattern '^ocultos = "Ctrl\+J"' -Quiet))
 Teclas '{F5}'; Comprobar 'Volver al de siempre' (-not (Select-String -Path "$dir\config.toml" -Pattern '^ocultos = ' -Quiet))
 Teclas '{ESC}'; Teclas '{ESC}'; Teclas '{ESC}'

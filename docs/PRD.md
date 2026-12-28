@@ -385,7 +385,7 @@ Prototipo ejecutado en KWin 5.27 (Wayland), con dibujo por software y sin tarjet
 
 El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ejecutable a unos 7,7 MB en Linux.
 
-### Versión 0.18.0 (grupos por fecha, orden por carpeta y preguntas a la vista)
+### Versión 0.18.0 (grupos por fecha, orden por carpeta, preguntas a la vista, actividad e informes)
 
 | Prueba | Resultado |
 | --- | --- |
@@ -397,6 +397,9 @@ El informe (`F12`) anota lo que tarda cada búsqueda. La vista previa sube el ej
 | Parar un servidor FTP con su carpeta a la vista, y volver a encenderlo | A los 17 s dice «Sin conexión»; en menos de 9 s desde que vuelve, enseña la carpeta |
 | Sincronizar con «Copiar» y «Sustituir» tachados | Solo se borra lo que sobra |
 | Pestañas de la ventana normal en la de guardar, y `Ctrl+G` dos veces | Salen con la de delante marcada; va a cada una sin tocar el nombre escrito |
+| Cuentas de cada elemento al acabar, en todas las pruebas de copiar, mover, sincronizar y duplicados, también con SMB, FTP y FTPS (test) | Cuadran con lo que ha pasado en el disco |
+| Sincronizar con un archivo que desaparece, y reintentar | Falla solo ese, no se borra lo que sobra; al reintentar se hacen los 5 que faltaban |
+| Copiar 80.000 archivos con la lista desplegada, y otra vez encima (80.000 nombres repetidos) | 78 MB de memoria privada |
 
 ### Versión 0.17.1 (color de las carpetas)
 

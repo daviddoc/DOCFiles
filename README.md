@@ -170,12 +170,13 @@ Con dos paneles, `Ctrl+D` compara la carpeta de uno con la del otro, con todo lo
 - `←` y `→` dicen hacia dónde se copia. De entrada, desde el panel en el que estás.
 - Cada línea se puede quitar de la lista con `Espacio` o pulsándola. Una carpeta arrastra lo que lleva dentro.
 - Los botones «Copiar», «Sustituir» y «Borrar» tachan el grupo entero, que se queda sin hacer.
+- Al terminar queda el informe: cómo ha ido cada elemento, con «Reintentar» para lo que falló, y guardarlo en Markdown o CSV. Los 30 últimos se guardan solos.
 - Dos archivos son iguales si coinciden el tamaño y la fecha. «Comparar el contenido» los lee enteros en vez de fiarse de la fecha.
 - Los archivos ocultos también cuentan.
 - Antes de borrar o de sustituir sin vuelta atrás, pregunta. En este equipo, lo borrado y lo sustituido va a la papelera y todo se deshace con `Ctrl+Z`. **En un servidor no hay papelera ni se puede deshacer.**
 - Lo que cambie entre la comparación y la copia no se toca: se avisa. Si algo no se puede copiar, no se borra nada.
 - Una carpeta que no se puede leer se deja como está en los dos lados.
-- Mientras se copia, abajo sale lo que lleva, la velocidad y lo que falta, con los botones para pausar y cancelar.
+- Mientras se copia, la ventana enseña cada elemento (en cola, en curso, hecho, sin tocar o con un problema), lo que lleva, la velocidad y lo que falta. Con `Esc` sigue de fondo.
 
 Muchos servidores FTP ponen a cada archivo la fecha en que se subió. Por eso, si ocupa lo mismo y el más nuevo es el del FTP, se da por igual.
 

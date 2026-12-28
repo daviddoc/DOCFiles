@@ -17,7 +17,7 @@ use crate::net::{place, temp_net, One};
 use crate::sys::{self, rename_new};
 use crate::transfer::{copy_one, copy_temp, cut, remove_own, Cx, Piece};
 use crate::undo::{put_back, to_trash, Step};
-use crate::{disk, no_trash, valid_name, Progress};
+use crate::{disk, explain, no_trash, valid_name, Deed, Fate, Progress};
 
 /// Una cosa de la lista, con lo que habia en el destino cuando se miro.
 #[derive(Clone, PartialEq, Debug)]
@@ -27,6 +27,11 @@ pub struct Op {
     pub dst: PathBuf,
     pub from: Option<Side>,
     pub there: Option<Side>,
+}
+
+/// Con que nombre se apunta: lo que llega, por su origen; lo que se borra, por donde esta.
+pub fn key(o: &Op) -> &Path {
+    if o.act == Act::Remove { &o.dst } else { &o.src }
 }
 
 pub const MOVED: &str = "ha cambiado desde que se miró y no se ha tocado";
@@ -112,6 +117,15 @@ impl Cx<'_> {
     pub fn mirror(&mut self, ops: &[Op], root: &Path) -> usize {
         let bytes = |o: &&Op| if matches!(o.act, Act::New | Act::Replace) { o.from.as_ref().map_or(0, |s| if s.link && !is_remote(&o.src) && !is_remote(&o.dst) { 0 } else { s.size }) } else { 0 };
         self.p.total.fetch_add(ops.iter().map(|o| bytes(&o)).sum(), Relaxed);
+        for o in ops {
+            let deed = match o.act {
+                Act::Replace => Deed::Replace,
+                Act::Remove => Deed::Remove,
+                _ if o.from.as_ref().is_some_and(|s| s.dir && !s.link) => Deed::Folder,
+                _ => Deed::Copy,
+            };
+            self.p.track.plan_to(deed, key(o), if o.act == Act::Remove { &o.there } else { &o.from }.as_ref().map_or(0, |s| s.size));
+        }
         let before = self.errors.len();
         let made = self.folders(ops, root);
         let mut ok = made.iter().filter(|m| m.1).count();
@@ -128,6 +142,7 @@ impl Cx<'_> {
         }
         if self.errors.len() > before {
             // Lo que sobra puede ser lo mismo que no ha llegado, con otro nombre.
+            ops.iter().filter(|o| o.act == Act::Remove).for_each(|o| self.p.track.end(&o.dst, Fate::Skipped, "No se borra: algo no se ha podido copiar"));
             self.errors.push("No se ha borrado nada de lo que sobraba, porque algo no se ha podido copiar".into());
             return ok;
         }
@@ -158,9 +173,16 @@ impl Cx<'_> {
             }
             match self.folder(&d) {
                 Ok(()) => drop(made.insert(d)),
-                Err(e) => self.fail(&d, &e),
+                Err(e) => {
+                    match ops.iter().find(|o| o.act == Act::New && o.dst == d) {
+                        Some(o) => self.p.track.end(&o.src, Fate::Failed, &explain(&e)),
+                        None => self.p.track.end(&d, Fate::Failed, &explain(&e)),
+                    }
+                    self.errors.push(format!("{}: {}", d.display(), explain(&e)));
+                }
             }
         }
+        ops.iter().filter(|o| o.act == Act::New && folder(o) && made.contains(&o.dst)).for_each(|o| self.p.track.end(&o.src, Fate::Done, ""));
         ops.iter().filter(|o| o.act == Act::New && folder(o)).map(|o| (o, made.contains(&o.dst))).collect()
     }
 
@@ -228,6 +250,11 @@ impl Cx<'_> {
                 let mut steps = Vec::new();
                 let r = one(w, o.act == Act::Replace, p, j, &bin, &mut steps);
                 let stop = r.as_ref().is_err_and(cut);
+                match &r {
+                    Ok(()) => p.track.end(&o.src, Fate::Done, ""),
+                    Err(e) if !stop => p.track.end(&o.src, Fate::Failed, &explain(e)),
+                    _ => {}
+                }
                 done.lock().unwrap().push((*o, r, steps));
                 if stop {
                     break;
@@ -259,7 +286,7 @@ impl Cx<'_> {
             match self.look(&o.dst) {
                 Ok(Some(i)) if i.size == want || i.link => ok += 1,
                 Ok(_) => self.fail(&o.src, &io::Error::other("no ha llegado entero al servidor")),
-                Err(e) => self.fail(&o.dst, &e),
+                Err(e) => self.fail(&o.src, &e),
             }
         }
         ok
@@ -302,8 +329,10 @@ impl Cx<'_> {
         let Some(then) = set.get(p) else { return false };
         let now = match self.now(p) {
             Ok(Some(n)) if same(&n, then) => n,
-            // Ya no estaba.
-            Ok(None) => return true,
+            Ok(None) => {
+                self.p.track.end(p, Fate::Skipped, "Ya no estaba");
+                return true;
+            }
             Ok(Some(_)) => {
                 self.fail(p, &io::Error::other(MOVED));
                 return false;
@@ -313,13 +342,17 @@ impl Cx<'_> {
                 return false;
             }
         };
+        self.p.track.start(p, now.size);
         let folder = now.dir && !now.link;
         if !no_trash(p) {
             if !folder || self.known(p, set) {
                 return match to_trash(p) {
                     Ok(s) => {
                         self.steps.push(s);
-                        *ok += set.keys().filter(|k| k.starts_with(p)).count();
+                        for k in set.keys().filter(|k| k.starts_with(p)) {
+                            *ok += 1;
+                            self.p.track.end(k, Fate::Done, "");
+                        }
                         true
                     }
                     Err(e) => {
@@ -347,6 +380,7 @@ impl Cx<'_> {
             }
         }
         if !empty || !no_trash(p) {
+            self.p.track.end(p, Fate::Skipped, "Lleva dentro algo que no se ha borrado");
             return false;
         }
         let r = match (is_remote(p), folder) {
@@ -366,6 +400,7 @@ impl Cx<'_> {
                     self.touched.insert(up);
                 }
                 *ok += 1;
+                self.p.track.end(p, Fate::Done, "");
                 true
             }
             Err(e) => {

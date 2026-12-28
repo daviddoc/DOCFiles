@@ -43,7 +43,7 @@ pub struct Speed {
 }
 
 /// «quedan 3 min»
-fn left(s: f64) -> String {
+pub fn left(s: f64) -> String {
     match s.ceil() as u64 {
         s @ 0..60 => format!("quedan {s} s"),
         s @ 60..3600 => format!("quedan {} min", s.div_ceil(60)),
@@ -63,7 +63,6 @@ const CLASH_H: f32 = 132.0;
 /// Lo que crece ese panel con las miniaturas.
 const PIC_H: f32 = 74.0;
 const SHELF_H: f32 = 70.0;
-const JOB_H: f32 = 28.0;
 
 /// Una pregunta que no se puede pasar por alto: en el centro de `at`, con lo demas apagado. La ultima respuesta es la que hace algo.
 #[allow(clippy::too_many_arguments)]
@@ -147,20 +146,10 @@ impl App {
                 (v.at, v.done) = (Instant::now(), done);
             }
         }
-        // La lista se abre sola con una sincronizacion que dure algo.
-        if let Some(t) = self.syncing {
-            if t.elapsed().as_millis() > 400 {
-                (self.syncing, self.jobs_open) = (None, true);
-            } else if !jobs.is_empty() {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-            }
-        }
-        if jobs.is_empty() {
-            (self.jobs_open, self.syncing) = (false, None);
-        }
-        if self.jobs_open {
-            let r = take(JOB_H * jobs.len().min(6) as f32 + 8.0);
-            self.job_list(ui, r, &jobs);
+        // Con el informe delante, dos listas de lo mismo sobran.
+        if self.jobs_open && self.acts.show.is_none() {
+            let r = take(self.acts_height(&jobs, area.height()));
+            self.acts_panel(ui, r, &jobs);
         }
         if self.clashes.is_empty() {
             self.clash_look = None;
@@ -208,57 +197,6 @@ impl App {
         let at = self.panes.get(self.focus).copied().filter(|p| p.width() > 380.0).unwrap_or(main);
         if let Some(n) = modal(ui.ctx(), at, "borrar", true, &title, &names, why, &["Cancelar (Esc)", "Borrar (Intro)"]) {
             self.cmds.push(Cmd::Confirm(n == 1));
-        }
-    }
-
-    fn job_list(&mut self, ui: &mut egui::Ui, r: Rect, jobs: &[core_ops::Info]) {
-        let accent = self.cfg.accent;
-        Self::panel(ui, r, "trabajos", |_| {});
-        for (i, j) in jobs.iter().take(6).enumerate() {
-            let row = Rect::from_min_size(pos2(r.left() + 12.0, r.top() + 4.0 + i as f32 * JOB_H), vec2(r.width() - 24.0, JOB_H));
-            let y = row.center().y;
-            let mut x = row.right();
-            let mut button = |ui: &mut egui::Ui, text: &str, w: f32| {
-                let b = Rect::from_min_max(pos2(x - w, row.top() + 3.0), pos2(x, row.bottom() - 3.0));
-                x -= w + 6.0;
-                let resp = ui.interact(b, ui.scope_id().with((j.id, w as u32)), Sense::click());
-                ui.painter().text(b.center(), Align2::CENTER_CENTER, text, sans(12.5), if resp.hovered() { *TEXT } else { *DIM });
-                resp.clicked()
-            };
-            if button(ui, "Cancelar", 60.0) {
-                self.queue.cancel(j.id);
-            }
-            let p = &j.progress;
-            if !j.waiting {
-                let paused = p.pause.load(Relaxed);
-                if button(ui, if paused { "Seguir" } else { "Pausar" }, 50.0) {
-                    p.pause.store(!paused, Relaxed);
-                }
-            }
-            let (done, total) = (p.done.load(Relaxed), p.total.load(Relaxed));
-            let mut state = if j.waiting {
-                "En espera".into()
-            } else if total > 0 {
-                let mut s = format!("{} de {}", size(done), size(total));
-                if let Some(v) = self.speed.get(&j.id).filter(|v| v.rate > 0.0) {
-                    s = format!("{}/s   {s}   {}", size(v.rate as u64), left((total.saturating_sub(done)) as f64 / v.rate));
-                }
-                s
-            } else {
-                String::new()
-            };
-            let q = ui.painter();
-            let part = done as f32 / total.max(1) as f32;
-            if !j.waiting && total > 0 {
-                state = format!("{:.0} %   {state}", part.min(1.0) * 100.0);
-            }
-            let g = q.text(pos2(x - 6.0, y), Align2::RIGHT_CENTER, state, FontId::monospace(11.5), *DIM);
-            if !j.waiting && total > 0 {
-                let b = Rect::from_min_size(pos2(g.left() - 170.0, y - 4.0), vec2(160.0, 8.0));
-                q.rect_filled(b, 0.0, *LINE);
-                q.rect_filled(b.with_max_x(b.left() + b.width() * part.min(1.0)), 0.0, accent);
-            }
-            line(q, pos2(row.left(), y), &j.title, sans(12.5), *TEXT, g.left() - 186.0 - row.left());
         }
     }
 

@@ -12,10 +12,13 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 - **Al sacar una memoria USB, un disco o un teléfono**, se cierra lo que tuvieras abierto de ahí, y desaparece de Recientes.
 - **Si un servidor deja de contestar**, su panel lo dice en vez de seguir enseñando los archivos, con «Reintentar» y «Cerrar». Cuando vuelve, la carpeta se abre sola.
 - **Las pestañas de DOCFiles, en su ventana de abrir y guardar** (Linux): arriba del todo en la barra lateral y las primeras en `Ctrl+Mayús+F`. Con `Ctrl+G` se va a la carpeta que tienes delante en DOCFiles; otra vez, a la siguiente pestaña.
+- **Cada elemento, a la vista**, al copiar, mover, sincronizar y quitar duplicados: en cola, en curso, hecho, sin tocar o con un problema y su motivo, con colores. Se despliega desde la barra de abajo y se acumula hasta cerrar el programa.
+- **Informe al terminar** de sincronizar o de quitar duplicados, con «Reintentar» para lo que se quedó sin hacer. Se guarda en Markdown o en CSV, y los 30 últimos se guardan solos.
 
 ### Mejoras
 
 - En Comparar y sincronizar, tachar «Copiar», «Sustituir» o «Borrar» deja esos cambios sin hacer: antes solo los escondía de la lista. El botón dice lo que se va a hacer («Sincronizar: borrar 12»).
+- La barra de abajo dice qué archivo se está copiando.
 - La flecha del sentido es mucho más grande, en un botón verde.
 - La pregunta antes de borrar para siempre sale en el centro del panel, grande y en rojo, con los nombres. Lo que se va a borrar se marca en rojo en la lista.
 - Los nombres repetidos al copiar y «¿Reemplazar?» al guardar salen también en el centro.

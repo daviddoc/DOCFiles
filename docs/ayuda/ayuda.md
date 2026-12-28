@@ -289,7 +289,13 @@ Nunca se sobrescribe nada sin preguntarte. Los repetidos se apartan, el resto de
 «Aplicar a los…» usa la misma respuesta para todos.
 
 ## Las copias en marcha
-Abajo a la derecha salen el porcentaje y la velocidad. Púlsalo para ver cada trabajo, lo que falta, y pausarlo o cancelarlo.
+@ actividad
+Abajo a la derecha salen el archivo que se está copiando, el porcentaje y la velocidad. Púlsalo y se despliega la actividad: todo lo que has copiado, movido, sincronizado o quitado por duplicado desde que abriste DOCFiles.
+
+- Pulsa un trabajo para ver cada elemento: en cola (gris), en curso (azul), hecho (verde), sin tocar (naranja) o con un problema (rojo), con el motivo. Lo que falla sale arriba.
+- «Pausar» y «Cancelar» están en su fila. Lo ya copiado se queda.
+- «Solo los problemas» esconde lo demás. «Vaciar» olvida lo terminado, y al cerrar DOCFiles se olvida solo.
+- De los trabajos enormes se apuntan los 50.000 primeros elementos, y todos los que fallen.
 
 - En un mismo disco van una detrás de otra; en discos distintos, a la vez.
 - Si cierras con algo en marcha, avisa. Cerrar otra vez lo cancela.
@@ -459,6 +465,16 @@ Pon una carpeta en cada panel. DOCFiles las compara con todo lo que llevan dentr
 - Los botones de arriba tachan un grupo entero: lo tachado sale de la lista y **no se hace**. Con «Copiar» y «Sustituir» tachados, solo se borra lo que sobra. «Se quedan» y «Sin comparar» solo se enseñan o se esconden.
 - «Comparar el contenido» lee los archivos enteros. Sin ello, dos archivos son iguales si coinciden el tamaño y la fecha.
 - [[F5]] compara otra vez.
+
+## Mientras se hace, y el informe
+La ventana se queda abierta con cada elemento y cómo va. [[Esc]] la cierra y sigue de fondo: al acabar, abajo sale «Ver el informe». Lo mismo al quitar archivos duplicados.
+
+![El informe de una sincronización](informe)
+
+- Los botones de arriba dejan en la lista solo lo que falló, lo que no se ha tocado o lo hecho.
+- «Reintentar» prueba otra vez con lo que se quedó sin hacer. Lo que haya cambiado desde que se comparó no se toca: compara de nuevo.
+- «Guardar el informe…» lo guarda donde digas, en Markdown para leerlo o en CSV para Excel.
+- Los 30 últimos se guardan solos, en la carpeta de la configuración. Ábrelos con «Informes guardados», en la actividad. Se puede quitar en los ajustes.
 
 ## Lo que no se puede perder
 - Antes de borrar o sustituir, pregunta, y da la opción de seguir sin borrar nada.
@@ -681,7 +697,7 @@ En los ajustes, «Abrir y guardar con la ventana de DOCFiles». Es la que saldr�
 | [[Ctrl+Intro]] | Guardar, abrir o elegir la carpeta, estés donde estés |
 | [[Tab]] | Pasar del nombre a la lista, y al revés |
 | [[Ctrl+↑]] / [[Ctrl+↓]] | Cambiar el tipo de archivo |
-| [[Ctrl+G]] | Ir a la carpeta que tienes delante en DOCFiles. Otra vez: a la del otro panel, y a las demás pestañas |
+| {{ir_desde_cuadro}} | Ir a la carpeta que tienes delante en DOCFiles. Otra vez: a la del otro panel, y a las demás pestañas |
 | {{buscar_en}}, {{saltar}}, {{editar_ruta}} | Ir a otro sitio |
 | {{crear}} | Crear una carpeta y entrar en ella |
 | [[Esc]] | Cancelar |
@@ -780,6 +796,7 @@ Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican
 | Ver las versiones en GitHub | Todas, en el navegador |
 | Mirar al abrir DOCFiles si hay una versión nueva | Quítalo si no quieres que se conecte a GitHub |
 | Comprobar cada copia leyéndola de nuevo (tarda más) | Mira «Comprobar las copias» |
+| Guardar solos los 30 últimos informes de sincronizar y de quitar duplicados | En la carpeta `informes`, junto a la configuración |
 | Color de realce y otras cosas: abrir config.toml | Mira «Color y otras cosas» |
 | Licencias de lo que lleva dentro el programa | La lista entera |
 

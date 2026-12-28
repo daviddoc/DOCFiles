@@ -552,7 +552,8 @@ impl App {
         match done {
             Some(0) => d.ask = None,
             Some(_) => {
-                self.queue.add(Task::Spare(d.spare()));
+                let id = self.queue.send(Task::Spare(d.spare()));
+                self.act_show(id);
                 d.ask = None;
                 d.drop_spared();
                 d.cleaned = true;

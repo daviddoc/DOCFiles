@@ -57,7 +57,9 @@ impl T {
     }
     fn run(&self, t: Task) -> Done {
         self.q.add(t);
-        self.rx.recv_timeout(Duration::from_secs(30)).unwrap()
+        let d = self.rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        crate::track::squares(&d);
+        d
     }
     fn go(&self, kind: Kind, items: &[&str], dest: &str) -> Done {
         self.run(Task::Transfer { kind, items: items.iter().map(|i| self.at(i)).collect(), dest: self.at(dest) })
@@ -782,4 +784,41 @@ fn quitar_repetidos() {
     assert!(t.at("2").exists() && !t.at("4").exists());
     let d = t.run(Task::Undo { title: d.title, steps: d.steps });
     assert!(d.ok == 1 && t.at("4").exists());
+}
+
+#[test]
+fn se_sabe_como_ha_ido_cada_cosa_y_se_reintenta() {
+    let t = T::new();
+    let fate = |d: &Done| {
+        let mut v: Vec<_> = d.progress.track.look().lines.iter().map(|l| (core_remote::base(&l.path).unwrap().into_string().unwrap(), l.deed, l.fate, l.note.to_string())).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    };
+    let l = |n: &str, d, f, s: &str| (n.to_string(), d, f, s.to_string());
+    // Una copia con un nombre repetido dentro.
+    t.put("a/uno", "1");
+    t.put("a/dos", "2");
+    t.put("dst/a/uno", "otro");
+    let d = t.go(Kind::Copy, &["a"], "dst");
+    assert_eq!(fate(&d), [l("dos", Deed::Copy, Fate::Done, ""), l("uno", Deed::Copy, Fate::Skipped, "Ya hay otro con ese nombre")]);
+    assert_eq!((&d.what, d.again.is_none()), (&What::Copy, true));
+    let d = t.run(Task::Resolve(vec![(d.conflicts[0].clone(), Choice::Replace)]));
+    assert_eq!(fate(&d), [l("uno", Deed::Replace, Fate::Done, "")]);
+    // Al sincronizar, uno que falla deja sin borrar lo que sobra; al reintentar, se hace lo que faltaba y nada mas.
+    t.put("x/bien", "1");
+    t.put("x/mal", "2");
+    t.put("y/sobra", "3");
+    let r = compare(&t.at("x"), &t.at("y"), false, &Progress::default(), &AtomicU64::new(0)).unwrap();
+    let ops = ops(&r, true, true);
+    fs::rename(t.at("x/mal"), t.at("x-mal")).unwrap();
+    let d = t.run(Task::Sync { from: t.at("x"), to: t.at("y"), ops });
+    let v = fate(&d);
+    assert_eq!((&v[0], v[1].2, &v[2]), (&l("bien", Deed::Copy, Fate::Done, ""), Fate::Failed, &l("sobra", Deed::Remove, Fate::Skipped, "No se borra: algo no se ha podido copiar")));
+    fs::rename(t.at("x-mal"), t.at("x/mal")).unwrap();
+    let again = d.again.unwrap();
+    assert_eq!(again.len(), 2);
+    let d = t.run(again.task());
+    assert_eq!(fate(&d).iter().map(|x| x.2).collect::<Vec<_>>(), [Fate::Done; 2]);
+    assert!(d.again.is_none());
+    assert_eq!(t.ls("y"), ["bien", "mal"]);
 }

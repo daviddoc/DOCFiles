@@ -12,11 +12,12 @@ use core_remote::guard::guard;
 use crate::journal::Journal;
 use crate::transfer::{save_bytes, Cx};
 use crate::undo::Step;
-use crate::{disk, explain, plural, sys, valid_name, Choice, Done, Kind, Progress, Task};
+use crate::{disk, explain, mirror, plural, sys, valid_name, Again, Choice, Done, Fate, Kind, Progress, Task, What};
 
 #[derive(Clone)]
 pub struct Info {
     pub id: u64,
+    pub what: What,
     pub title: String,
     pub waiting: bool,
     pub progress: Arc<Progress>,
@@ -77,6 +78,11 @@ impl Queue {
     }
 
     pub fn add(&self, task: Task) {
+        self.send(task);
+    }
+
+    /// Lo mismo, y devuelve su numero.
+    pub fn send(&self, task: Task) -> u64 {
         let mut disks = HashSet::new();
         match &task {
             Task::Transfer { items, dest, .. } => {
@@ -99,13 +105,21 @@ impl Queue {
         if !net.is_empty() {
             disks = net;
         }
-        {
+        let what = match &task {
+            Task::Transfer { .. } | Task::Resolve(_) => What::Copy,
+            Task::Sync { from, to, .. } => What::Sync { from: from.clone(), to: to.clone() },
+            Task::Spare(_) => What::Spare,
+            _ => What::Other,
+        };
+        let id = {
             let mut i = self.inner.lock().unwrap();
             i.next += 1;
-            let info = Info { id: i.next, title: title(&task), waiting: true, progress: Arc::new(Progress { verify: AtomicBool::new(self.verify.load(Relaxed)), ..Default::default() }) };
+            let info = Info { id: i.next, what, title: title(&task), waiting: true, progress: Arc::new(Progress { verify: AtomicBool::new(self.verify.load(Relaxed)), ..Default::default() }) };
             i.waiting.push_back(Job { info, task, disks });
-        }
+            i.next
+        };
         pump(&self.inner, &self.finished, &self.dir);
+        id
     }
 
     /// En marcha y en espera, por orden.
@@ -156,7 +170,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
     let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Out(_) | Task::Sync { .. } | Task::Undo { .. });
     let j = if long { Journal::start(dir, info.id, &info.title) } else { Journal::none() };
     let mut cx = Cx::new(&info.progress, &j);
-    let mut d = Done { title: info.title.clone(), ..Default::default() };
+    let mut d = Done { id: info.id, what: info.what.clone(), progress: info.progress.clone(), title: info.title.clone(), ..Default::default() };
     let t = std::time::Instant::now();
     // Lo ya hecho se queda apuntado, y se puede deshacer. Los discos de este trabajo no se quedan reservados.
     let whole = guard(|| match task {
@@ -178,8 +192,17 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
             d.ok = cx.transfer_all(kind, &items, &dest);
         }
         Task::Resolve(v) => d.ok = cx.resolve(&v),
-        Task::Sync { to, ops, .. } => d.ok = cx.mirror(&ops, &to),
-        Task::Spare(v) => d.ok = cx.spare(&v),
+        Task::Sync { from, to, mut ops } => {
+            d.ok = cx.mirror(&ops, &to);
+            ops.retain(|o| cx.p.track.fate(mirror::key(o)) != Some(Fate::Done));
+            d.again = Some(Again::Sync { from, to, ops }).filter(|a| !a.is_empty());
+        }
+        Task::Spare(mut v) => {
+            d.ok = cx.spare(&v);
+            v.iter_mut().for_each(|g| g.1.retain(|x| cx.p.track.fate(&x.0) != Some(Fate::Done)));
+            v.retain(|g| !g.1.is_empty());
+            d.again = Some(Again::Spare(v)).filter(|a| !a.is_empty());
+        }
         Task::Trash(v) => d.ok = cx.trash_all(&v),
         Task::Delete(v) => d.ok = cx.delete_all(&v),
         Task::Undo { steps, .. } => {
@@ -237,6 +260,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
     }
     (d.bytes, d.secs, d.checked) = (info.progress.done.load(Relaxed), t.elapsed().as_secs_f64(), info.progress.checked.load(Relaxed));
     d.cancelled = info.progress.cancel.load(Relaxed);
+    info.progress.track.finish(if d.cancelled { "Cancelado" } else { "No se ha hecho" });
     (d.errors, d.conflicts, d.steps, d.lasting) = (cx.errors, cx.conflicts, cx.steps, cx.lasting);
     d.touched = cx.touched.into_iter().collect();
     d

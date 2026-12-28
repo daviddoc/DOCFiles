@@ -55,6 +55,7 @@ enum Set {
     SideLook,
     Minis,
     FarMinis,
+    Reports,
     Side,
     SideIcons,
     Section(usize),
@@ -162,7 +163,7 @@ impl App {
             }
             r.extend([(Set::Versions, "Actualizaciones", "Ver las versiones en GitHub".into(), Val::Open(String::new())), yes(Set::AutoCheck, "Actualizaciones", "Mirar al abrir DOCFiles si hay una versión nueva", self.prefs.actualizaciones)]);
         }
-        r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new())), (Set::Licences, "Lo demás", "Licencias de lo que lleva dentro el programa".into(), Val::Open(String::new()))]);
+        r.extend([yes(Set::Verify, "Copias", "Comprobar cada copia leyéndola de nuevo (tarda más)", self.queue.verify.load(Relaxed)), yes(Set::Reports, "Copias", "Guardar solos los 30 últimos informes de sincronizar y de quitar duplicados", p.informes), (Set::File, "Lo demás", "Color de realce y otras cosas: abrir config.toml".into(), Val::Open(String::new())), (Set::Licences, "Lo demás", "Licencias de lo que lleva dentro el programa".into(), Val::Open(String::new()))]);
         r
     }
 
@@ -206,6 +207,7 @@ impl App {
             Set::Minis => p.miniaturas ^= true,
             Set::AutoCheck => p.actualizaciones ^= true,
             Set::FarMinis => p.miniaturas_red ^= true,
+            Set::Reports => p.informes ^= true,
             Set::Mode => {
                 let i = MODES.iter().position(|m| m.0 == p.vista).unwrap_or(0) as i32;
                 p.vista = MODES[(i + if by == 0 { 1 } else { by }).rem_euclid(4) as usize].0;

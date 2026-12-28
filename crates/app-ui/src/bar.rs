@@ -57,6 +57,7 @@ pub fn tool(a: Action) -> Tool {
         Search => Tool::Search,
         SearchIn => Tool::SearchIn,
         Dupes => Tool::Dupes,
+        Activity => Tool::Clock,
         Commands => Tool::Commands,
         Settings => Tool::Settings,
         Connect => Tool::Net,

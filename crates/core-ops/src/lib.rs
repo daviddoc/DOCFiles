@@ -14,6 +14,7 @@ mod props;
 mod queue;
 mod rename;
 mod sys;
+mod track;
 mod transfer;
 mod twins;
 mod undo;
@@ -28,6 +29,7 @@ pub use journal::orphans;
 pub use mirror::Op;
 pub use props::{sums, Bits, Set, Sums};
 pub use queue::{Info, Queue};
+pub use track::{Deed, Fate, Line, Track, MOST};
 pub use transfer::clean_name;
 pub use twins::{twins, Hunt, Spare, Twin, Twins, Watch};
 pub use undo::Step;
@@ -80,7 +82,7 @@ pub enum Task {
     Undo { title: String, steps: Vec<Step> },
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Progress {
     pub total: AtomicU64,
     pub done: AtomicU64,
@@ -90,6 +92,8 @@ pub struct Progress {
     pub verify: AtomicBool,
     /// Las copias comprobadas.
     pub checked: AtomicU64,
+    /// Cada cosa, y como va.
+    pub track: Track,
 }
 
 impl Progress {
@@ -105,9 +109,48 @@ impl Progress {
     }
 }
 
+/// De que va un trabajo, para saber como contarlo.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub enum What {
+    #[default]
+    Other,
+    Copy,
+    Sync { from: PathBuf, to: PathBuf },
+    Spare,
+}
+
+/// Lo que se ha quedado sin hacer, listo para probar otra vez.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Again {
+    Sync { from: PathBuf, to: PathBuf, ops: Vec<Op> },
+    Spare(Vec<Spare>),
+}
+
+impl Again {
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Sync { ops, .. } => ops.len(),
+            Self::Spare(v) => v.iter().map(|g| g.1.len()).sum(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    pub fn task(self) -> Task {
+        match self {
+            Self::Sync { from, to, ops } => Task::Sync { from, to, ops },
+            Self::Spare(v) => Task::Spare(v),
+        }
+    }
+}
+
 /// Como ha acabado un trabajo.
 #[derive(Default, Debug)]
 pub struct Done {
+    pub id: u64,
+    pub what: What,
+    pub progress: std::sync::Arc<Progress>,
+    pub again: Option<Again>,
     pub title: String,
     /// Elementos de los pedidos que han salido bien.
     pub ok: usize,

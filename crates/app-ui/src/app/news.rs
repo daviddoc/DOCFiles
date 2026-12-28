@@ -214,7 +214,8 @@ impl App {
         }
     }
 
-    pub(super) fn finished(&mut self, d: Done, clashes: Vec<Clash>) {
+    pub(super) fn finished(&mut self, mut d: Done, clashes: Vec<Clash>) {
+        self.act_done(&mut d);
         if let Some((asked, got)) = d.out {
             if got.is_empty() && self.clip.is_some() {
                 self.note("Dentro de DOCFiles puedes pegarlo; para otro programa es mucho, o no se ha podido sacar: sácalo antes a una carpeta");

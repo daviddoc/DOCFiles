@@ -84,6 +84,7 @@ pub enum Action {
     Menu,
     SearchIn,
     Dupes,
+    Activity,
     CloneTab,
     InTab,
     InPane,
@@ -163,6 +164,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::Menu, "menu", "Shift+F10", "Menú de lo elegido (también, la tecla Menú)"),
     (Action::SearchIn, "buscar_en", "Ctrl+Shift+F", "Elegir un lugar, un remoto o un disco y buscar dentro"),
     (Action::Dupes, "duplicados", "", "Buscar archivos duplicados"),
+    (Action::Activity, "actividad", "", "Ver la actividad: lo copiado, movido y sincronizado"),
     (Action::CloneTab, "duplicar_pestana", "", "Duplicar la pestaña"),
     (Action::InTab, "abrir_en_pestana", "", "Abrir la carpeta elegida en otra pestaña"),
     (Action::InPane, "abrir_en_otro_panel", "", "Abrir la carpeta elegida en el otro panel"),
@@ -518,6 +520,8 @@ pub struct Prefs {
     pub iconos_iconos: u32,
     pub miniaturas: bool,
     pub miniaturas_red: bool,
+    /// Guardar solos los ultimos informes.
+    pub informes: bool,
     /// Mirar en GitHub, al abrir, si hay una version nueva.
     pub actualizaciones: bool,
     /// Fuera de la vista de columnas, que tiene lo suyo.
@@ -543,7 +547,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, actualizaciones: true, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, actualizaciones: true, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
     }
 }
 

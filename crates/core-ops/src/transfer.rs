@@ -15,7 +15,7 @@ use crate::journal::Journal;
 use crate::net::Batch;
 use crate::sys::{self, rename_new};
 use crate::undo::{to_trash, Step};
-use crate::{disk, explain, Choice, Conflict, Kind, Progress};
+use crate::{disk, explain, Choice, Conflict, Deed, Fate, Kind, Progress};
 
 /// Todo lo que un trabajo va acumulando.
 pub struct Cx<'a> {
@@ -45,8 +45,17 @@ impl<'a> Cx<'a> {
 
     pub fn fail(&mut self, p: &Path, e: &io::Error) {
         if !cut(e) {
-            self.errors.push(format!("{}: {}", p.display(), explain(e)));
+            self.wrong(p, &explain(e));
         }
+    }
+    pub fn wrong(&mut self, p: &Path, why: &str) {
+        self.errors.push(format!("{}: {why}", p.display()));
+        self.p.track.end(p, Fate::Failed, why);
+    }
+    /// Hay otro con ese nombre: se aparta, y se pregunta al final.
+    pub fn clash(&mut self, kind: Kind, src: &Path, dst: PathBuf) {
+        self.p.track.close_all(src, Fate::Skipped, "Ya hay otro con ese nombre");
+        self.conflicts.push(Conflict { kind, src: src.into(), dst });
     }
 
     /// Lleva `items` a `dest`. Devuelve cuantos de los pedidos han llegado enteros.
@@ -54,7 +63,15 @@ impl<'a> Cx<'a> {
         // Mover dentro del mismo disco es instantaneo: solo se mide lo que hay que copiar.
         let here = disk::id(dest);
         let far = |i: &Path| core_remote::is_remote(i) || core_remote::is_remote(dest);
-        let mut bytes: u64 = items.iter().filter(|i| !far(i) && (kind == Kind::Copy || i.parent().map(disk::id) != Some(here))).map(|i| tree_size(i, self.p)).sum();
+        self.p.track.deed(if kind == Kind::Copy { Deed::Copy } else { Deed::Move });
+        let mut bytes = 0;
+        for i in items.iter().filter(|i| !far(i)) {
+            if kind == Kind::Copy || i.parent().map(disk::id) != Some(here) {
+                bytes += tree_size(i, self.p);
+            } else {
+                self.p.track.plan(i, 0);
+            }
+        }
         for i in items.iter().filter(|i| far(i)) {
             bytes += self.size_net(kind, i, dest);
         }
@@ -72,9 +89,19 @@ impl<'a> Cx<'a> {
             let before = (self.errors.len(), self.conflicts.len());
             let r = if far(i) { self.transfer_net(kind, i, dest) } else { check(i, dest).and_then(|name| self.transfer(kind, i, dest, &name)) };
             match r {
-                Ok(()) => ok += usize::from((self.errors.len(), self.conflicts.len()) == before),
+                Ok(()) => {
+                    let whole = (self.errors.len(), self.conflicts.len()) == before;
+                    ok += usize::from(whole);
+                    // Lo de un comprimido se saca al final, todo junto.
+                    if !core_remote::arch::is_arch(i) {
+                        self.p.track.close(i, if whole { Fate::Done } else { Fate::Skipped }, if whole { "" } else { "Algo de dentro se ha quedado" });
+                    }
+                }
                 Err(e) if cut(&e) => break,
-                Err(e) => self.fail(i, &e),
+                Err(e) => {
+                    self.p.track.close_all(i, Fate::Failed, &explain(&e));
+                    self.fail(i, &e);
+                }
             }
         }
         ok.saturating_sub(self.run_batch())
@@ -88,7 +115,7 @@ impl<'a> Cx<'a> {
             return match self.fresh(kind, src, &m, &dst) {
                 // Alguien lo ha creado justo ahora: es un choque como los demas.
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    self.conflicts.push(Conflict { kind, src: src.into(), dst });
+                    self.clash(kind, src, dst);
                     Ok(())
                 }
                 r => r,
@@ -98,7 +125,7 @@ impl<'a> Cx<'a> {
             return if kind == Kind::Move { Ok(()) } else { self.keep_both(kind, src, &m, dir, name) };
         }
         if !(m.is_dir() && d.is_dir()) {
-            self.conflicts.push(Conflict { kind, src: src.into(), dst });
+            self.clash(kind, src, dst);
             return Ok(());
         }
         // Dos carpetas con el mismo nombre se juntan; los choques, si los hay, seran de sus archivos.
@@ -136,6 +163,7 @@ impl<'a> Cx<'a> {
         if kind == Kind::Move {
             match rename_new(src, dst) {
                 Ok(()) => {
+                    self.p.track.end(src, Fate::Done, "");
                     self.steps.push(Step::Moved { from: src.into(), to: dst.into() });
                     return Ok(());
                 }
@@ -169,8 +197,11 @@ impl<'a> Cx<'a> {
             while let Some(f) = plan.files.get(next.fetch_add(1, Relaxed)) {
                 match copy_one(f, p, j) {
                     Err(e) if cut(&e) => break,
-                    Err(e) => errors.lock().unwrap().push((f.src.clone(), e)),
-                    Ok(()) => {}
+                    Err(e) => {
+                        p.track.end(&f.src, Fate::Failed, &explain(&e));
+                        errors.lock().unwrap().push((f.src.clone(), e));
+                    }
+                    Ok(()) => p.track.end(&f.src, Fate::Done, ""),
                 }
             }
         };
@@ -216,7 +247,7 @@ impl<'a> Cx<'a> {
             let same = fs::symlink_metadata(&f.src).is_ok_and(|m| m.len() == f.meta.len() && m.modified().ok() == f.meta.modified().ok());
             if !same {
                 left = true;
-                self.errors.push(format!("{}: cambió mientras se copiaba y no se ha borrado", f.src.display()));
+                self.wrong(&f.src, "cambió mientras se copiaba y no se ha borrado");
                 continue;
             }
             sys::writable(&f.src);
@@ -238,6 +269,17 @@ impl<'a> Cx<'a> {
     }
 
     pub fn resolve(&mut self, list: &[(Conflict, Choice)]) -> usize {
+        for (c, h) in list {
+            let deed = match (c.kind, *h) {
+                (_, Choice::Replace | Choice::Newer) => Deed::Replace,
+                (Kind::Copy, _) => Deed::Copy,
+                _ => Deed::Move,
+            };
+            // De una carpeta ya se han apuntado sus archivos.
+            if !c.src.is_dir() {
+                self.p.track.plan_to(deed, &c.src, 0);
+            }
+        }
         let size = |c: &Conflict| if c.kind == Kind::Copy || c.src.parent().map(disk::id) != c.dst.parent().map(disk::id) { tree_size(&c.src, self.p) } else { 0 };
         let far = |c: &Conflict| core_remote::is_remote(&c.src) || core_remote::is_remote(&c.dst);
         self.p.total.fetch_add(list.iter().filter(|(c, h)| *h != Choice::Skip && !far(c)).map(|(c, _)| size(c)).sum(), Relaxed);
@@ -248,9 +290,22 @@ impl<'a> Cx<'a> {
                 break;
             }
             match if far(c) { self.resolve_net(c, *h) } else { self.resolve_one(c, *h) } {
-                Ok(done) => ok += usize::from(done),
+                Ok(done) => {
+                    ok += usize::from(done);
+                    if !core_remote::arch::is_arch(&c.src) || !done {
+                        let why = match h {
+                            _ if done => "",
+                            Choice::Skip => "Se ha dejado el que había",
+                            _ => "El que había no es más antiguo",
+                        };
+                        self.p.track.close_all(&c.src, if done { Fate::Done } else { Fate::Skipped }, why);
+                    }
+                }
                 Err(e) if cut(&e) => break,
-                Err(e) => self.fail(&c.src, &e),
+                Err(e) => {
+                    self.p.track.close_all(&c.src, Fate::Failed, &explain(&e));
+                    self.fail(&c.src, &e);
+                }
             }
         }
         ok.saturating_sub(self.run_batch())
@@ -356,6 +411,7 @@ impl Plan {
 pub fn copy_one(f: &Piece, p: &Progress, j: &Journal) -> io::Result<()> {
     p.check()?;
     if f.meta.file_type().is_symlink() {
+        p.track.start(&f.src, 0);
         return sys::symlink(&fs::read_link(&f.src)?, &f.dst, &f.src);
     }
     let tmp = copy_temp(f, p, j)?;
@@ -364,6 +420,7 @@ pub fn copy_one(f: &Piece, p: &Progress, j: &Journal) -> io::Result<()> {
 
 /// Copia a un temporal junto al destino y devuelve su ruta.
 pub fn copy_temp(f: &Piece, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
+    p.track.start(&f.src, f.meta.len());
     if !f.meta.is_file() {
         return Err(io::Error::other("no es un archivo normal"));
     }
@@ -403,7 +460,11 @@ fn tree_size(p: &Path, prog: &Progress) -> u64 {
     }
     match fs::symlink_metadata(p) {
         Ok(m) if m.is_dir() => fs::read_dir(p).map_or(0, |d| d.flatten().map(|e| tree_size(&e.path(), prog)).sum()),
-        Ok(m) if m.is_file() => m.len(),
+        Ok(m) => {
+            let n = if m.is_file() { m.len() } else { 0 };
+            prog.track.plan(p, n);
+            n
+        }
         _ => 0,
     }
 }

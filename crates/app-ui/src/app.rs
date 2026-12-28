@@ -362,8 +362,8 @@ pub struct App {
     pub clash_all: bool,
     pub drop_menu: Option<DropMenu>,
     pub jobs_open: bool,
-    /// Una sincronizacion recien empezada: si dura, se enseña lo que lleva.
-    pub syncing: Option<Instant>,
+    /// Lo hecho desde que se abrio, y como va lo que se esta haciendo.
+    pub acts: crate::acts::Acts,
     pub shelf: Vec<PathBuf>,
     pub shelf_open: bool,
     /// Nadie la ha abierto a proposito: se cierra al vaciarse.
@@ -560,7 +560,7 @@ impl App {
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), unplugged: Vec::new(), asking: Vec::new(), tabs_all: false, net, phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
-            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, syncing: None, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
+            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
         };

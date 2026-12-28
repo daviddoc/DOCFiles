@@ -21,7 +21,7 @@ use crate::queue::parts;
 use crate::sys::{self, rename_new};
 use crate::transfer::{clean_name, cut, numbered, remove_own, temp_in, Cx};
 use crate::undo::{to_trash, Step};
-use crate::{valid_name, Choice, Conflict, Kind, Progress};
+use crate::{valid_name, Choice, Conflict, Fate, Kind, Progress};
 
 /// Las veces que se vuelve a intentar un archivo si se corta la conexion.
 const TRIES: u32 = 3;
@@ -129,6 +129,7 @@ impl Cx<'_> {
     /// Lo que habra que mover por la red.
     pub fn size_net(&mut self, kind: Kind, src: &Path, dest: &Path) -> u64 {
         if kind == Kind::Move && together(src, dest) {
+            self.p.track.plan(src, 0);
             return 0;
         }
         match self.look(src) {
@@ -141,6 +142,7 @@ impl Cx<'_> {
             return 0;
         }
         if !i.dir {
+            self.p.track.plan(p, i.size);
             return i.size;
         }
         self.kids(p).unwrap_or_default().iter().map(|k| self.weigh(&p.join(&k.name), k, false)).sum()
@@ -167,7 +169,7 @@ impl Cx<'_> {
         let Some(d) = self.look(&dst)? else {
             return match self.fresh_net(kind, src, &i, &dst) {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    self.conflicts.push(Conflict { kind, src: src.into(), dst });
+                    self.clash(kind, src, dst);
                     Ok(())
                 }
                 r => r,
@@ -177,7 +179,7 @@ impl Cx<'_> {
             return if kind == Kind::Move { Ok(()) } else { self.both_net(kind, src, &i, dir, n) };
         }
         if !(i.dir && d.dir) {
-            self.conflicts.push(Conflict { kind, src: src.into(), dst });
+            self.clash(kind, src, dst);
             return Ok(());
         }
         for k in self.kids(src)? {
@@ -226,6 +228,7 @@ impl Cx<'_> {
         if kind == Kind::Move && together(src, dst) {
             match self.rename_net(src, dst) {
                 Ok(()) => {
+                    self.p.track.end(src, Fate::Done, "");
                     self.steps.push(Step::Moved { from: src.into(), to: dst.into() });
                     return Ok(());
                 }
@@ -259,11 +262,11 @@ impl Cx<'_> {
         }
         // Un enlace a una carpeta puede dar vueltas sobre si misma.
         if item.dir && item.link && !top {
-            self.errors.push(format!("{}: es un enlace a una carpeta y no se ha copiado", src.display()));
+            self.wrong(src, "es un enlace a una carpeta y no se ha copiado");
             return Ok(());
         }
         if item.link && is_arch(src) {
-            self.errors.push(format!("{}: es un enlace y no se ha sacado", src.display()));
+            self.wrong(src, "es un enlace y no se ha sacado");
             return Ok(());
         }
         let dir = item.dir;
@@ -286,7 +289,11 @@ impl Cx<'_> {
         let before = self.errors.len();
         if let Err(e) = self.copy_net(&b.plan, true, &b.tops) {
             if !cut(&e) {
-                self.errors.push(crate::explain(&e));
+                let why = crate::explain(&e);
+                b.plan.files.iter().for_each(|f| {
+                    self.p.track.close(&f.src, Fate::Failed, &why);
+                });
+                self.errors.push(why);
             }
         }
         (self.errors.len() - before).min(b.tops.len())
@@ -316,8 +323,11 @@ impl Cx<'_> {
             while let Some(&f) = files.get(next.fetch_add(1, Relaxed)) {
                 match temp_net(f, p, j).and_then(|t| place(&t, &f.dst, false)) {
                     Err(e) if cut(&e) => break,
-                    Err(e) => errors.lock().unwrap().push((f, e)),
-                    Ok(()) => {}
+                    Err(e) => {
+                        p.track.end(&f.src, Fate::Failed, &crate::explain(&e));
+                        errors.lock().unwrap().push((f, e));
+                    }
+                    Ok(()) => p.track.end(&f.src, Fate::Done, ""),
                 }
             }
         };
@@ -373,7 +383,7 @@ impl Cx<'_> {
         for f in &plan.files {
             let now = self.look(&f.src)?;
             if !now.is_some_and(|i| i.size == f.item.size && i.modified == f.item.modified) {
-                self.errors.push(format!("{}: cambió mientras se copiaba y no se ha borrado", f.src.display()));
+                self.wrong(&f.src, "cambió mientras se copiaba y no se ha borrado");
                 continue;
             }
             let r = if is_remote(&f.src) {
@@ -614,13 +624,14 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
                 return place(t, &f.dst, false);
             }
             self.p.total.fetch_add(f.item.size, Relaxed);
-            let r = temp_net(&One { sync: false, src: t.clone(), dst: f.dst.clone(), item: f.item.clone() }, self.p, self.j).and_then(|t| place(&t, &f.dst, false));
+            let r = temp_of(&One { sync: false, src: t.clone(), dst: f.dst.clone(), item: f.item.clone() }, self.p, self.j).and_then(|t| place(&t, &f.dst, false));
             remove_own(t);
             r
         }
     }
     impl arch::Out for Pull<'_, '_> {
         fn open(&self, n: usize) -> io::Result<File> {
+            self.p.track.start(&self.files[n].src, self.files[n].item.size);
             self.j.temp(&self.temps[n], self.files[n].item.size);
             self.seen[n].lock().unwrap().reset();
             File::create(&self.temps[n])
@@ -634,8 +645,11 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
             Ok(())
         }
         fn done(&self, n: usize, r: io::Result<File>) {
-            if let Err(e) = r.and_then(|w| self.land(n, w)) {
+            if let Err(e) = r.and_then(|w| self.land(n, w)).inspect(|()| self.p.track.end(&self.files[n].src, Fate::Done, "")) {
                 remove_own(&self.temps[n]);
+                if !cut(&e) {
+                    self.p.track.end(&self.files[n].src, Fate::Failed, &crate::explain(&e));
+                }
                 self.errors.lock().unwrap().push((self.files[n], e));
             }
         }
@@ -664,6 +678,11 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
 
 /// Copia un archivo a un temporal junto al destino y devuelve su ruta. En un telefono, directamente al destino.
 pub fn temp_net(f: &One, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
+    p.track.start(&f.src, f.item.size);
+    temp_of(f, p, j)
+}
+/// Lo mismo, sin apuntarlo.
+fn temp_of(f: &One, p: &Progress, j: &Journal) -> io::Result<PathBuf> {
     p.check()?;
     let t = if phone(&f.dst) { f.dst.clone() } else { temp_in(f.dst.parent().ok_or(io::ErrorKind::InvalidInput)?) };
     j.temp(&t, f.item.size);
@@ -805,7 +824,9 @@ mod tests {
 
     fn run(q: &Queue, rx: &Receiver<Done>, t: Task) -> Done {
         q.add(t);
-        rx.recv_timeout(Duration::from_secs(60)).unwrap()
+        let d = rx.recv_timeout(Duration::from_secs(60)).unwrap();
+        crate::track::squares(&d);
+        d
     }
     fn names(d: &Path) -> Vec<String> {
         let mut v: Vec<String> = if is_remote(d) { remote::list(d).unwrap().into_iter().map(|i| i.name).collect() } else { fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect() };

@@ -236,8 +236,8 @@ impl App {
             .filter(|o| o.act != Act::Nothing && (remove || o.act != Act::Remove))
             .collect();
         if !ops.is_empty() {
-            self.queue.add(Task::Sync { from: c.from().into(), to: c.to().into(), ops });
-            self.syncing = Some(std::time::Instant::now());
+            let id = self.queue.send(Task::Sync { from: c.from().into(), to: c.to().into(), ops });
+            self.act_show(id);
         }
     }
 

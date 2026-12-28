@@ -162,6 +162,7 @@ impl App {
             Action::RenameMany => self.rename_many(None),
             Action::Compare => self.compare(),
             Action::Dupes => self.dupes(),
+            Action::Activity => self.acts_toggle(),
             Action::New => {
                 let c = self.tab().col();
                 self.input = Some(Input { col: c.id, place: c.dir.clone(), from: None, dir: false, text: String::new(), fresh: true });

@@ -2,6 +2,7 @@
 //! DOCFiles: columnas, pestanas, uno o dos paneles, y operaciones con cola, papelera y marcha atras.
 
 mod about;
+mod acts;
 mod app;
 mod bar;
 mod beside;

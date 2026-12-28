@@ -17,7 +17,7 @@ use crate::compare::{join, ours, side, Side};
 use crate::mirror::{same, MOVED};
 use crate::transfer::{cut, Cx};
 use crate::undo::{remove_tree, to_trash};
-use crate::{disk, explain, no_trash, Progress};
+use crate::{disk, explain, no_trash, Deed, Fate, Progress};
 
 /// Lo que se lee de cada punta para descartar pronto. Uno que cabe en las dos se lee entero.
 const TIP: u64 = 32 << 10;
@@ -321,14 +321,19 @@ impl Cx<'_> {
     /// Quita las copias que sobran. A la papelera si la hay.
     pub fn spare(&mut self, v: &[Spare]) -> usize {
         self.p.total.fetch_add(v.iter().map(|g| g.1.len() as u64).sum(), Relaxed);
+        v.iter().flat_map(|g| &g.1).for_each(|(p, s)| self.p.track.plan_to(Deed::Remove, p, s.size));
         let mut ok = 0;
         for (keep, drop) in v {
             for (d, then) in drop {
                 if self.p.check().is_err() {
                     return ok;
                 }
+                self.p.track.start(d, then.size);
                 match self.spare_one(keep, d, then) {
-                    Ok(()) => ok += 1,
+                    Ok(()) => {
+                        ok += 1;
+                        self.p.track.end(d, Fate::Done, "");
+                    }
                     Err(e) => self.fail(d, &e),
                 }
                 self.p.done.fetch_add(1, Relaxed);

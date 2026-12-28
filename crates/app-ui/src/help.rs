@@ -17,10 +17,7 @@ const TEXT_Z: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ayuda"));
 macro_rules! shots {
     ($($n:literal),*) => { [$(($n, include_bytes!(concat!("../../../docs/ayuda/", $n, ".webp")) as &[u8])),*] };
 }
-pub const SHOTS: [(&str, &[u8]); 12] = shots!("barra", "bloque", "buscar", "comparar", "comprimido", "conectar", "guardar", "iconos", "programas", "propiedades", "script", "ventana");
-
-/// Las acciones con atajo que solo hay en el otro sistema, y que la ayuda nombra igual.
-const OTHER: [(&str, &str); 1] = [("ir_desde_cuadro", "Ctrl+G")];
+pub const SHOTS: [(&str, &[u8]); 13] = shots!("barra", "bloque", "buscar", "comparar", "comprimido", "conectar", "guardar", "iconos", "informe", "programas", "propiedades", "script", "ventana");
 
 /// Un apartado.
 struct Part {
@@ -108,7 +105,7 @@ fn spans(t: &str, cfg: &Config, titles: &[String]) -> Vec<Span> {
             "{{" => match ACTIONS.iter().find(|a| a.1 == inner) {
                 Some(a) => out.extend(keys(cfg, a.0)),
                 // Una del otro sistema: el de fabrica.
-                None => out.extend(OTHER.iter().find(|o| o.0 == inner).map(|o| code(format!(" {} ", o.1)))),
+                None => {}
             },
             _ => {
                 put("ira ", bold, &mut out);
@@ -597,10 +594,10 @@ mod tests {
                 }
             }
         }
-        // Ninguna accion sin nombre: las que no esten aqui son del otro sistema.
+        // Ninguna accion sin nombre: todas las hay en los dos sistemas.
         let src = text();
         for id in src.split("{{").skip(1).filter_map(|t| t.split_once("}}")).map(|t| t.0) {
-            assert!(ACTIONS.iter().any(|a| a.1 == id) || OTHER.iter().any(|o| o.0 == id), "{id}");
+            assert!(ACTIONS.iter().any(|a| a.1 == id), "{id}");
         }
         // Lo que se abre segun lo que se este haciendo.
         for t in ["Cómo funciona", "Comparar dos carpetas", "Conectar", "Tus scripts", "La barra de botones", "Los ajustes", "Buscar en las subcarpetas", "Buscar en otro sitio", "Ir a lo que más usas", "El visor rápido", "Propiedades"] {

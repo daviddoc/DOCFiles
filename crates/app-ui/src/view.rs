@@ -242,8 +242,13 @@ impl App {
             self.bar_box(ui, main);
             self.connect_box(ui, main);
             self.bulk_box(ui, main);
-            self.compare_box(ui, main);
-            self.dupes_box(ui, main);
+            // El informe va encima de los duplicados, que esperan debajo: el teclado solo puede ser de uno.
+            if self.acts.show.is_some() {
+                self.report_box(ui, main);
+            } else {
+                self.compare_box(ui, main);
+                self.dupes_box(ui, main);
+            }
             self.menu_box(ui);
             self.confirm_box(ui, main);
         }
@@ -651,20 +656,25 @@ impl App {
             p.rect_filled(bar.with_max_x(bar.left() + bar.width() * (done as f32 / total.max(1) as f32).min(1.0)), 0.0, self.cfg.accent);
             let paused = jobs.iter().any(|j| j.progress.pause.load(Relaxed));
             let rate = self.speed.values().map(|s| s.rate).sum::<f64>();
-            let what = match &jobs[..] {
-                [j] => {
-                    let t: String = j.title.chars().take(44).collect();
-                    if t.len() < j.title.len() { format!("{}…", t.trim_end()) } else { t }
-                }
-                v => plural(v.len(), "trabajo", "trabajos"),
+            // Lo que se esta haciendo ahora mismo, y si hay varios, cuantos.
+            let short = |t: &str| {
+                let s: String = t.chars().take(44).collect();
+                if s.len() < t.len() { format!("{}…", s.trim_end()) } else { s }
+            };
+            let now = jobs.iter().filter(|j| !j.waiting).find_map(|j| j.progress.track.look().now.as_ref().map(|n| short(&name_of(&n.0))));
+            let what = match (&jobs[..], now) {
+                ([_], Some(n)) => n,
+                ([j], None) => short(&j.title),
+                (v, Some(n)) => format!("{}   {n}", plural(v.len(), "trabajo", "trabajos")),
+                (v, None) => plural(v.len(), "trabajo", "trabajos"),
             };
             let what = if total > 0 { format!("{what}   {:.0} %", (done as f64 / total as f64).min(1.0) * 100.0) } else { what };
             let s = format!("{what}{}", if paused { ", en pausa".into() } else if rate > 0.0 { format!(", {}/s", size(rate as u64)) } else { String::new() });
             let g = p.text(pos2(bar.left() - 10.0, y), Align2::RIGHT_CENTER, s, sans(12.5), *TEXT);
             right = g.left() - 14.0;
-            let b = ui.interact(r.with_min_x(right), ui.scope_id().with("trabajos"), Sense::click()).on_hover_text("Ver, pausar o cancelar");
+            let b = ui.interact(r.with_min_x(right), ui.scope_id().with("trabajos"), Sense::click()).on_hover_text(format!("{}\nPulsa para ver cada elemento, pausar o cancelar", jobs.iter().map(|j| j.title.as_str()).take(6).collect::<Vec<_>>().join("\n")));
             if b.clicked() {
-                self.jobs_open ^= true;
+                self.acts_toggle();
             }
         } else {
             // El tamaño de los iconos, como en Dolphin.
@@ -691,6 +701,22 @@ impl App {
             }
             let g = p.text(pos2(right, y), Align2::RIGHT_CENTER, s, sans(12.5), *DIM);
             right = g.left() - 14.0;
+            if let Some((t, color, id)) = self.act_note() {
+                let g = p.layout_no_wrap(t, sans(12.5), color);
+                let b = Rect::from_min_max(pos2(right - g.size().x - 12.0, r.top() + 2.0), pos2(right, r.bottom() - 1.0));
+                let hit = ui.interact(b, ui.scope_id().with("actividad"), Sense::click()).on_hover_text(if id.is_some() { "Cómo ha ido cada elemento" } else { "Lo que has copiado, movido y sincronizado desde que abriste DOCFiles" });
+                if hit.hovered() || self.jobs_open {
+                    p.rect_filled(b, 0.0, *HOVER);
+                }
+                p.galley(b.center() - g.size() / 2.0, g, color);
+                if hit.clicked() {
+                    match id {
+                        Some(id) => self.act_show(id),
+                        None => self.acts_toggle(),
+                    }
+                }
+                right = b.left() - 8.0;
+            }
         }
         right = self.update_bar(ui, r, right);
         let (_, cut) = line(&p, pos2(r.left() + 12.0, y), &self.status, sans(12.5), *DIM, right - r.left() - 12.0);
