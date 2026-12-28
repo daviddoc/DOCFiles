@@ -30,7 +30,7 @@ function Vivo { Get-Process docfiles -ErrorAction SilentlyContinue | Where-Objec
 function Suma($f) { (Get-FileHash $f).Hash }
 function Listo { $w = [Diagnostics.Stopwatch]::StartNew(); while (-not (Vivo) -and $w.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 300 }; Start-Sleep 6 }
 # Ajustes, y desde el final hasta la fila de actualizar.
-function Actualizar { Pulsar '^,'; Pulsar '{END}{UP 6}'; Foto; Pulsar '{ENTER}' 1; Pulsar '{ESC}' 6 }
+function Actualizar { Pulsar '^,'; Pulsar '{END}{UP 7}'; Foto; Pulsar '{ENTER}' 1; Pulsar '{ESC}' 6 }
 
 $vieja = Suma "$d\docfiles.exe"; $nueva = Suma "$v\docfiles.exe"; $lista = "$v\DOCFiles-windows-x64.json"; $json = Get-Content $lista -Raw
 Start-Process "$d\docfiles.exe" "$pwd\docs"; Listo
