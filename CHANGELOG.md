@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.20.0] - 2026-12-28
+
 ### Nuevas funcionalidades
 
 - **Agrupar por fecha solo los archivos**: en el botón derecho, «Agrupar por fecha», «Solo archivos». Las carpetas van juntas en su propio grupo: delante si en los ajustes van primero, y si no, al final. Cada carpeta lo recuerda.
