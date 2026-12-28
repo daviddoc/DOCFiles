@@ -69,7 +69,7 @@ mod sys {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::UI::Shell::{ITaskbarList3, TaskbarList, TBPF_ERROR, TBPF_INDETERMINATE, TBPF_NOPROGRESS, TBPF_NORMAL, TBPF_PAUSED};
-    use windows::Win32::UI::WindowsAndMessaging::{FlashWindowEx, GetForegroundWindow, FLASHWINFO, FLASHW_STOP, FLASHW_TRAY};
+    use windows::Win32::UI::WindowsAndMessaging::{FlashWindowEx, GetForegroundWindow, FLASHWINFO, FLASHW_TRAY};
 
     use super::Show;
 
@@ -109,9 +109,9 @@ mod sys {
                     }
                     let _ = l.SetProgressState(h, state);
                 }
-                if s.call != std::mem::replace(&mut self.call, s.call) {
-                    // Parpadea tres veces y se queda marcado hasta que se vuelva a la ventana.
-                    let i = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: h, dwFlags: if s.call { FLASHW_TRAY } else { FLASHW_STOP }, uCount: 3, dwTimeout: 0 };
+                if !std::mem::replace(&mut self.call, s.call) && s.call {
+                    // Parpadea tres veces y se queda marcado. Al volver a la ventana lo quita Windows: pidiendo que pare, lo pone otra vez al minimizar.
+                    let i = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: h, dwFlags: FLASHW_TRAY, uCount: 3, dwTimeout: 0 };
                     let _ = FlashWindowEx(&i);
                 }
             }
