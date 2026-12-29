@@ -26,6 +26,7 @@ impl App {
             favoritos: if self.marks_set { Vec::new() } else { self.saved.favoritos.clone() },
             lugares: self.marks_set.then(|| self.marks.clone()),
             ajustes: self.prefs.clone(),
+            comprimir: self.packing.clone(),
             servidores: self.servers.clone(),
             bandeja: self.shelf.clone(),
             bandeja_abierta: self.shelf_open,

@@ -31,6 +31,7 @@ modo_vim = false
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Action {
+    Pack,
     Unpack,
     UnpackTo,
     Test,
@@ -186,6 +187,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::MenuItems, "elementos_menu", "", "Elementos del menú contextual"),
     (Action::Scripts, "scripts", "", "Tus scripts del menú contextual"),
     (Action::Props, "propiedades", "Alt+Enter", "Propiedades"),
+    (Action::Pack, "comprimir", "", "Comprimir…"),
     (Action::Unpack, "extraer_aqui", "", "Extraer el comprimido aquí"),
     (Action::UnpackTo, "extraer_en", "", "Extraer el comprimido en…"),
     (Action::Test, "comprobar_comprimido", "", "Comprobar el comprimido"),
@@ -596,6 +598,8 @@ pub struct Session {
     /// Se abrio al añadir algo, y se cierra cuando no quede nada.
     pub bandeja_sola: bool,
     pub ajustes: Prefs,
+    /// Lo ultimo elegido al comprimir.
+    pub comprimir: crate::packing::Packing,
     /// Con que se ha abierto cada tipo de archivo desde «Abrir con».
     pub programas: Vec<Use>,
     /// La vista elegida en cada carpeta.
@@ -670,7 +674,7 @@ pub struct TabSession {
 
 impl Default for Session {
     fn default() -> Self {
-        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, bandeja_sola: false, ajustes: Prefs::default(), programas: Vec::new(), vistas: Vec::new(), paneles: Vec::new() }
+        Self { ocultos: false, orden: "nombre".into(), descendente: false, carpetas_primero: true, buscador_carpetas_primero: false, comprobar_copias: false, vista_previa: true, ancho_columna: 280.0, proporcion: 0.5, foco: 0, favoritos: Vec::new(), lugares: None, servidores: Vec::new(), bandeja: Vec::new(), bandeja_abierta: false, bandeja_sola: false, ajustes: Prefs::default(), comprimir: Default::default(), programas: Vec::new(), vistas: Vec::new(), paneles: Vec::new() }
     }
 }
 

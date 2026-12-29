@@ -65,6 +65,7 @@ fn title(t: &Task) -> String {
         Task::Props { items, .. } => format!("Cambiar las propiedades de {}", n(items)),
         Task::Extract { archives, dest } => format!("Extraer {} en {}", if archives.len() == 1 { n(archives) } else { plural(archives.len(), "comprimido", "comprimidos") }, dest.display()),
         Task::Test(v) => format!("Comprobar {}", n(v)),
+        Task::Pack { items, name, how, .. } => format!("Comprimir {} en «{name}{}»", n(items), how.ext()),
         Task::Undo { title, .. } => format!("Deshacer: {title}"),
     }
 }
@@ -101,6 +102,7 @@ impl Queue {
             Task::Fetch(p) => disks.extend(disk::server(p)),
             Task::Extract { archives, dest } => disks.extend(archives.iter().map(|a| disk::id(a)).chain([disk::id(dest)])),
             Task::Test(v) => disks.extend(v.iter().map(|a| disk::id(a))),
+            Task::Pack { items, dir, .. } => disks.extend(items.iter().map(|a| disk::id(a)).chain([disk::id(dir)])),
             _ => {}
         }
         // Una transferencia por la red no ocupa el disco: que no retrase lo que se haga en el mientras.
@@ -115,7 +117,7 @@ impl Queue {
             disks = net;
         }
         let what = match &task {
-            Task::Transfer { .. } | Task::Resolve(_) | Task::Extract { .. } => What::Copy,
+            Task::Transfer { .. } | Task::Resolve(_) | Task::Extract { .. } | Task::Pack { .. } => What::Copy,
             Task::Sync { from, to, .. } => What::Sync { from: from.clone(), to: to.clone() },
             Task::Spare(_) => What::Spare,
             _ => What::Other,
@@ -181,7 +183,7 @@ fn pump(inner: &Arc<Mutex<Inner>>, finished: &Arc<dyn Fn(Done) + Send + Sync>, d
 }
 
 fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
-    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Out(_) | Task::Sync { .. } | Task::Undo { .. } | Task::Extract { .. });
+    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Out(_) | Task::Sync { .. } | Task::Undo { .. } | Task::Extract { .. } | Task::Pack { .. });
     let j = if long { Journal::start(dir, info.id, &info.title) } else { Journal::none() };
     let mut cx = Cx::new(&info.progress, &j);
     let mut d = Done { id: info.id, what: info.what.clone(), progress: info.progress.clone(), title: info.title.clone(), ..Default::default() };
@@ -208,6 +210,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
         Task::Resolve(v) => d.ok = cx.resolve(&v),
         Task::Extract { archives, dest } => cx.unpack(&archives, &dest, &mut d),
         Task::Test(v) => cx.test(&v, &mut d),
+        Task::Pack { items, dir, name, how, check } => cx.pack(&items, &dir, &name, &how, check, &mut d),
         Task::Sync { from, to, mut ops } => {
             d.ok = cx.mirror(&ops, &to);
             ops.retain(|o| cx.p.track.fate(mirror::key(o)) != Some(Fate::Done));

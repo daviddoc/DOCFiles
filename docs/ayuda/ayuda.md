@@ -667,7 +667,18 @@ Valen `.part1.rar`, `.rar` con `.r00`, `.zip` con `.z01`, `.7z.001` y `.zip.001`
 Si algo no sale y tienes 7-Zip instalado, el menú ofrece **Extraer aquí con 7-Zip**.
 
 ## Comprimir
-DOCFiles todavía no comprime. Desde el menú del botón derecho puedes usar Ark en Linux, o 7-Zip y los demás en «Más opciones de Windows».
+@ comprimir
+Botón derecho sobre lo elegido, **Comprimir…**. Eliges el nombre, la carpeta y:
+
+- **Formato**: **ZIP** se abre en cualquier equipo; **7Z** suele ocupar menos, pero tarda más; **TAR.GZ** es el habitual en Linux. Un RAR no se puede crear.
+- **Nivel**: de «Sin comprimir» a «Máximo». En un ZIP, los vídeos, fotos y demás que ya van comprimidos se guardan tal cual, que es mucho más rápido.
+- **Partir** en volúmenes de 25 MB, 100 MB, 1 GB, 4 GB o el tamaño que quieras. Para extraerlos hacen falta todos. Solo en ZIP y 7Z.
+- **Contraseña**, en ZIP y 7Z. El 7Z oculta también los nombres de los archivos; en el ZIP se siguen viendo. El Explorador de Windows no abre un ZIP con esta contraseña: hace falta 7-Zip o DOCFiles. Si la olvidas, no hay forma de recuperarla.
+- **Comprobar al terminar**: lo lee entero para asegurarse de que se puede extraer.
+
+Nunca pisa otro archivo: si el nombre está cogido, le pone un número. Si cancelas, no queda nada a medias. Recuerda lo último que elegiste, menos la contraseña.
+
+En Linux, si tienes Ark, siguen saliendo sus opciones como «Comprimir con Ark» y «Extraer con Ark». Se quitan en los ajustes, «Elementos del menú contextual».
 
 # Abrir, menú y scripts
 
@@ -692,7 +703,7 @@ También sale con la tecla [[Menú]]. Se maneja con las flechas, [[Intro]] y [[E
 {menu}
 
 ## Lo que añaden otros programas
-- **Linux:** los menús instalados para Dolphin, con sus mismas condiciones, y «Comprimir» y «Extraer» si está Ark.
+- **Linux:** los menús instalados para Dolphin, con sus mismas condiciones, y «Comprimir con Ark» y «Extraer con Ark» si lo tienes.
 - **Windows:** en «Más opciones de Windows», al final: 7-Zip, compartir, versiones anteriores, propiedades… Tarda un momento en salir. Las que un programa haya hecho solo para el menú nuevo de Windows 11 pueden faltar.
 
 Todas se pueden quitar en los ajustes. Las de Windows aparecen en esa lista después de haberlas visto una vez.

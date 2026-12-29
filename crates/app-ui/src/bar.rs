@@ -26,6 +26,7 @@ pub fn tool(a: Action) -> Tool {
         NewTab | Reopen | CloneTab | InTab | NewWindow => Tool::Tab,
         CloseTab | Delete => Tool::Delete,
         Invert => Tool::Invert,
+        Pack => Tool::Shelf,
         Unpack | UnpackTo => Tool::Paste,
         Test => Tool::Compare,
         Days | DaysFiles => Tool::Days,

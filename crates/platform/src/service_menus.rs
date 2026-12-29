@@ -143,13 +143,13 @@ pub fn ark(archives: bool) -> Vec<Service> {
     };
     let mut v = Vec::new();
     if archives {
-        v.push(one("ark_extraer", "Extraer", "Aquí", "archive-extract", "ark --batch --autodestination %F"));
-        v.push(one("ark_extraer", "Extraer", "Aquí, en su propia carpeta", "archive-extract", "ark --batch --autodestination --autosubfolder %F"));
-        v.push(one("ark_extraer", "Extraer", "Elegir dónde…", "archive-extract", "ark --batch --autodestination --dialog %F"));
+        v.push(one("ark_extraer", "Extraer con Ark", "Aquí", "archive-extract", "ark --batch --autodestination %F"));
+        v.push(one("ark_extraer", "Extraer con Ark", "Aquí, en su propia carpeta", "archive-extract", "ark --batch --autodestination --autosubfolder %F"));
+        v.push(one("ark_extraer", "Extraer con Ark", "Elegir dónde…", "archive-extract", "ark --batch --autodestination --dialog %F"));
     }
-    v.push(one("ark_comprimir", "Comprimir", "En un ZIP, aquí", "archive-insert", "ark --add --changetofirstpath --autofilename zip %F"));
-    v.push(one("ark_comprimir", "Comprimir", "En un TAR.GZ, aquí", "archive-insert", "ark --add --changetofirstpath --autofilename tar.gz %F"));
-    v.push(one("ark_comprimir", "Comprimir", "Con otras opciones…", "archive-insert", "ark --add --changetofirstpath --dialog %F"));
+    v.push(one("ark_comprimir", "Comprimir con Ark", "En un ZIP, aquí", "archive-insert", "ark --add --changetofirstpath --autofilename zip %F"));
+    v.push(one("ark_comprimir", "Comprimir con Ark", "En un TAR.GZ, aquí", "archive-insert", "ark --add --changetofirstpath --autofilename tar.gz %F"));
+    v.push(one("ark_comprimir", "Comprimir con Ark", "Con otras opciones…", "archive-insert", "ark --add --changetofirstpath --dialog %F"));
     v
 }
 

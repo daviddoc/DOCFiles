@@ -172,6 +172,10 @@ impl App {
                     self.queue.add(Task::Trash(v));
                 }
             }
+            Action::Pack => {
+                let v = self.tab().col().selected();
+                self.pack_ask(v);
+            }
             Action::Unpack | Action::UnpackTo | Action::Test => {
                 let v = self.tab().col().selected();
                 let v = self.archives_of(&v);
@@ -540,6 +544,8 @@ impl App {
             }
             Cmd::UnpackHere(v) => self.unpack_here(v),
             Cmd::UnpackSeven(v) => self.unpack_seven(v),
+            Cmd::PackAsk(v) => self.pack_ask(v),
+            Cmd::PackGo => self.pack_go(),
             Cmd::UnpackAsk(v) => self.unpack_ask(v),
             Cmd::UnpackTo => self.unpack_named(),
             Cmd::TestArchives(v) => {

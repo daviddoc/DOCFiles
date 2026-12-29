@@ -260,8 +260,11 @@ impl App {
             (_, _, 0) => name.to_string(),
             _ => {
                 let mut s = format!("Hecho: {name}");
+                if d.volumes > 1 {
+                    s += &format!(", en {} volúmenes", d.volumes);
+                }
                 // Con poco, la velocidad no dice nada.
-                if d.bytes >= 5 << 20 && d.checked == 0 && d.secs > 0.0 {
+                if d.bytes >= 5 << 20 && d.volumes == 0 && d.checked == 0 && d.secs > 0.0 {
                     s += &format!(" ({} a {}/s)", crate::view::size(d.bytes), crate::view::size((d.bytes as f64 / d.secs) as u64));
                 } else if d.checked > 0 {
                     s += &format!(" ({})", plural(d.checked as usize, "copia comprobada", "copias comprobadas"));

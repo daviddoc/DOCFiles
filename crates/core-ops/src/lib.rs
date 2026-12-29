@@ -10,6 +10,7 @@ mod compare;
 mod journal;
 mod mirror;
 mod net;
+mod pack;
 mod props;
 mod queue;
 mod rename;
@@ -83,6 +84,8 @@ pub enum Task {
     Undo { title: String, steps: Vec<Step> },
     /// Comprimidos enteros a `dest`, cada uno en su carpeta.
     Extract { archives: Vec<PathBuf>, dest: PathBuf },
+    /// `items` en un comprimido nuevo de `dir`, llamado `name` y la extension que toque. `check`: leerlo entero al acabar.
+    Pack { items: Vec<PathBuf>, dir: PathBuf, name: String, how: core_remote::pack::How, check: bool },
     /// Leer comprimidos enteros sin escribir nada, para ver si estan bien.
     Test(Vec<PathBuf>),
 }
@@ -177,6 +180,8 @@ pub struct Done {
     pub open: Option<(PathBuf, PathBuf)>,
     /// Lo pedido con `Out`, y donde ha quedado.
     pub out: Option<(Vec<PathBuf>, Vec<PathBuf>)>,
+    /// En cuantos volumenes ha quedado lo comprimido.
+    pub volumes: usize,
     /// Donde se estaba extrayendo.
     pub dest: Option<std::path::PathBuf>,
     /// Un comprimido con contraseña, y lo que quedaba por hacer contando con el.

@@ -124,7 +124,7 @@ fn it(id: &'static str, r: Row) -> Row {
     Row { id: id.into(), icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
 }
 /// Los elementos: el identificador, que es lo que se guarda; el nombre; el icono, y si estan puestos mientras no se diga otra cosa.
-pub const ITEMS: [(&str, &str, Tool, bool); 36] = [
+pub const ITEMS: [(&str, &str, Tool, bool); 37] = [
     ("abrir", "Abrir", Tool::Open, true),
     ("ejecutar", if cfg!(windows) { "Ejecutar (solo en Linux)" } else { "Ejecutar" }, Tool::Run, true),
     ("ensenar", "Enseñar en su carpeta (en el buscador)", Tool::Show, true),
@@ -132,6 +132,7 @@ pub const ITEMS: [(&str, &str, Tool, bool); 36] = [
     ("otro_panel", "Abrir en el otro panel", Tool::Split, true),
     ("sistema", "Abrir con el programa del sistema", Tool::Show, true),
     ("con", "Abrir con", Tool::With, true),
+    ("comprimir", "Comprimir…", Tool::Shelf, true),
     ("extraer_aqui", "Extraer aquí", Tool::Paste, true),
     ("extraer_en", "Extraer en…", Tool::Paste, true),
     ("comprobar", "Comprobar el comprimido", Tool::Compare, true),
@@ -333,6 +334,12 @@ impl App {
             if local(&p) && crate::unpack::seven().is_some() {
                 v.push(it("extraer_7z", row("Extraer aquí con 7-Zip", vec![Cmd::UnpackSeven(packed)])));
             }
+        }
+        if !self.picking() && crate::packing::can(&paths) {
+            if zip.is_none() {
+                v.push(split());
+            }
+            v.push(it("comprimir", row("Comprimir…", vec![Cmd::PackAsk(paths.clone())])));
         }
         v.push(split());
         v.extend([("cortar", Action::Cut), ("copiar", Action::Copy), ("pegar", Action::Paste), ("deshacer", Action::Undo)].map(|(t, a)| self.act_row(t, a)));

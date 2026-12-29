@@ -861,3 +861,134 @@ fn extraer_y_comprobar_comprimidos() {
     let d = t.run(Task::Test(vec![t.at("siete.7z.003"), t.at("nuevo.part1.rar")]));
     assert_eq!((d.ok, d.errors.len()), (1, 1), "{:?}", d.errors);
 }
+
+/// Todas las combinaciones salen iguales a lo que se metio. Con DOCFILES_7Z, las mira tambien el 7-Zip de verdad.
+#[test]
+fn comprimir_y_volver_a_extraer() {
+    use core_remote::pack::{Format::*, How, Level::*};
+    let t = T::new();
+    let noise = |n: u32| (0..n).scan(7u32 + n, |s, _| { *s = s.wrapping_mul(1664525).wrapping_add(1013904223); Some((*s >> 24) as u8) }).collect::<Vec<u8>>();
+    t.put("cosas/uno.txt", &"hola que tal ".repeat(20_000));
+    t.put("cosas/vacio.txt", "");
+    t.put("cosas/ñandú y €/señal.md", "# título");
+    fs::create_dir_all(t.at("cosas/carpeta vacía")).unwrap();
+    fs::write(t.at("cosas/ruido.bin"), noise(300_000)).unwrap();
+    t.put(&format!("cosas/{}/{}.txt", "larga".repeat(20), "nombre".repeat(20)), "muy largo");
+    fs::write(t.at("suelto.bin"), noise(5_000)).unwrap();
+    t.age("cosas/uno.txt", 1_600_000_000);
+    fn tree(d: &Path, up: &str, v: &mut Vec<(String, Option<Vec<u8>>)>) {
+        for e in fs::read_dir(d).unwrap().flatten() {
+            let n = format!("{up}{}", e.file_name().to_string_lossy());
+            if e.path().is_dir() {
+                v.push((n.clone(), None));
+                tree(&e.path(), &format!("{n}/"), v);
+            } else {
+                v.push((n, Some(fs::read(e.path()).unwrap())));
+            }
+        }
+        v.sort();
+    }
+    let mut want = Vec::new();
+    tree(&t.at("cosas"), "cosas/", &mut want);
+    want.push(("cosas".into(), None));
+    want.push(("suelto.bin".into(), Some(fs::read(t.at("suelto.bin")).unwrap())));
+    want.sort();
+    let mut n = 0;
+    for format in [Zip, Seven, TarGz] {
+        for level in [Store, Fast, Normal, Max] {
+            for password in ["", "clave ñ 1"] {
+                for volume in [None, Some(70_000)] {
+                    if format == TarGz && (volume.is_some() || !password.is_empty()) {
+                        continue;
+                    }
+                    n += 1;
+                    let how = How { format, level, password: password.into(), volume };
+                    let what = format!("{format:?} {level:?} «{password}» {volume:?}");
+                    let d = t.run(Task::Pack { items: vec![t.at("cosas"), t.at("suelto.bin"), t.at("cosas/uno.txt")], dir: t.at("dst"), name: format!("j{n}"), how: how.clone(), check: true });
+                    assert_eq!((d.ok, d.errors), (1, Vec::new()), "{what}");
+                    let first = d.select.unwrap();
+                    assert_eq!(volume.is_some(), d.volumes > 1, "{what}");
+                    assert!(volume.is_none() || first.to_string_lossy().ends_with(&format!("{}.001", how.ext())));
+                    if let Some(v) = volume {
+                        assert!(t.ls("dst").iter().filter(|x| x.starts_with(&format!("j{n}."))).all(|x| t.at("dst").join(x).metadata().unwrap().len() <= v));
+                    }
+                    let out = format!("fuera/{n}");
+                    let d = t.run(Task::Extract { archives: vec![first.clone()], dest: t.at(&out) });
+                    assert_eq!((d.ok, d.errors), (1, Vec::new()), "{what}");
+                    let mut got = Vec::new();
+                    tree(&t.at(&format!("{out}/j{n}")), "", &mut got);
+                    assert!(got == want, "{what}: {:?}", got.iter().map(|g| (&g.0, g.1.as_ref().map(|x| x.len()))).collect::<Vec<_>>());
+                    let when = fs::metadata(t.at(&format!("{out}/j{n}/cosas/uno.txt"))).unwrap().modified().unwrap();
+                    assert_eq!(when, UNIX_EPOCH + Duration::from_secs(1_600_000_000), "{what}");
+                    if let (Ok(z), true) = (std::env::var("DOCFILES_7Z"), format != TarGz) {
+                        let r = std::process::Command::new(&z).args(["t", &format!("-p{password}")]).arg(&first).output().unwrap();
+                        assert!(r.status.success(), "7-Zip, {what}: {}", String::from_utf8_lossy(&r.stdout));
+                    }
+                }
+            }
+        }
+    }
+    // No quedan temporales, y deshacer se lleva el juego entero.
+    assert!(!t.ls("dst").iter().any(|n| n.starts_with(".docfiles")));
+}
+
+#[test]
+fn comprimir_sin_sustos() {
+    use core_remote::pack::{Format, How, Level};
+    let t = T::new();
+    t.put("a/x.txt", "uno");
+    t.put("b/x.txt", "dos");
+    t.put("dst/c.zip", "ya estaba");
+    let how = |volume| How { format: Format::Zip, level: Level::Store, password: String::new(), volume };
+    let go = |items: &[&str], volume| t.run(Task::Pack { items: items.iter().map(|i| t.at(i)).collect(), dir: t.at("dst"), name: "c".into(), how: how(volume), check: true });
+    // No pisa, y dos con el mismo nombre caben los dos.
+    let d = go(&["a/x.txt", "b/x.txt"], None);
+    assert_eq!((d.ok, d.select.clone()), (1, Some(t.at("dst/c (2).zip"))));
+    assert_eq!(t.read("dst/c.zip"), "ya estaba");
+    let e = t.run(Task::Extract { archives: vec![t.at("dst/c (2).zip")], dest: t.at("sale") });
+    assert_eq!(e.ok, 1);
+    assert_eq!(t.ls("sale/c (2)"), ["x (2).txt", "x.txt"]);
+    t.undo(&d);
+    assert_eq!(t.ls("dst"), ["c.zip"]);
+    // Con volumenes de sobra, uno solo y sin numero.
+    let d = go(&["a"], Some(1 << 20));
+    assert_eq!((d.volumes, d.select), (1, Some(t.at("dst/c (2).zip"))));
+    // Demasiados: se dice antes de empezar, y no queda nada.
+    t.put("gordo", &"x".repeat(5000));
+    let d = go(&["gordo"], Some(1));
+    assert_eq!((d.ok, d.errors.len()), (0, 1));
+    // Uno que no esta: el resto se comprime, y se dice.
+    let d = go(&["a", "no-esta"], None);
+    assert_eq!((d.ok, d.errors.len()), (1, 1));
+    assert_eq!(t.ls("dst"), ["c (2).zip", "c (3).zip", "c.zip"]);
+}
+
+#[test]
+fn cancelar_al_comprimir_no_deja_nada() {
+    use core_remote::pack::{Format, How, Level};
+    let t = T::new();
+    let f = File::create(t.at("grande")).unwrap();
+    f.set_len(3 << 30).unwrap();
+    for format in [Format::Zip, Format::Seven, Format::TarGz] {
+        t.q.add(Task::Pack { items: vec![t.at("grande")], dir: t.at("dst"), name: "g".into(), how: How { format, level: Level::Normal, password: String::new(), volume: Some(100_000_000) }, check: true });
+        std::thread::sleep(Duration::from_millis(400));
+        t.q.jobs().iter().for_each(|j| j.progress.cancel.store(true, Relaxed));
+        let d = t.rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert!(d.cancelled && d.ok == 0 && d.errors.is_empty(), "{format:?} {:?}", d.errors);
+        assert_eq!(t.ls("dst"), Vec::<String>::new(), "{format:?}");
+    }
+}
+
+/// Cuanto tarda con una carpeta de verdad: DOCFILES_MEDIR=/ruta cargo test --release -p core-ops medir_compresion -- --ignored --nocapture
+#[test]
+#[ignore]
+fn medir_compresion() {
+    use core_remote::pack::{Format::*, How, Level::*};
+    let (Some(from), t) = (std::env::var_os("DOCFILES_MEDIR").map(PathBuf::from), T::new()) else { return };
+    for (format, level) in [(Zip, Fast), (Zip, Normal), (Zip, Max), (Seven, Fast), (Seven, Normal), (Seven, Max), (TarGz, Normal)] {
+        t.q.add(Task::Pack { items: vec![from.clone()], dir: t.at("dst"), name: format!("{format:?}{level:?}"), how: How { format, level, password: String::new(), volume: None }, check: false });
+        let d = t.rx.recv_timeout(Duration::from_secs(900)).unwrap();
+        let size = fs::metadata(d.select.unwrap()).unwrap().len();
+        println!("{format:?} {level:?}: {:.1} s, {} MB de {} MB, {:.0} MB/s", d.secs, size >> 20, d.bytes >> 20, d.bytes as f64 / 1e6 / d.secs);
+    }
+}

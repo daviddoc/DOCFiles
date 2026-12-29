@@ -113,9 +113,10 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 `Intro`, doble clic o la flecha derecha entran en el archivo. Dentro se puede filtrar, buscar, ver con `Espacio`, y sacar cosas copiando y pegando o arrastrando, también a otros programas (hasta 300 MB cada vez; para más, sácalo a una carpeta).
 
 - Dentro, la pestaña y la ruta llevan el icono del comprimido, y la ruta, una línea ámbar y «Solo lectura».
-- Es de solo lectura: todavía no se puede meter, borrar ni cambiar nada dentro.
+- Dentro es de solo lectura: no se puede meter, borrar ni cambiar nada en uno que ya existe.
 - Con el botón derecho: «Extraer aquí», «Extraer en…» (también varios a la vez) y «Comprobar el comprimido», con progreso, pausa y cancelar.
 - Partidos en volúmenes: `.part1.rar`, `.rar` + `.r00`, `.zip` + `.z01`, `.7z.001` y `.zip.001`. Si falta uno, dice cuál.
+- «Comprimir…» en ZIP, 7Z o TAR.GZ: cuatro niveles, contraseña (AES-256) y volúmenes de cualquier tamaño, y comprobándolo al terminar. El RAR no se puede crear.
 - Con 7-Zip instalado, sale además «Extraer aquí con 7-Zip», por si algo no sale.
 - Si tiene contraseña, la pide, y la recuerda hasta cerrar el programa.
 - Los enlaces no se sacan, y lo que intente escribirse fuera de su carpeta no aparece.
@@ -221,7 +222,7 @@ En Linux, un programa se ejecuta al abrirlo, desde su carpeta. Si no tiene permi
 
 ### Lo que añaden otros programas
 
-- **Linux:** salen los menús que haya instalados para Dolphin, con sus mismas condiciones, y «Comprimir» y «Extraer» si está Ark. DOCFiles solo los lee.
+- **Linux:** salen los menús que haya instalados para Dolphin, con sus mismas condiciones, y «Comprimir con Ark» y «Extraer con Ark» si está instalado. DOCFiles solo los lee.
 - **Windows:** están en «Más opciones de Windows», al final del menú: 7-Zip, compartir, versiones anteriores, propiedades… Se le piden al sistema al abrir ese submenú, así que tarda un momento. Las que un programa haya hecho solo para el menú nuevo de Windows 11 pueden no salir.
 
 Todas se pueden quitar en los ajustes, «Elementos del menú contextual». Las de Windows aparecen en esa lista después de haberlas visto una vez. No salen con archivos de un servidor ni de dentro de un comprimido.

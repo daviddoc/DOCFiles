@@ -11,6 +11,7 @@ mod cache;
 mod ftp;
 pub mod guard;
 pub mod near;
+pub mod pack;
 pub mod phone;
 mod pool;
 mod secret;

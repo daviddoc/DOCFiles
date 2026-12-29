@@ -6,10 +6,15 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ### Nuevas funcionalidades
 
+- **Comprimir** en ZIP, 7Z o TAR.GZ, en el botón derecho: con nivel, contraseña (en el 7Z oculta también los nombres), volúmenes del tamaño que quieras y comprobación al terminar.
 - **Extraer sin otro programa**: «Extraer aquí» y «Extraer en…» en el botón derecho, también de varios a la vez, con progreso, pausa y cancelar, y pidiendo la contraseña si hace falta.
 - **Comprobar un comprimido** sin sacar nada de él.
 - **Todos los volúmenes**: `.part1.rar`, `.rar` + `.r00`, `.zip` + `.z01`, `.7z.001` y `.zip.001`, abriendo desde cualquiera. Si falta uno, dice cuál.
 - Si tienes 7-Zip instalado, **«Extraer aquí con 7-Zip»** como alternativa.
+
+### Mejoras
+
+- Las opciones de Ark se llaman ahora «Extraer con Ark» y «Comprimir con Ark».
 
 ### Correcciones
 

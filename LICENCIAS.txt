@@ -27,6 +27,7 @@ enumera aquí con sus licencias. Donde se puede elegir entre varias, valen todas
   block-buffer 0.10.4: MIT OR Apache-2.0
   block-buffer 0.12.3: MIT OR Apache-2.0
   block-padding 0.3.3: MIT OR Apache-2.0
+  block-padding 0.4.2: MIT OR Apache-2.0
   bumpalo 3.20.4: MIT OR Apache-2.0
   bytemuck 1.25.2: Zlib OR Apache-2.0 OR MIT
   byteorder 1.5.1: Unlicense OR MIT
@@ -37,6 +38,7 @@ enumera aquí con sus licencias. Donde se puede elegir entre varias, valen todas
   calloop 0.13.0: MIT
   calloop-wayland-source 0.3.0: MIT
   cbc 0.1.2: MIT OR Apache-2.0
+  cbc 0.2.1: MIT OR Apache-2.0
   ccm 0.6.1: Apache-2.0 OR MIT
   cfb 0.17.0: MIT
   cff-parser 0.2.0: MIT OR Apache-2.0
@@ -160,6 +162,7 @@ enumera aquí con sus licencias. Donde se puede elegir entre varias, valen todas
   lz4rip-decode 0.11.8: MIT
   lz4rip-encode 0.10.27: MIT
   lzma-rust2 0.25.0: Apache-2.0
+  lzma-rust2 0.27.0: Apache-2.0
   md-5 0.10.6: MIT OR Apache-2.0
   md-5 0.11.0: MIT OR Apache-2.0
   md4 0.11.0: MIT OR Apache-2.0
@@ -232,6 +235,7 @@ enumera aquí con sus licencias. Donde se puede elegir entre varias, valen todas
   serde_core 1.0.230: MIT OR Apache-2.0
   serde_json 1.0.157: MIT OR Apache-2.0
   serde_spanned 1.1.3: MIT OR Apache-2.0
+  sevenz-rust2 0.30.0: Apache-2.0
   sha1 0.10.7: MIT OR Apache-2.0
   sha1 0.11.0: MIT OR Apache-2.0
   sha2 0.10.9: MIT OR Apache-2.0
@@ -348,7 +352,6 @@ enumera aquí con sus licencias. Donde se puede elegir entre varias, valen todas
   windows-strings 0.5.1: MIT OR Apache-2.0
   windows-sys 0.101.0: MIT OR Apache-2.0
   windows-sys 0.52.0: MIT OR Apache-2.0
-  windows-sys 0.59.0: MIT OR Apache-2.0
   windows-sys 0.61.2: MIT OR Apache-2.0
   windows-targets 0.52.6: MIT OR Apache-2.0
   windows-threading 0.2.1: MIT OR Apache-2.0
@@ -1051,8 +1054,8 @@ Apache License
 
 ====================================================================================================
 as-raw-xcb-connection, cmov, codepage, codespan-reporting, ctutils, encoding_rs, kurbo, lzma-rust2,
-nohash-hasher, peniko, polycool, rustls-platform-verifier, self_cell, siphasher, static_assertions,
-tinyvec, ureq, ureq-proto, x11rb, x11rb-protocol, zeroize, zune-core, zune-jpeg
+nohash-hasher, peniko, polycool, rustls-platform-verifier, self_cell, sevenz-rust2, siphasher,
+static_assertions, tinyvec, ureq, ureq-proto, x11rb, x11rb-protocol, zeroize, zune-core, zune-jpeg
 ====================================================================================================
 
 Apache License
@@ -2229,6 +2232,36 @@ license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
 at your option. All files in the project carrying such
 notice may not be copied, modified, or distributed except
 according to those terms.
+
+====================================================================================================
+block-buffer, block-padding, dbl
+====================================================================================================
+
+Copyright (c) 2018-2025 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
 ccm, const-oid, cpufeatures
@@ -3463,36 +3496,6 @@ block-buffer, block-padding
 ====================================================================================================
 
 Copyright (c) 2018-2019 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-====================================================================================================
-block-buffer, dbl
-====================================================================================================
-
-Copyright (c) 2018-2025 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

@@ -721,10 +721,12 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 ---
 
-### Comprimidos, fase 1: extraer (sin publicar)
+### Comprimidos: extraer y comprimir (sin publicar)
 
 - Extraer aquí y en otra carpeta, varios a la vez, por la cola de copias; comprobar sin escribir; contraseña al vuelo; RAR (los dos tipos de volúmenes), ZIP (`.z01` y `.001`) y 7Z en volúmenes, con aviso del que falte; 7-Zip instalado como alternativa.
-- Fase 2, pendiente de aprobar: comprimir en ZIP, 7Z y TAR.GZ, con niveles, contraseña y volúmenes. El RAR no se puede crear.
+- Comprimir en ZIP (`zip`), 7Z (`sevenz-rust2`) y TAR.GZ, con niveles, contraseña AES-256, volúmenes `.001` y comprobación al terminar. Escribe en temporales y les pone nombre al final. El RAR no se puede crear.
+- Medido con 227 MB de código y 2 núcleos: ZIP normal, 1,7 s y 24 MB (7-Zip: 8,6 s y 25 MB); 7Z normal, 26 s y 17 MB (7-Zip: 34 s y 18 MB).
+- Todas las combinaciones de formato, nivel, contraseña y volúmenes se han leído también con 7-Zip 23.01.
 
 ## 10. Cambios respecto a la versión 1.0
 
