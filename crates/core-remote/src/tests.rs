@@ -366,7 +366,7 @@ fn todos_los_volumenes() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas-volumenes");
     let ours = [("a.bin".to_string(), 150000), ("c.txt".into(), 2000), ("sub/b.bin".into(), 9000)];
     let old = [("vols/bigfile.txt".to_string(), 205000), ("vols/smallfile.txt".into(), 2050)];
-    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with("LICENSE")).collect();
+    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with("LICENSE") && !n.starts_with('.')).collect();
     names.sort();
     let mut bad = Vec::new();
     for n in &names {
