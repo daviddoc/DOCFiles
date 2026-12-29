@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.21.0] - 2026-12-29
+
 ### Nuevas funcionalidades
 
 - **Comprimir** en ZIP, 7Z o TAR.GZ, en el botón derecho: con nivel, contraseña (en el 7Z oculta también los nombres), volúmenes del tamaño que quieras y comprobación al terminar.
