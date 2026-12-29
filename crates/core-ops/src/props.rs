@@ -65,7 +65,7 @@ pub(crate) fn put(p: &Path, v: u32) -> io::Result<()> {
         let v = v & (0x1 | 0x2 | 0x4 | 0x20 | 0x2000 | 0x8_0000 | 0x10_0000);
         let v = if v == 0 { FILE_ATTRIBUTE_NORMAL } else { FILE_FLAGS_AND_ATTRIBUTES(v) };
         // SAFETY: cadena acabada en cero.
-        unsafe { SetFileAttributesW(&windows::core::HSTRING::from(p), v) }.map_err(sys::to_io)
+        unsafe { SetFileAttributesW(&sys::long(p), v) }.map_err(sys::to_io)
     }
 }
 

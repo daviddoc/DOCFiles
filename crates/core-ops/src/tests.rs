@@ -992,3 +992,19 @@ fn medir_compresion() {
         println!("{format:?} {level:?}: {:.1} s, {} MB de {} MB, {:.0} MB/s", d.secs, size >> 20, d.bytes >> 20, d.bytes as f64 / 1e6 / d.secs);
     }
 }
+
+/// Windows no pasa de 260 letras si no se le pide de otra manera.
+#[test]
+fn rutas_muy_largas() {
+    let t = T::new();
+    let deep = format!("{}/{}/{}", "a".repeat(90), "b".repeat(90), "c".repeat(90));
+    t.put(&format!("{deep}/hola.txt"), "hola");
+    let d = t.go(Kind::Copy, &["a".repeat(90).as_str()], "dst");
+    assert_eq!((d.ok, d.errors), (1, Vec::new()));
+    assert_eq!(t.read(&format!("dst/{deep}/hola.txt")), "hola");
+    let d = t.run(Task::Rename { from: t.at(&format!("dst/{deep}/hola.txt")), name: "adiós.txt".into() });
+    assert_eq!((d.ok, d.errors), (1, Vec::new()));
+    let d = t.go(Kind::Move, &[&format!("dst/{deep}/adiós.txt")], "dst");
+    assert_eq!((d.ok, d.errors), (1, Vec::new()));
+    assert_eq!(t.read("dst/adiós.txt"), "hola");
+}

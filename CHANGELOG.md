@@ -18,6 +18,7 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ### Correcciones
 
+- En Windows, copiar, mover, renombrar y extraer fallaban con rutas de más de 260 caracteres.
 - Los volúmenes `.r00`, `.z01`, `.7z.001` y `.zip.001` no se reconocían y no se podía entrar en ellos.
 
 ## [0.20.0] - 2026-12-28

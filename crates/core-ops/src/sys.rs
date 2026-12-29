@@ -60,7 +60,7 @@ fn copy_xattrs(r: &File, w: &File) {
 #[cfg(windows)]
 pub fn copy_file(src: &Path, tmp: &Path, p: &Progress) -> io::Result<()> {
     use std::ffi::c_void;
-    use windows::core::{BOOL, HSTRING};
+    use windows::core::BOOL;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::*;
     struct Cx<'a>(&'a Progress, u64);
@@ -79,13 +79,36 @@ pub fn copy_file(src: &Path, tmp: &Path, p: &Progress) -> io::Result<()> {
     let mut stop = BOOL(0);
     // SAFETY: cadenas acabadas en cero y punteros vivos hasta que vuelve la llamada.
     let r = unsafe {
-        CopyFileExW(&HSTRING::from(src), &HSTRING::from(tmp), Some(tick), Some((&mut cx as *mut Cx).cast()), Some(&mut stop), COPY_FILE_FAIL_IF_EXISTS)
+        CopyFileExW(&long(src), &long(tmp), Some(tick), Some((&mut cx as *mut Cx).cast()), Some(&mut stop), COPY_FILE_FAIL_IF_EXISTS)
     };
     match r {
         Ok(()) => Ok(()),
         Err(_) if p.cancel.load(Relaxed) => Err(io::ErrorKind::Interrupted.into()),
         Err(e) => Err(to_io(e)),
     }
+}
+
+/// La ruta para las llamadas de Windows. Sin este prefijo no admiten mas de 260 letras; la biblioteca de Rust ya se lo pone en las suyas.
+#[cfg(windows)]
+pub fn long(p: &Path) -> windows::core::HSTRING {
+    use std::ffi::OsString;
+    let plain = || windows::core::HSTRING::from(p);
+    if p.as_os_str().len() < 240 || p.as_os_str().as_encoded_bytes().starts_with(br"\\?\") {
+        return plain();
+    }
+    let Ok(full) = std::path::absolute(p) else { return plain() };
+    let mut s = OsString::new();
+    match full.as_os_str().to_str().and_then(|t| t.strip_prefix(r"\\")) {
+        Some(net) => {
+            s.push(r"\\?\UNC\");
+            s.push(net);
+        }
+        None => {
+            s.push(r"\\?\");
+            s.push(&full);
+        }
+    }
+    windows::core::HSTRING::from(s.as_os_str())
 }
 
 #[cfg(windows)]
@@ -124,9 +147,8 @@ pub fn rename_new(a: &Path, b: &Path) -> io::Result<()> {
 }
 #[cfg(windows)]
 pub fn rename_new(a: &Path, b: &Path) -> io::Result<()> {
-    use windows::core::HSTRING;
     // SAFETY: cadenas terminadas en cero. Sin MOVEFILE_REPLACE_EXISTING no sobrescribe; sin COPY_ALLOWED no copia entre discos.
-    unsafe { windows::Win32::Storage::FileSystem::MoveFileExW(&HSTRING::from(a), &HSTRING::from(b), Default::default()) }.map_err(to_io)
+    unsafe { windows::Win32::Storage::FileSystem::MoveFileExW(&long(a), &long(b), Default::default()) }.map_err(to_io)
 }
 
 /// El mismo archivo por dos caminos.
