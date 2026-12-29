@@ -217,6 +217,11 @@ impl App {
             }
             Ok(()) => {
                 self.connect = None;
+                // Era para extraer o comprobar: se sigue, sin entrar.
+                if let Some((_, task)) = self.locked.take_if(|l| l.0 == p) {
+                    self.queue.add(task);
+                    return;
+                }
                 self.add_server(&p);
                 let r = root(&p);
                 self.note(format!("{} {}", if arch::is_arch(&r) { "Abierto" } else { "Conectado con" }, title(&r)));
@@ -391,7 +396,7 @@ impl App {
                 }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    let text = if busy { if c.zip { "Abriendo…" } else { "Conectando…" } } else if c.zip { "Abrir (Intro)" } else if c.cert.is_some() { "Confiar y conectar" } else { "Conectar (Intro)" };
+                    let text = if busy { if c.zip { "Comprobando…" } else { "Conectando…" } } else if c.zip { "Aceptar (Intro)" } else if c.cert.is_some() { "Confiar y conectar" } else { "Conectar (Intro)" };
                     go = ui.add_enabled(!busy, Button::new(text)).clicked();
                     close = ui.button("Cancelar (Esc)").clicked();
                 });

@@ -822,3 +822,42 @@ fn se_sabe_como_ha_ido_cada_cosa_y_se_reintenta() {
     assert!(d.again.is_none());
     assert_eq!(t.ls("y"), ["bien", "mal"]);
 }
+
+#[test]
+fn extraer_y_comprobar_comprimidos() {
+    let t = T::new();
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core-remote/pruebas-volumenes");
+    for n in 1..=4 {
+        for name in [format!("siete.7z.00{n}"), format!("clave.part{n}.rar"), format!("nuevo.part{n}.rar")] {
+            // A «nuevo» le falta el tercer volumen.
+            if name != "nuevo.part3.rar" {
+                fs::copy(from.join(&name), t.at(&name)).unwrap();
+            }
+        }
+    }
+    let extract = |v: &[&str]| t.run(Task::Extract { archives: v.iter().map(|n| t.at(n)).collect(), dest: t.at("dst") });
+
+    // Dos volumenes del mismo juego son un solo comprimido, y sale en su carpeta.
+    let d = extract(&["siete.7z.002", "siete.7z.004"]);
+    assert_eq!((d.ok, d.errors.clone()), (1, Vec::new()));
+    assert_eq!(t.ls("dst/siete"), ["a.bin", "c.txt", "sub"]);
+    assert_eq!(fs::read(t.at("dst/siete/sub/b.bin")).unwrap(), fs::read(from.join("original/sub/b.bin")).unwrap());
+    // La segunda vez no pisa nada, y deshacerlo quita solo lo suyo.
+    let again = extract(&["siete.7z.001"]);
+    assert_eq!(t.ls("dst"), ["siete", "siete (2)"]);
+    t.undo(&again);
+    assert_eq!(t.ls("dst"), ["siete"]);
+
+    // Con contraseña: se dice cual la pide y que quedaba.
+    let d = extract(&["clave.part2.rar", "siete.7z.001"]);
+    assert_eq!(d.locked.map(|l| (l.0, l.1.len())), Some((t.at("clave.part2.rar"), 2)));
+    assert!(!t.has("dst/clave"));
+
+    let d = extract(&["nuevo.part1.rar"]);
+    assert_eq!(d.ok, 0);
+    assert!(d.errors[0].contains("nuevo.part3.rar"), "{:?}", d.errors);
+    assert!(!t.has("dst/nuevo"));
+
+    let d = t.run(Task::Test(vec![t.at("siete.7z.003"), t.at("nuevo.part1.rar")]));
+    assert_eq!((d.ok, d.errors.len()), (1, 1), "{:?}", d.errors);
+}

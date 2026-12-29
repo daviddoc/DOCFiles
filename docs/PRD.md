@@ -721,6 +721,11 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 
 ---
 
+### Comprimidos, fase 1: extraer (sin publicar)
+
+- Extraer aquí y en otra carpeta, varios a la vez, por la cola de copias; comprobar sin escribir; contraseña al vuelo; RAR (los dos tipos de volúmenes), ZIP (`.z01` y `.001`) y 7Z en volúmenes, con aviso del que falte; 7-Zip instalado como alternativa.
+- Fase 2, pendiente de aprobar: comprimir en ZIP, 7Z y TAR.GZ, con niveles, contraseña y volúmenes. El RAR no se puede crear.
+
 ## 10. Cambios respecto a la versión 1.0
 
 | Cambio | Motivo |

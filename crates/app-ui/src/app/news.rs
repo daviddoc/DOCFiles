@@ -242,10 +242,20 @@ impl App {
                 Step::Created(p) | Step::MadeDir(p) | Step::RemovedDir(p) | Step::Trashed { path: p, .. } | Step::Mode { path: p, .. } => self.touch_one(p),
             }
         }
+        let asking = d.locked.is_some();
+        if let Some((archive, rest)) = d.locked.take() {
+            let dest = d.dest.take();
+            self.ask_key(archive, match dest {
+                Some(dest) => Task::Extract { archives: rest, dest },
+                None => Task::Test(rest),
+            });
+        }
         let name = d.title.strip_prefix("Deshacer: ").unwrap_or(&d.title);
         let mut s = match (d.cancelled, d.undo, d.ok) {
             (true, ..) => format!("Cancelado: {name}"),
             (_, true, _) => format!("Deshecho: {name}"),
+            (_, _, 0) if asking => format!("Falta la contraseña: {name}"),
+            (_, _, ok) if ok > 0 && d.errors.is_empty() && d.title.starts_with("Comprobar") => format!("Sin problemas: {}", &name["Comprobar ".len()..]),
             (_, _, 0) if d.errors.is_empty() && clashes.is_empty() => format!("Sin cambios: {name}"),
             (_, _, 0) => name.to_string(),
             _ => {
@@ -264,6 +274,9 @@ impl App {
         }
         if let Some(e) = d.errors.first() {
             s += &format!(". {}: {e}", plural(d.errors.len(), "error", "errores"));
+        }
+        if !d.errors.is_empty() && d.title.starts_with("Extraer") && crate::unpack::seven().is_some() {
+            s += ". Puedes probar «Extraer aquí con 7-Zip»";
         }
         self.note(s);
         for e in d.errors.iter().skip(1).take(50) {

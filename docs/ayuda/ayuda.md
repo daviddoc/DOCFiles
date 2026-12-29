@@ -651,8 +651,23 @@ Los ZIP, 7Z, RAR, CBZ, CBR, CB7 y TAR (también con GZ, BZ2, XZ y ZST) se abren 
 
 ![Dentro de un comprimido](comprimido)
 
-## Comprimir y extraer
-Con el menú del botón derecho, si tienes un programa para ello: Ark en Linux, o 7-Zip y los demás de Windows en «Más opciones de Windows». También puedes hacerte un script.
+## Extraer y comprobar
+@ extraer_aqui extraer_en comprobar_comprimido
+Con el botón derecho sobre un comprimido, sin necesidad de otro programa:
+
+- **Extraer aquí**: lo saca junto a él, en una carpeta con su nombre. Si dentro ya viene todo en una sola carpeta o archivo, sale tal cual.
+- **Extraer en…**: eliges la carpeta, escribiéndola o pulsando uno de tus lugares. Con dos paneles, propone la del otro.
+- **Comprobar el comprimido**: lo lee entero sin escribir nada y dice si está bien.
+
+Puedes elegir **varios a la vez**. Si tienen contraseña, la pide. El progreso se ve como el de una copia, y se puede pausar y cancelar.
+
+## Comprimidos partidos en volúmenes
+Valen `.part1.rar`, `.rar` con `.r00`, `.zip` con `.z01`, `.7z.001` y `.zip.001`. Da igual por cuál empieces: tienen que estar todos en la misma carpeta, y si falta uno te dice cuál. Elegir varios del mismo juego cuenta como uno.
+
+Si algo no sale y tienes 7-Zip instalado, el menú ofrece **Extraer aquí con 7-Zip**.
+
+## Comprimir
+DOCFiles todavía no comprime. Desde el menú del botón derecho puedes usar Ark en Linux, o 7-Zip y los demás en «Más opciones de Windows».
 
 # Abrir, menú y scripts
 

@@ -183,7 +183,7 @@ impl App {
     }
 
     /// Lo elegido va a desaparecer: el cursor pasa al siguiente, o al anterior si era el ultimo.
-    pub(super) fn leave_selection(&mut self) {
+    pub fn leave_selection(&mut self) {
         let l = &self.loader;
         let t = self.layout.group(self.focus).tab();
         let c = t.active;

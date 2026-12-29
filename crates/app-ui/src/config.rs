@@ -31,6 +31,9 @@ modo_vim = false
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Action {
+    Unpack,
+    UnpackTo,
+    Test,
     NewTab,
     NewWindow,
     CloseTab,
@@ -183,6 +186,9 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::MenuItems, "elementos_menu", "", "Elementos del menú contextual"),
     (Action::Scripts, "scripts", "", "Tus scripts del menú contextual"),
     (Action::Props, "propiedades", "Alt+Enter", "Propiedades"),
+    (Action::Unpack, "extraer_aqui", "", "Extraer el comprimido aquí"),
+    (Action::UnpackTo, "extraer_en", "", "Extraer el comprimido en…"),
+    (Action::Test, "comprobar_comprimido", "", "Comprobar el comprimido"),
     (Action::Help, "ayuda", "F1", "Ayuda"),
     (Action::Licences, "licencias", "", "Licencias de lo que lleva dentro el programa"),
     (Action::Update, "actualizaciones", "", "Buscar actualizaciones"),

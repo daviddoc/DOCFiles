@@ -172,6 +172,15 @@ impl App {
                     self.queue.add(Task::Trash(v));
                 }
             }
+            Action::Unpack | Action::UnpackTo | Action::Test => {
+                let v = self.tab().col().selected();
+                let v = self.archives_of(&v);
+                self.run(match a {
+                    Action::Unpack => Cmd::UnpackHere(v),
+                    Action::UnpackTo => Cmd::UnpackAsk(v),
+                    _ => Cmd::TestArchives(v),
+                });
+            }
             Action::Filter => {
                 let id = self.tab().col().id;
                 self.typing = Some(id);
@@ -528,6 +537,16 @@ impl App {
                 if h != Choice::Skip && !v.is_empty() {
                     self.queue.add(Task::Resolve(v));
                 }
+            }
+            Cmd::UnpackHere(v) => self.unpack_here(v),
+            Cmd::UnpackSeven(v) => self.unpack_seven(v),
+            Cmd::UnpackAsk(v) => self.unpack_ask(v),
+            Cmd::UnpackTo => self.unpack_named(),
+            Cmd::TestArchives(v) => {
+                if v.is_empty() {
+                    return self.note("No hay ningún comprimido elegido");
+                }
+                self.queue.add(Task::Test(v));
             }
             Cmd::Confirm(yes) => {
                 if let (Some(v), true) = (self.confirm.take(), yes) {

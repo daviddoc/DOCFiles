@@ -106,6 +106,12 @@ pub enum Msg {
 
 /// Lo que piden los elementos de la ventana. Se hace despues de dibujar.
 pub enum Cmd {
+    UnpackHere(Vec<PathBuf>),
+    UnpackSeven(Vec<PathBuf>),
+    UnpackAsk(Vec<PathBuf>),
+    /// Lo escrito en el cuadro de «Extraer en…».
+    UnpackTo,
+    TestArchives(Vec<PathBuf>),
     Click { side: usize, col: usize, row: usize, toggle: bool, range: bool },
     Column(usize, usize),
     Open(PathBuf),
@@ -360,6 +366,9 @@ pub struct App {
     paste_to: Option<PathBuf>,
     undo: Vec<(String, Vec<Step>)>,
     pub confirm: Option<Vec<PathBuf>>,
+    pub unpack_to: Option<crate::unpack::UnpackTo>,
+    /// El comprimido del que se espera la contraseña, y lo que hay que hacer al tenerla.
+    pub locked: Option<(PathBuf, core_ops::Task)>,
     pub clashes: Vec<Clash>,
     pub clash_all: bool,
     pub drop_menu: Option<DropMenu>,
@@ -564,7 +573,7 @@ impl App {
             typing: None, compare: None, dupes: None, dupes_kept: None, day: core_vfs::today(), bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), unplugged: Vec::new(), asking: Vec::new(), tabs_all: false, net, phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, col_w: s.ancho_columna.clamp(120.0, 900.0), queue, watcher, tx, rx, dirty: HashMap::new(),
-            flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None,
+            flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None, unpack_to: None, locked: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,

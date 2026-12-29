@@ -51,9 +51,22 @@ fn leaf(s: &str) -> usize {
     s.rfind(if cfg!(windows) { &['/', '\\'][..] } else { &['/'][..] }).map_or(0, |i| i + 1)
 }
 
+/// Un trozo de un comprimido partido: «.r00», «.z01», «.7z.001»…
+pub fn is_volume(name: &str, ext: &str) -> bool {
+    let digits = |d: &str| d.len() >= 2 && d.bytes().all(|b| b.is_ascii_digit());
+    if ext.strip_prefix(['r', 'z']).is_some_and(digits) {
+        return true;
+    }
+    let low = name.to_ascii_lowercase();
+    ext.len() == 3 && digits(ext) && [".7z.", ".zip.", ".rar."].iter().any(|m| low.len() >= m.len() + 3 && low[..low.len() - 3].ends_with(m))
+}
+
 /// De que clase es por su extension: imagen, video, audio, documento, codigo, comprimido, programa u otra cosa.
 pub fn kind(name: &str) -> usize {
     let e = name.rsplit_once('.').map_or(String::new(), |e| e.1.to_lowercase());
+    if is_volume(name, &e) {
+        return 5;
+    }
     match e.as_str() {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "tif" | "tiff" | "heic" | "avif" | "ico" | "raw" | "cr2" | "nef" | "arw" | "dng" | "psd" | "xcf" | "kra" | "ai" => 0,
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "mpg" | "mpeg" | "wmv" | "ogv" | "3gp" | "flv" => 1,

@@ -18,6 +18,7 @@ mod track;
 mod transfer;
 mod twins;
 mod undo;
+mod unpack;
 
 use std::io;
 use std::path::PathBuf;
@@ -80,6 +81,10 @@ pub enum Task {
     /// Permisos, datos y nombre, desde el cuadro de propiedades.
     Props { items: Vec<PathBuf>, set: Set },
     Undo { title: String, steps: Vec<Step> },
+    /// Comprimidos enteros a `dest`, cada uno en su carpeta.
+    Extract { archives: Vec<PathBuf>, dest: PathBuf },
+    /// Leer comprimidos enteros sin escribir nada, para ver si estan bien.
+    Test(Vec<PathBuf>),
 }
 
 #[derive(Default, Debug)]
@@ -172,6 +177,10 @@ pub struct Done {
     pub open: Option<(PathBuf, PathBuf)>,
     /// Lo pedido con `Out`, y donde ha quedado.
     pub out: Option<(Vec<PathBuf>, Vec<PathBuf>)>,
+    /// Donde se estaba extrayendo.
+    pub dest: Option<std::path::PathBuf>,
+    /// Un comprimido con contraseña, y lo que quedaba por hacer contando con el.
+    pub locked: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
     /// Lo copiado y lo que ha tardado, para decir la velocidad.
     pub bytes: u64,
     pub secs: f64,

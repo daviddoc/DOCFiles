@@ -114,6 +114,9 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 
 - Dentro, la pestaña y la ruta llevan el icono del comprimido, y la ruta, una línea ámbar y «Solo lectura».
 - Es de solo lectura: todavía no se puede meter, borrar ni cambiar nada dentro.
+- Con el botón derecho: «Extraer aquí», «Extraer en…» (también varios a la vez) y «Comprobar el comprimido», con progreso, pausa y cancelar.
+- Partidos en volúmenes: `.part1.rar`, `.rar` + `.r00`, `.zip` + `.z01`, `.7z.001` y `.zip.001`. Si falta uno, dice cuál.
+- Con 7-Zip instalado, sale además «Extraer aquí con 7-Zip», por si algo no sale.
 - Si tiene contraseña, la pide, y la recuerda hasta cerrar el programa.
 - Los enlaces no se sacan, y lo que intente escribirse fuera de su carpeta no aparece.
 - Para mirar dentro de uno que está en un servidor hay que traerlo entero: hasta 300 MB.

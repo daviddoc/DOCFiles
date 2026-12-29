@@ -4,6 +4,17 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Nuevas funcionalidades
+
+- **Extraer sin otro programa**: «Extraer aquí» y «Extraer en…» en el botón derecho, también de varios a la vez, con progreso, pausa y cancelar, y pidiendo la contraseña si hace falta.
+- **Comprobar un comprimido** sin sacar nada de él.
+- **Todos los volúmenes**: `.part1.rar`, `.rar` + `.r00`, `.zip` + `.z01`, `.7z.001` y `.zip.001`, abriendo desde cualquiera. Si falta uno, dice cuál.
+- Si tienes 7-Zip instalado, **«Extraer aquí con 7-Zip»** como alternativa.
+
+### Correcciones
+
+- Los volúmenes `.r00`, `.z01`, `.7z.001` y `.zip.001` no se reconocían y no se podía entrar en ellos.
+
 ## [0.20.0] - 2026-12-28
 
 ### Nuevas funcionalidades

@@ -330,3 +330,89 @@ fn nombres_con_trampa() {
         assert_eq!(crate::sane(n), !cfg!(windows), "{n:?}");
     }
 }
+
+/// Lo mismo que `tree`, sin parar en el primer fallo: dice que juego de volumenes no va.
+fn volumen(dir: &Path, name: &str) -> Result<Vec<(String, u64)>, String> {
+    let z = arch::enter(&dir.join(name)).ok_or("no se puede entrar")?;
+    if name.contains("clave") || name.contains("oculto") {
+        arch::unlock(&z, "secreto").map_err(|e| format!("clave: {e}"))?;
+    }
+    let mut out = Vec::new();
+    let mut dirs = vec![(z, String::new())];
+    while let Some((p, at)) = dirs.pop() {
+        for i in list(&p).map_err(|e| format!("listar: {e}"))? {
+            let (p, n) = (p.join(&i.name), format!("{at}{}", i.name));
+            if i.dir {
+                dirs.push((p, format!("{n}/")));
+                continue;
+            }
+            let mut v = Vec::new();
+            get(&p, 0, &mut |b| Ok(v.extend_from_slice(b))).map_err(|e| format!("sacar {n}: {e}"))?;
+            if v.len() as u64 != i.size {
+                return Err(format!("{n}: cortado"));
+            }
+            if !n.starts_with("vols/") && std::fs::read(dir.join("original").join(&n)).map_err(|e| format!("{n}: {e}"))? != v {
+                return Err(format!("{n}: distinto"));
+            }
+            out.push((n, i.size));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+#[test]
+fn todos_los_volumenes() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas-volumenes");
+    let ours = [("a.bin".to_string(), 150000), ("c.txt".into(), 2000), ("sub/b.bin".into(), 9000)];
+    let old = [("vols/bigfile.txt".to_string(), 205000), ("vols/smallfile.txt".into(), 2050)];
+    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with("LICENSE")).collect();
+    names.sort();
+    let mut bad = Vec::new();
+    for n in &names {
+        let want: &[(String, u64)] = if n.starts_with("rar3-") { &old } else { &ours };
+        match volumen(&dir, n) {
+            Ok(v) if v == want => {}
+            Ok(v) => bad.push(format!("{n}: salen {v:?}")),
+            Err(e) => bad.push(format!("{n}: {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "{} de {}:\n{}", bad.len(), names.len(), bad.join("\n"));
+}
+
+#[test]
+fn volumen_que_falta() {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas-volumenes");
+    // (los que hay, el que se abre, lo que tiene que decir)
+    let cases: [(&[&str], &str, &str); 7] = [
+        (&["siete.7z.001", "siete.7z.003", "siete.7z.004"], "siete.7z.003", "siete.7z.002"),
+        (&["siete.7z.001", "siete.7z.002"], "siete.7z.001", "algún volumen"),
+        (&["nuevo.part2.rar", "nuevo.part3.rar"], "nuevo.part3.rar", "nuevo.part1.rar"),
+        (&["nuevo.part1.rar", "nuevo.part3.rar", "nuevo.part4.rar"], "nuevo.part4.rar", "nuevo.part2.rar"),
+        (&["rar3-old.r00", "rar3-old.r01"], "rar3-old.r01", "rar3-old.rar"),
+        (&["partido.z01", "partido.zip"], "partido.zip", "algún volumen"),
+        (&["partido.z02", "partido.zip"], "partido.z02", "partido.z01"),
+    ];
+    for (n, (have, open, say)) in cases.iter().enumerate() {
+        let d = std::env::temp_dir().join(format!("vol-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for f in *have {
+            std::fs::copy(from.join(f), d.join(f)).unwrap();
+        }
+        // Listar o sacar: en algun momento tiene que decirlo.
+        let z = arch::enter(&d.join(open)).unwrap();
+        let said = match list(&z) {
+            Err(e) => e.to_string(),
+            Ok(v) => v.iter().filter(|i| !i.dir).find_map(|i| get(&z.join(&i.name), 0, &mut |_| Ok(())).err()).map(|e| e.to_string()).unwrap_or_default(),
+        };
+        assert!(said.contains(say), "{open}: «{said}»");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+#[test]
+fn la_carpeta_en_la_que_se_extrae() {
+    for (file, name) in [("a.zip", "a"), ("a.tar.gz", "a"), ("Fotos 2.part03.rar", "Fotos 2"), ("v.r07", "v"), ("v.z02", "v"), ("x.7z.002", "x"), ("x.zip.010", "x"), ("sin.extension", "sin.extension (extraído)")] {
+        assert_eq!(arch::stem(Path::new(file)), name, "{file}");
+    }
+}

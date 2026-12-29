@@ -201,7 +201,7 @@ impl App {
         }
         self.status_bar(ui, status);
         if self.picking() {
-            let boxed = self.finder.is_some() || self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.settings.is_some() || self.tune.is_some() || self.mark_edit.is_some() || self.menu.is_some() || self.confirm.is_some() || self.quick || self.fonts.is_some();
+            let boxed = self.finder.is_some() || self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.settings.is_some() || self.tune.is_some() || self.mark_edit.is_some() || self.menu.is_some() || self.confirm.is_some() || self.unpack_to.is_some() || self.quick || self.fonts.is_some();
             self.pick_panel(ui, foot, boxed);
         } else {
             self.tab_dragging(ui, main.with_min_y(main.top() + TAB_H), &bars);
@@ -251,6 +251,7 @@ impl App {
             }
             self.menu_box(ui);
             self.confirm_box(ui, main);
+            self.unpack_box(ui);
         }
         if self.diagnostics {
             self.diagnostics_box(ui, main);
