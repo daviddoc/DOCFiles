@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.22.0] - 2026-12-30
+
 ### Nuevas funcionalidades
 
 - **`Ctrl+K` encuentra también los ajustes**, con su apartado y cómo están. `Intro` cambia ahí mismo los de sí o no; los demás se abren en su sitio.
