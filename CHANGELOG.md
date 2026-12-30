@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.23.0] - 2026-12-30
+
 ### Nuevas funcionalidades
 
 - **Añadir a un comprimido que ya existe** (ZIP, 7Z, TAR y TAR.GZ): pega o suelta archivos y carpetas dentro, suéltalos encima, o usa «Añadir a un comprimido…» en el menú. Se prepara aparte y se comprueba antes de sustituir al de antes, que va a la papelera, así que «Deshacer» lo devuelve. Tus archivos siempre se copian.
