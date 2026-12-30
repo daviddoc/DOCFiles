@@ -58,10 +58,11 @@ impl Cx<'_> {
                     d.ok = 1;
                 }
             }
-            Err(e) if cut(&e) => {}
+            Err(e) if cut(&e) => self.p.track.all(Fate::Skipped, "Se ha cancelado: no hay comprimido"),
             Err(e) => {
                 let why = explain(&e);
-                items.iter().for_each(|i| self.p.track.close_all(i, Fate::Failed, &why));
+                // Leidos o no, ninguno esta en un comprimido.
+                self.p.track.all(Fate::Failed, &why);
                 self.errors.push(why);
             }
         }

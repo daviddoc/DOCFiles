@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
 use core_remote::guard::Guard;
@@ -191,7 +191,7 @@ impl<'a> Cx<'a> {
                 self.steps.push(Step::Created(d.dst.clone()));
             }
         }
-        let (next, errors) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+        let (next, there, errors) = (AtomicUsize::new(0), AtomicBool::new(false), Mutex::new(Vec::new()));
         let (p, j) = (self.p, self.j);
         let work = || {
             let _g = Guard::new();
@@ -202,7 +202,10 @@ impl<'a> Cx<'a> {
                         p.track.end(&f.src, Fate::Failed, &explain(&e));
                         errors.lock().unwrap().push((f.src.clone(), e));
                     }
-                    Ok(()) => p.track.end(&f.src, Fate::Done, ""),
+                    Ok(()) => {
+                        there.store(true, Relaxed);
+                        p.track.end(&f.src, Fate::Done, "");
+                    }
                 }
             }
         };
@@ -214,21 +217,27 @@ impl<'a> Cx<'a> {
         let errors = errors.into_inner().unwrap();
         // De dentro afuera y al final: escribir en una carpeta cambia su fecha, y en una de solo lectura no se podria escribir.
         for d in plan.dirs.iter().rev() {
+            #[cfg(target_os = "linux")]
+            sys::copy_dir_xattrs(&d.src, &d.dst);
             #[cfg(unix)]
             if let (Ok(t), Ok(f)) = (d.meta.modified(), File::open(&d.dst)) {
                 let _ = f.set_modified(t);
             }
             let _ = fs::set_permissions(&d.dst, d.meta.permissions());
         }
-        self.p.check()?;
         if plan.dirs.is_empty() {
             // Un archivo suelto: su error es el del trabajo.
             if let Some((_, e)) = errors.into_iter().next() {
                 return Err(e);
             }
-            self.steps.push(Step::Created(plan.files[0].dst.clone()));
+            // Si ya ha llegado se tiene que poder deshacer, aunque se cancele justo ahora.
+            if there.into_inner() {
+                self.steps.push(Step::Created(plan.files[0].dst.clone()));
+            }
+            self.p.check()?;
             return Ok(false);
         }
+        self.p.check()?;
         for (f, e) in &errors {
             self.fail(f, e);
         }

@@ -1008,3 +1008,249 @@ fn rutas_muy_largas() {
     assert_eq!((d.ok, d.errors), (1, Vec::new()));
     assert_eq!(t.read("dst/adiós.txt"), "hola");
 }
+
+/// Un `tar` con lo que se diga: nombre, clase, permisos, destino y contenido. El nombre va tal cual, aunque se salga de la carpeta.
+fn tarball(f: &Path, v: &[(&str, tar::EntryType, u32, &str, &str)]) {
+    let mut t = tar::Builder::new(File::create(f).unwrap());
+    for (name, kind, mode, to, data) in v {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(*kind);
+        h.set_mode(*mode);
+        h.set_size(data.len() as u64);
+        h.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+        h.as_old_mut().linkname[..to.len()].copy_from_slice(to.as_bytes());
+        h.set_cksum();
+        t.append(&h, data.as_bytes()).unwrap();
+    }
+    t.finish().unwrap();
+}
+
+#[test]
+fn extraer_enlaces_permisos_y_repetidos() {
+    use tar::EntryType as E;
+    let t = T::new();
+    let extract = |n: &str| t.run(Task::Extract { archives: vec![t.at(n)], dest: t.at("dst") });
+    let f = E::Regular;
+    tarball(&t.at("p.tar"), &[
+        ("p/", E::Directory, 0o755, "", ""),
+        ("p/run.sh", f, 0o755, "", "#!/bin/sh"),
+        ("p/otro/nota.txt", f, 0o644, "", "vieja"),
+        ("p/igual.txt", f, 0o644, "", "uno"),
+        ("p/gemelo.sh", E::Link, 0o755, "p/run.sh", ""),
+        ("p/huerfano", E::Link, 0o644, "p/nada", ""),
+        ("p/ultimo", E::Symlink, 0o777, "otro/nota.txt", ""),
+        ("p/otro/arriba", E::Symlink, 0o777, "../run.sh", ""),
+        ("p/clave", E::Symlink, 0o777, "/etc/passwd", ""),
+        ("p/fuera", E::Symlink, 0o777, "../../../x", ""),
+        ("p/rodeo", E::Symlink, 0o777, "otro/../../../x", ""),
+        ("../mala.txt", f, 0o644, "", "no"),
+        ("p/otro/nota.txt", f, 0o644, "", "nueva y mas larga"),
+        ("p/igual.txt", f, 0o644, "", "dos"),
+    ]);
+    let d = extract("p.tar");
+    // En un `tar`, lo repetido es normal: vale lo ultimo, y no es un aviso.
+    assert_eq!(t.read("dst/p/otro/nota.txt"), "nueva y mas larga");
+    assert_eq!(t.read("dst/p/igual.txt"), "dos");
+    assert_eq!(t.read("dst/p/gemelo.sh"), "#!/bin/sh");
+    assert!(!t.has("mala.txt") && !t.has("dst/mala.txt"));
+    let said = |d: &Done, w: &str| d.errors.iter().filter(|e| e.contains(w)).count();
+    assert_eq!((said(&d, "por seguridad"), said(&d, "no está")), (if cfg!(unix) { 4 } else { 1 }, 1), "{:?}", d.errors);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        assert_eq!(d.errors.len(), 5, "{:?}", d.errors);
+        let mode = |p: &str| fs::metadata(t.at(p)).unwrap().permissions().mode() & 0o111;
+        assert_ne!(mode("dst/p/run.sh"), 0);
+        assert_eq!(mode("dst/p/igual.txt"), 0);
+        let ino = |p: &str| fs::metadata(t.at(p)).unwrap().ino();
+        assert_eq!(ino("dst/p/run.sh"), ino("dst/p/gemelo.sh"));
+        assert_eq!(fs::read_link(t.at("dst/p/ultimo")).unwrap(), Path::new("otro/nota.txt"));
+        assert_eq!(t.read("dst/p/otro/arriba"), "#!/bin/sh");
+        assert!(!t.has("dst/p/clave") && !t.has("dst/p/fuera") && !t.has("dst/p/rodeo"));
+    }
+    t.undo(&d);
+    assert!(t.ls("dst").is_empty());
+
+    // Un enlace que hace de carpeta, y luego algo que pasaria por el: no se escribe a traves de ninguno.
+    t.put("ajena/quieto", "si");
+    tarball(&t.at("q.tar"), &[("q/a", E::Symlink, 0o777, "../../../ajena", ""), ("q/a/nuevo", f, 0o644, "", "x"), ("q/b", f, 0o644, "", "b")]);
+    extract("q.tar");
+    assert_eq!(t.ls("ajena"), ["quieto"]);
+    assert_eq!(t.read("dst/q/b"), "b");
+
+    // Sin carpeta que los junte, y uno que solo trae un enlace.
+    tarball(&t.at("v.tar"), &[("uno", f, 0o644, "", "1"), ("dos", E::Symlink, 0o777, "uno", ""), ("tres", E::Link, 0o644, "uno", "")]);
+    let d = extract("v.tar");
+    assert_eq!(t.ls("dst/v"), if cfg!(unix) { vec!["dos", "tres", "uno"] } else { vec!["tres", "uno"] }, "{:?}", d.errors);
+    tarball(&t.at("w.tar"), &[("solo", E::Symlink, 0o777, "/etc/passwd", "")]);
+    let d = extract("w.tar");
+    assert_eq!(d.errors.len(), 1, "{:?}", d.errors);
+    assert!(!t.has("dst/solo") && !t.has("dst/w/solo"));
+
+    // Un ZIP con un nombre dos veces, y otro que se sale: salen los demas, y se dice.
+    let mut b = Vec::new();
+    {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut b));
+        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for n in ["doble1.txt", "doble2.txt", "xx/mal.txt", "bien.txt"] {
+            z.start_file(n, o).unwrap();
+            z.write_all(n.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    for (a, c) in [("doble2.txt", "doble1.txt"), ("xx/mal.txt", "../mal.txt")] {
+        for i in 0..b.len() - a.len() {
+            if &b[i..i + a.len()] == a.as_bytes() && b[..i].ends_with(&[0, 0]) {
+                b[i..i + a.len()].copy_from_slice(c.as_bytes());
+            }
+        }
+    }
+    fs::write(t.at("z.zip"), &b).unwrap();
+    let d = extract("z.zip");
+    assert_eq!(t.ls("dst/z"), ["bien.txt", "doble1.txt"]);
+    assert_eq!((d.errors.len(), said(&d, "más de una vez"), said(&d, "por seguridad")), (2, 1, 1), "{:?}", d.errors);
+}
+
+/// Lo que se comprime aqui vuelve con sus enlaces y sus permisos.
+#[cfg(unix)]
+#[test]
+fn ida_y_vuelta_de_enlaces_y_permisos() {
+    use core_remote::pack::{Format::*, How, Level};
+    use std::os::unix::fs::PermissionsExt;
+    let t = T::new();
+    let run = t.put("c/run.sh", "hola");
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+    t.put("c/normal", "n");
+    std::os::unix::fs::symlink("run.sh", t.at("c/enlace")).unwrap();
+    std::os::unix::fs::symlink("/etc/passwd", t.at("c/lejos")).unwrap();
+    for (n, format) in [Zip, Seven, TarGz].into_iter().enumerate() {
+        for password in ["", "k"] {
+            if format == TarGz && !password.is_empty() {
+                continue;
+            }
+            let name = format!("j{n}{password}");
+            let d = t.run(Task::Pack { items: vec![t.at("c")], dir: t.at("dst"), name: name.clone(), how: How { format, level: Level::Fast, password: password.into(), volume: None }, check: true });
+            clean(&d);
+            let d = t.run(Task::Extract { archives: vec![d.select.unwrap()], dest: t.at(&format!("sale{name}")) });
+            assert_eq!(d.errors.len(), 1, "{format:?} {:?}", d.errors);
+            let at = |p: &str| t.at(&format!("sale{name}/c/{p}"));
+            assert_eq!(fs::read_link(at("enlace")).unwrap(), Path::new("run.sh"), "{format:?}");
+            assert!(fs::symlink_metadata(at("lejos")).is_err());
+            let mode = |p: &str| fs::metadata(at(p)).unwrap().permissions().mode() & 0o111;
+            assert!(mode("run.sh") != 0 && mode("normal") == 0, "{format:?}");
+        }
+    }
+}
+
+/// Con uno que falla o al cancelar, ninguno se queda con el nombre de paso.
+#[test]
+fn renombrar_en_corro_no_esconde_nada() {
+    let t = T::new();
+    for n in ["a", "b", "c", "d"] {
+        t.put(&format!("r/{n}"), n);
+    }
+    let items = |v: &[(&str, &str)]| Task::RenameAll(v.iter().map(|(a, b)| (t.at(&format!("r/{a}")), b.to_string())).collect());
+    clean(&t.run(items(&[("a", "b"), ("b", "c"), ("c", "a")])));
+    assert_eq!(["a", "b", "c", "d"].map(|n| t.read(&format!("r/{n}"))), ["c", "a", "b", "d"]);
+    // Uno de los nombres nuevos ya es de otro que no se mueve.
+    let d = t.run(items(&[("a", "b"), ("b", "a"), ("c", "d")]));
+    assert_eq!(d.errors.len(), 1, "{:?}", d.errors);
+    assert_eq!(t.ls("r"), ["a", "b", "c", "d"]);
+    // «b» y «B» son dos en Linux.
+    if !cfg!(windows) {
+        t.put("m/b", "chica");
+        t.put("m/B", "grande");
+        let d = t.run(Task::RenameAll(vec![(t.at("m/b"), "B".into()), (t.at("m/B"), "b".into())]));
+        clean(&d);
+        assert_eq!((t.read("m/b"), t.read("m/B")), ("grande".into(), "chica".into()));
+        clean(&t.undo(&d));
+        assert_eq!((t.read("m/b"), t.read("m/B")), ("chica".into(), "grande".into()));
+    }
+    // Cancelado en cualquier momento, estan todos y ninguno escondido.
+    for i in 0..300 {
+        let n = 40;
+        let dir = format!("k{i}");
+        (0..n).for_each(|k| drop(t.put(&format!("{dir}/{k}"), &k.to_string())));
+        let v = (0..n).map(|k| (t.at(&format!("{dir}/{k}")), ((k + 1) % n).to_string())).collect();
+        t.q.add(Task::RenameAll(v));
+        std::thread::sleep(Duration::from_micros(i * 10));
+        t.q.cancel_all();
+        let d = t.rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        let v = t.ls(&dir);
+        assert_eq!(v.len(), n, "{d:?}");
+        assert!(!v.iter().any(|x| x.starts_with(".docfiles")), "{v:?}");
+        let mut all: Vec<usize> = v.iter().map(|x| t.read(&format!("{dir}/{x}")).parse().unwrap()).collect();
+        all.sort();
+        assert_eq!(all, (0..n).collect::<Vec<_>>());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn los_huecos_y_las_etiquetas_de_carpeta_se_copian() {
+    use std::io::{Seek, SeekFrom, Write};
+    use std::os::unix::fs::MetadataExt;
+    let t = T::new();
+    let mut f = File::create(t.at("disco.img")).unwrap();
+    f.write_all(b"principio").unwrap();
+    f.seek(SeekFrom::Start(300 << 20)).unwrap();
+    f.write_all(b"medio").unwrap();
+    f.set_len(700 << 20).unwrap();
+    drop(f);
+    let same = |a: &Path, b: &Path| std::process::Command::new("cmp").args([a, b]).status().unwrap().success();
+    for to in ["dst", "otro"] {
+        let d = t.go(Kind::Copy, &["disco.img"], to);
+        clean(&d);
+        let c = t.at(to).join("disco.img");
+        let m = fs::metadata(&c).unwrap();
+        assert_eq!(m.len(), 700 << 20);
+        assert!(m.blocks() * 512 < 4 << 20, "{}", m.blocks() * 512);
+        assert!(same(&t.at("disco.img"), &c));
+    }
+    // Las etiquetas de una carpeta, a otro disco: si los dos discos las admiten.
+    t.put("fotos/a", "a");
+    let (dir, name) = (std::ffi::CString::new(t.at("fotos").to_str().unwrap()).unwrap(), c"user.xdg.tags");
+    // SAFETY: cadenas acabadas en cero y un valor con su largo.
+    let set = unsafe { libc::setxattr(dir.as_ptr(), name.as_ptr(), b"verano".as_ptr().cast(), 6, 0) };
+    clean(&t.go(Kind::Copy, &["fotos"], "dst"));
+    if set == 0 {
+        let to = std::ffi::CString::new(t.at("dst/fotos").to_str().unwrap()).unwrap();
+        let mut b = [0u8; 16];
+        // SAFETY: lo mismo, y el hueco con el suyo.
+        let n = unsafe { libc::getxattr(to.as_ptr(), name.as_ptr(), b.as_mut_ptr().cast(), 16) };
+        assert_eq!(&b[..n.max(0) as usize], b"verano");
+    }
+}
+
+/// Un archivo suelto que ya ha llegado se puede deshacer aunque se cancele en ese momento.
+#[test]
+fn cancelar_al_acabar_no_deja_nada_suelto() {
+    let t = T::new();
+    t.put("uno", &"x".repeat(200_000));
+    for i in 0..300 {
+        t.q.add(Task::Transfer { kind: Kind::Copy, items: vec![t.at("uno")], dest: t.at("dst") });
+        std::thread::sleep(Duration::from_micros(i * 5));
+        t.q.cancel_all();
+        let d = t.rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        if t.has("dst/uno") {
+            assert!(!d.steps.is_empty(), "{i}: {d:?}");
+            t.undo(&d);
+        }
+        assert!(t.ls("dst").is_empty(), "{i}: {:?}", t.ls("dst"));
+    }
+}
+
+/// Si no se puede comprimir, ningun archivo aparece como hecho.
+#[test]
+fn comprimir_mal_no_da_nada_por_hecho() {
+    use core_remote::pack::{Format, How, Level};
+    let t = T::new();
+    for n in 0..20 {
+        t.put(&format!("v/{n}"), &"x".repeat(5000));
+    }
+    let d = t.run(Task::Pack { items: vec![t.at("v")], dir: t.at("v/0/x"), name: "c".into(), how: How { format: Format::Zip, level: Level::Fast, password: String::new(), volume: None }, check: false });
+    assert_eq!(d.ok, 0);
+    let left: Vec<_> = d.progress.track.look().lines.iter().filter(|l| l.fate != Fate::Failed).map(|l| l.path.clone()).collect();
+    assert!(left.is_empty(), "{left:?}");
+}

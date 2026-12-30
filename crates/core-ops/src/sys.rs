@@ -14,7 +14,11 @@ pub fn copy_file(src: &Path, tmp: &Path, p: &Progress) -> io::Result<()> {
     let mut r = File::open(src)?;
     let m = r.metadata()?;
     let mut w = File::options().write(true).create_new(true).open(tmp)?;
-    loop {
+    #[cfg(target_os = "linux")]
+    let whole = !holes(&mut r, &mut w, &m, p)?;
+    #[cfg(not(target_os = "linux"))]
+    let whole = true;
+    while whole {
         p.check()?;
         // `io::copy` usa copy_file_range (y clona los bloques si el disco sabe); por trozos, para poder cancelar.
         let n = io::copy(&mut (&mut r).take(8 << 20), &mut w)?;
@@ -30,6 +34,63 @@ pub fn copy_file(src: &Path, tmp: &Path, p: &Progress) -> io::Result<()> {
     }
     let _ = w.set_permissions(m.permissions());
     Ok(())
+}
+
+/// Un archivo con huecos (el disco de una maquina virtual) se copia con ellos: si no, ocuparia lo que dice y no lo que tiene. `false`: no los tiene.
+#[cfg(target_os = "linux")]
+fn holes(r: &mut File, w: &mut File, m: &fs::Metadata, p: &Progress) -> io::Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+    let len = m.len();
+    if len < 1 << 16 || m.blocks() * 512 >= len {
+        return Ok(false);
+    }
+    // SAFETY: un descriptor abierto y dos numeros.
+    let seek = |r: &File, at: u64, how: i32| unsafe { libc::lseek(r.as_raw_fd(), at as i64, how) };
+    let mut at = 0;
+    while at < len {
+        p.check()?;
+        let from = match seek(r, at, libc::SEEK_DATA) {
+            n if n >= 0 => (n as u64).min(len),
+            // Ya no hay mas datos.
+            _ if io::Error::last_os_error().raw_os_error() == Some(libc::ENXIO) => len,
+            // El disco no sabe: a la manera de siempre.
+            _ if at == 0 => {
+                r.seek(SeekFrom::Start(0))?;
+                return Ok(false);
+            }
+            _ => return Err(io::Error::last_os_error()),
+        };
+        p.done.fetch_add(from - at, Relaxed);
+        if from >= len {
+            break;
+        }
+        let end = seek(r, from, libc::SEEK_HOLE);
+        let end = if end < 0 { len } else { (end as u64).min(len) };
+        r.seek(SeekFrom::Start(from))?;
+        w.seek(SeekFrom::Start(from))?;
+        at = from;
+        while at < end {
+            p.check()?;
+            let n = io::copy(&mut (&mut *r).take((end - at).min(8 << 20)), w)?;
+            if n == 0 {
+                return Err(io::Error::other("ha cambiado mientras se copiaba"));
+            }
+            p.done.fetch_add(n, Relaxed);
+            at += n;
+        }
+    }
+    w.set_len(len)?;
+    Ok(true)
+}
+
+/// Lo mismo, de una carpeta a otra.
+#[cfg(target_os = "linux")]
+pub fn copy_dir_xattrs(src: &Path, dst: &Path) {
+    if let (Ok(r), Ok(w)) = (File::open(src), File::open(dst)) {
+        copy_xattrs(&r, &w);
+    }
 }
 
 /// Las etiquetas y comentarios de Dolphin viven en estos atributos.

@@ -801,6 +801,18 @@ mod tests {
             }
         }
         // Un RAR con contraseña: los nombres se ven y se avisa.
+        let zip = std::fs::read(d.join("cosas.zip")).unwrap();
+        let t = std::env::temp_dir().join(format!("prev-trozos-{}", std::process::id()));
+        std::fs::create_dir_all(&t).unwrap();
+        let part = |n: &str| make(&t.join(n), V, How::default(), &[], &|| false).what;
+        for (n, b) in [("p.zip.001", &zip[..100]), ("p.zip.002", &zip[100..]), ("q.zip.002", &zip[..100])] {
+            std::fs::write(t.join(n), b).unwrap();
+        }
+        for n in ["p.zip.001", "p.zip.002"] {
+            assert!(matches!(part(n), What::Folder { names, archive: true, .. } if names.total == 2), "{n}");
+        }
+        assert!(matches!(part("q.zip.002"), What::Nothing(s) if s.contains("q.zip.001")));
+        let _ = std::fs::remove_dir_all(&t);
         assert!(matches!(see("cosas.rar").what, What::Folder { names, archive: true, .. } if names.total > 1 && names.locked));
         let p = see("dibujo.svg");
         assert!(p.code && matches!(p.what, What::Image { vector: true, real: (200, 100), .. }));

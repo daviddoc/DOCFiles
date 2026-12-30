@@ -410,7 +410,15 @@ pub struct App {
     /// Una ventana de mas: sus pestañas no se recuerdan.
     extra: bool,
     changed_at: Option<Instant>,
+    /// Ya ha dicho que se cierre aunque haya trabajos.
     closing: bool,
+    /// Se le esta preguntando si cierra: el titulo y la explicacion.
+    pub quitting: Option<(String, &'static str)>,
+    /// Desde cuando se ve el aviso de la barra de abajo.
+    said: Instant,
+    /// Cuanto se han corrido las pestañas de cada panel, y cual se veia entonces.
+    pub tabs_off: [f32; 2],
+    pub tabs_seen: [(u64, u32); 2],
 }
 
 impl App {
@@ -581,7 +589,7 @@ impl App {
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None, unpack_to: None, pack_box: None, packing: s.comprimir.clone(), locked: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
-            extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, cfg,
+            extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, quitting: None, said: Instant::now(), tabs_off: [0.0; 2], tabs_seen: [(u64::MAX, 0); 2], cfg,
         };
         let (tx, w) = (a.tx.clone(), wake.clone());
         let tell = move |c| {
@@ -628,6 +636,7 @@ impl App {
 
     pub fn note(&mut self, s: impl Into<String>) {
         self.status = s.into();
+        self.said = Instant::now();
         self.log.push(format!("{:>7.1} s  {}", self.t0.elapsed().as_secs_f32(), self.status));
         if self.log.len() > 200 {
             self.log.remove(0);
@@ -844,11 +853,30 @@ impl App {
         let watched = false;
         if !busy && !watched {
             self.closing = false;
+            self.quitting = None;
+        }
+        if !self.status.is_empty() {
+            // Lo que dice que algo esta en marcha espera mas; todo queda en el diagnostico.
+            let left = Duration::from_secs(if self.status.ends_with('…') { 90 } else { 15 + self.status.len() as u64 / 20 }).saturating_sub(self.said.elapsed());
+            if left.is_zero() {
+                self.status.clear();
+            }
+            self.ctx.request_repaint_after(left);
         }
         if ui.input(|i| i.viewport().close_requested()) && (busy || watched) && !self.closing {
-            self.closing = true;
-            self.ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.note(if busy { "Hay trabajos en curso. Vuelve a cerrar para cancelarlos y salir." } else { "Otro programa está viendo un vídeo del servidor y se cortará. Vuelve a cerrar para salir." });
+            // Cerrar otra vez con la pregunta delante es contestarla.
+            if self.quitting.is_none() {
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.quitting = Some(if busy {
+                    let n = self.queue.jobs().len();
+                    (if n == 1 { "Hay un trabajo en marcha".into() } else { format!("Hay {n} trabajos en marcha") }, "Si sales ahora se cancela. Lo que ya está hecho se queda, y ningún archivo se queda a medias.")
+                } else {
+                    ("Otro programa está viendo un vídeo del servidor".into(), "Si sales ahora, el vídeo se corta.")
+                });
+                // Puede estar minimizada o detras de otra.
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                self.ctx.request_repaint();
+            }
         }
         if let Some(m) = &mut self.measure {
             m.frames += 1;
@@ -862,6 +890,15 @@ impl App {
             }
             self.ctx.request_repaint();
         }
+    }
+
+    pub fn quit(&mut self, yes: bool) {
+        self.quitting = None;
+        if yes {
+            self.closing = true;
+            self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        self.ctx.request_repaint();
     }
 
     /// Al cerrar. No vuelve.

@@ -119,7 +119,7 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 - «Comprimir…» en ZIP, 7Z o TAR.GZ: cuatro niveles, contraseña (AES-256) y volúmenes de cualquier tamaño, y comprobándolo al terminar. El RAR no se puede crear.
 - Con 7-Zip instalado, sale además «Extraer aquí con 7-Zip», por si algo no sale.
 - Si tiene contraseña, la pide, y la recuerda hasta cerrar el programa.
-- Los enlaces no se sacan, y lo que intente escribirse fuera de su carpeta no aparece.
+- Los enlaces salen si apuntan a algo de lo extraído (en Windows, solo los duros). Los demás, lo que intente escribirse fuera de su carpeta y los nombres repetidos se quedan dentro, y el informe dice cuáles y por qué.
 - Para mirar dentro de uno que está en un servidor hay que traerlo entero: hasta 300 MB.
 - Para abrirlo con otro programa: botón derecho, «Abrir con el programa del sistema».
 

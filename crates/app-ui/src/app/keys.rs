@@ -302,6 +302,24 @@ impl App {
             e.append(&mut raw.events);
             raw.events = e;
         }
+        // La pregunta al cerrar va antes que cualquier cuadro.
+        if self.quitting.is_some() {
+            let mut said = None;
+            raw.events.retain(|e| match e {
+                egui::Event::Key { key, pressed, .. } => {
+                    if *pressed && matches!(key, Key::Enter | Key::Escape) && said.is_none() {
+                        said = Some(*key == Key::Enter);
+                    }
+                    false
+                }
+                egui::Event::Text(_) | egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) => false,
+                _ => true,
+            });
+            if let Some(yes) = said {
+                self.quit(yes);
+            }
+            return;
+        }
         // La ayuda se abre desde cualquier cuadro, y mientras esta, el teclado es suyo.
         if self.tune.is_none() && !self.picking() {
             let mut asked = false;

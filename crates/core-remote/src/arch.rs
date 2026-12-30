@@ -88,6 +88,11 @@ fn volume(name: &str) -> Option<Volume> {
     }
 }
 
+/// Si es un trozo de uno partido, el archivo por el que se abre el juego. Falla si falta alguno.
+pub fn joined(f: &Path) -> Option<io::Result<PathBuf>> {
+    f.file_name()?.to_str().and_then(volume).map(|_| whole(f))
+}
+
 /// El que representa a su juego de volumenes, para no sacar dos veces lo mismo.
 pub fn first(f: &Path) -> PathBuf {
     f.file_name().and_then(|n| n.to_str()).and_then(volume).map_or_else(|| f.into(), |v| f.with_file_name(v.first))
@@ -271,11 +276,103 @@ struct Index {
     dirs: HashMap<String, Vec<Item>>,
     /// Trae una ruta imposible.
     deep: bool,
+    /// Los que tenian permiso para ejecutarse.
+    exec: HashSet<String>,
+    links: HashMap<String, Link>,
+    /// De los que un `tar` trae varias veces, cuantas: vale la ultima.
+    times: HashMap<String, usize>,
+    /// Lo que no se va a sacar, y por que.
+    left: Vec<(String, &'static str)>,
+}
+
+/// A donde apunta un enlace.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Link {
+    /// A esta ruta, tal como esta escrita.
+    Soft(String),
+    /// Es otro nombre de este archivo de dentro.
+    Hard(String),
+    /// Lo dice su contenido: hay que leerlo.
+    Inside,
+}
+
+/// Lo que se sabe de cada cosa de dentro y no cabe en `Item`.
+pub struct Extras(Arc<Index>);
+impl Extras {
+    pub fn exec(&self, inner: &str) -> bool {
+        self.0.exec.contains(inner)
+    }
+    pub fn link(&self, inner: &str) -> Option<&Link> {
+        self.0.links.get(inner)
+    }
+    /// Lo que se queda dentro sin sacar.
+    pub fn left(&self) -> &[(String, &'static str)] {
+        &self.0.left
+    }
+}
+pub fn extras(f: &Path) -> io::Result<Extras> {
+    index(f).map(Extras)
+}
+
+/// Lee a donde apuntan los enlaces que lo llevan en su contenido.
+pub fn targets(f: &Path, want: &[String], tick: &dyn Fn() -> io::Result<()>) -> io::Result<HashMap<String, String>> {
+    struct Aims<'a> {
+        want: HashSet<&'a str>,
+        tick: &'a dyn Fn() -> io::Result<()>,
+        cur: Option<(String, Vec<u8>)>,
+        got: HashMap<String, String>,
+    }
+    impl rarchive::Sink for Aims<'_> {
+        fn begin(&mut self, e: &rarchive::Entry) -> io::Result<bool> {
+            self.cur = tidy(&e.name).filter(|n| e.is_link && e.size < 4096 && self.want.contains(n.as_str())).map(|n| (n, Vec::new()));
+            Ok(self.cur.is_some())
+        }
+        fn data(&mut self, b: &[u8]) -> io::Result<()> {
+            if let Some((_, v)) = self.cur.as_mut().filter(|c| c.1.len() < 4096) {
+                v.extend(b);
+            }
+            (self.tick)()
+        }
+        fn end(&mut self, _: &rarchive::Entry) -> io::Result<()> {
+            if let Some((n, v)) = self.cur.take() {
+                if let Some(t) = String::from_utf8(v).ok().filter(|t| !t.is_empty()) {
+                    self.got.insert(n, t);
+                }
+            }
+            if self.got.len() == self.want.len() { Err(io::Error::other("ya está")) } else { Ok(()) }
+        }
+    }
+    guard::guard(|| {
+        let mut s = Aims { want: want.iter().map(String::as_str).collect(), tick, cur: None, got: HashMap::new() };
+        if let Kind::Packed(a) = open(&here(f)?, f)? {
+            // Los que no se puedan leer se notan en que faltan.
+            let _ = a.extract(&mut s);
+            tick()?;
+        }
+        Ok(s.got)
+    })
+    .unwrap_or_else(|| Err(broken()))
+}
+
+/// Si su dueño podia ejecutarlo. Los permisos de Unix van arriba en un ZIP o un 7Z, y tal cual en un RAR.
+fn runs(attr: u64) -> bool {
+    [attr >> 16 & 0xFFFF, attr].iter().any(|m| m & !0xFFFF == 0 && m & 0o170000 == 0o100000 && m & 0o111 != 0)
+}
+
+/// Lo que cuenta de un `tar`: lo demas son notas suyas o dispositivos.
+fn real(t: tar::EntryType) -> bool {
+    t.is_file() || t.is_dir() || t.is_symlink() || t.is_hard_link() || t.is_contiguous() || t.is_gnu_sparse()
 }
 
 impl Index {
-    fn add(&mut self, raw: &str, dir: bool, link: bool, size: u64, modified: Option<SystemTime>) {
-        let Some(p) = tidy(raw) else { return };
+    fn add(&mut self, raw: &str, dir: bool, link: Option<Link>, exec: bool, size: u64, modified: Option<SystemTime>) {
+        let Some(p) = tidy(raw) else {
+            // Un «./» suelto no es nada.
+            if raw.split(['/', '\\']).any(|x| !x.is_empty() && x != ".") {
+                self.left.push((raw.chars().take(200).collect(), "su ruta se sale de la carpeta, y se ha dejado fuera por seguridad"));
+            }
+            return;
+        };
         // Cada carpeta guarda su ruta entera: con miles una dentro de otra, un archivo de nada ocuparia gigas.
         if p.len() > LONG || p.matches('/').count() > DEEP {
             self.deep = true;
@@ -288,7 +385,15 @@ impl Index {
             at = if at.is_empty() { d.into() } else { format!("{at}/{d}") };
             rest = r;
         }
-        self.put(&at, Item { name: rest.into(), dir, link, hidden: rest.starts_with('.'), size: if dir { 0 } else { size }, modified });
+        if !dir {
+            // Si viene dos veces, vale lo de la ultima.
+            if exec { self.exec.insert(p.clone()); } else { self.exec.remove(&p); }
+            match &link {
+                Some(l) => self.links.insert(p.clone(), l.clone()),
+                None => self.links.remove(&p),
+            };
+        }
+        self.put(&at, Item { name: rest.into(), dir, link: link.is_some(), hidden: rest.starts_with('.'), size: if dir { 0 } else { size }, modified });
         if dir {
             self.dirs.entry(p).or_default();
         }
@@ -304,9 +409,22 @@ impl Index {
         }
         self.dirs.entry(at.into()).or_default().push(i);
     }
-    /// Un `tar` puede traer varias veces el mismo archivo: vale el ultimo.
-    fn end(mut self) -> Self {
-        for v in self.dirs.values_mut() {
+    /// Un `tar` puede traer varias veces el mismo archivo, si se le ha ido añadiendo: vale el ultimo. En los demas es raro, y se dice.
+    fn end(mut self, tar: bool) -> Self {
+        for (at, v) in &mut self.dirs {
+            let mut have = HashSet::with_capacity(v.len());
+            let twice: HashSet<String> = v.iter().filter(|i| !have.insert(i.name.as_str())).map(|i| i.name.clone()).collect();
+            if twice.is_empty() {
+                continue;
+            }
+            for n in twice {
+                let full = if at.is_empty() { n.clone() } else { format!("{at}/{n}") };
+                if tar {
+                    self.times.insert(full, v.iter().filter(|i| i.name == n).count());
+                } else {
+                    self.left.push((format!("{full} (repetido)"), "viene más de una vez con el mismo nombre, y solo ha salido uno"));
+                }
+            }
             let mut have = HashSet::new();
             v.reverse();
             v.retain(|i| have.insert(i.name.clone()));
@@ -362,6 +480,7 @@ fn indexed(f: &Path) -> io::Result<Arc<Index>> {
         return Ok(s.2.clone());
     }
     let mut x = Index::default();
+    let mut tar = false;
     match open(&file, f)? {
         Kind::Packed(a) => {
             if a.needs_password() && password(f).is_none() {
@@ -369,10 +488,11 @@ fn indexed(f: &Path) -> io::Result<Arc<Index>> {
             }
             a.verify_password().map_err(error)?;
             for e in a.entries() {
-                x.add(&e.name, e.is_dir, e.is_link, e.size, e.mtime.or_else(|| dos(e.dos_time?)));
+                x.add(&e.name, e.is_dir, e.is_link.then_some(Link::Inside), runs(e.attributes), e.size, e.mtime.or_else(|| dos(e.dos_time?)));
             }
         }
         Kind::Tar(r) => {
+            tar = true;
             let mut a = tar::Archive::new(r);
             for e in a.entries()? {
                 let e = match e {
@@ -382,9 +502,12 @@ fn indexed(f: &Path) -> io::Result<Arc<Index>> {
                     Err(_) => break,
                 };
                 let t = e.header().entry_type();
-                if t.is_file() || t.is_dir() || t.is_symlink() || t.is_hard_link() || t.is_contiguous() || t.is_gnu_sparse() {
+                if real(t) {
+                    let to = || e.link_name_bytes().map(|n| String::from_utf8_lossy(&n).into_owned()).unwrap_or_default();
+                    let link = if t.is_symlink() { Some(Link::Soft(to())) } else { t.is_hard_link().then(|| Link::Hard(tidy(&to()).unwrap_or_default())) };
+                    let exec = e.header().mode().is_ok_and(|m| m & 0o111 != 0);
                     let when = e.header().mtime().ok().map(|s| UNIX_EPOCH + Duration::from_secs(s));
-                    x.add(&String::from_utf8_lossy(&e.path_bytes()), t.is_dir(), t.is_symlink() || t.is_hard_link(), e.size(), when);
+                    x.add(&String::from_utf8_lossy(&e.path_bytes()), t.is_dir(), link, exec, e.size(), when);
                 }
             }
         }
@@ -392,7 +515,7 @@ fn indexed(f: &Path) -> io::Result<Arc<Index>> {
     if x.deep {
         return Err(too_deep());
     }
-    let x = Arc::new(x.end());
+    let x = Arc::new(x.end(tar));
     let mut s = SEEN.lock().unwrap();
     s.retain(|s| s.0 != f);
     if s.len() >= 6 {
@@ -541,10 +664,19 @@ fn got(p: &Path, from: u64, sink: &mut Sink) -> io::Result<()> {
         Kind::Tar(r) => {
             let mut a = tar::Archive::new(r);
             let mut b = vec![0; 1 << 17];
+            let mut before = index(&f)?.times.get(&inner).map_or(0, |n| n - 1);
             for e in a.entries()? {
                 let mut e = e?;
                 (one.sink)(&[])?;
-                if e.size() != i.size || tidy(&String::from_utf8_lossy(&e.path_bytes())).as_deref() != Some(&inner) {
+                let t = e.header().entry_type();
+                if t.is_dir() || !real(t) || tidy(&String::from_utf8_lossy(&e.path_bytes())).as_deref() != Some(&inner) {
+                    continue;
+                }
+                if before > 0 {
+                    before -= 1;
+                    continue;
+                }
+                if e.size() != i.size {
                     continue;
                 }
                 loop {
@@ -584,11 +716,13 @@ fn taken(f: &Path, want: &[(String, u64)], out: &dyn Out) -> io::Result<()> {
         out: &'a dyn Out,
         cur: Option<(usize, File)>,
         bad: &'a Mutex<Vec<usize>>,
+        /// Los que esta escribiendo algun hilo: con un nombre repetido, dos querrian el mismo.
+        busy: &'a Mutex<HashSet<usize>>,
     }
     impl rarchive::Sink for Many<'_> {
         fn begin(&mut self, e: &rarchive::Entry) -> io::Result<bool> {
             let Some(p) = tidy(&e.name).filter(|_| !e.is_dir && !e.is_link) else { return Ok(false) };
-            let n = self.left.lock().unwrap().get(p.as_str()).copied().filter(|n| self.want[*n].1 == e.size);
+            let n = self.left.lock().unwrap().get(p.as_str()).copied().filter(|n| self.want[*n].1 == e.size).filter(|n| self.busy.lock().unwrap().insert(*n));
             self.cur = n.map(|n| self.out.open(n).map(|f| (n, f))).transpose()?;
             Ok(self.cur.is_some())
         }
@@ -612,12 +746,13 @@ fn taken(f: &Path, want: &[(String, u64)], out: &dyn Out) -> io::Result<()> {
             self.bad.lock().unwrap().extend(self.cur.take().map(|c| c.0));
         }
     }
-    let bad = Mutex::new(Vec::new());
+    let (bad, busy) = (Mutex::new(Vec::new()), Mutex::new(HashSet::new()));
     match open(&file, f)? {
         Kind::Packed(a) => loop {
             bad.lock().unwrap().clear();
-            let (l, b) = (&left, &bad);
-            let r = a.extract_parallel(rarchive::threads().min(4), move || Many { left: l, want, out, cur: None, bad: b });
+            busy.lock().unwrap().clear();
+            let (l, b, busy) = (&left, &bad, &busy);
+            let r = a.extract_parallel(rarchive::threads().min(4), move || Many { left: l, want, out, cur: None, bad: b, busy });
             let Err(e) = r else { break };
             // Uno estropeado no impide sacar los demas: se aparta y se repite con lo que falta.
             let name = match &e {
@@ -635,11 +770,19 @@ fn taken(f: &Path, want: &[(String, u64)], out: &dyn Out) -> io::Result<()> {
         Kind::Tar(r) => {
             let mut a = tar::Archive::new(r);
             let mut b = vec![0; 1 << 17];
+            let mut times = index(f)?.times.clone();
             for e in a.entries()? {
                 let mut e = e?;
                 out.tick(None, &[])?;
                 let Some(p) = tidy(&String::from_utf8_lossy(&e.path_bytes())) else { continue };
                 let t = e.header().entry_type();
+                // Todavia vendra otro igual, mas nuevo.
+                if let Some(k) = times.get_mut(&p).filter(|_| real(t) && !t.is_dir()) {
+                    *k = k.saturating_sub(1);
+                    if *k > 0 {
+                        continue;
+                    }
+                }
                 let Some(n) = left.lock().unwrap().get(p.as_str()).copied().filter(|n| want[*n].1 == e.size() && !t.is_dir() && !t.is_symlink() && !t.is_hard_link()) else { continue };
                 let mut f = out.open(n)?;
                 loop {

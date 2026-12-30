@@ -24,3 +24,6 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", 
 
 [dev-dependencies]
 core-remote = { path = "../core-remote", features = ["pega"] }
+# Para hacer comprimidos raros.
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false }

@@ -7,6 +7,10 @@ use crate::{Guard, Names};
 
 /// `None`: no es de los que se conocen.
 pub fn list(path: &Path, name: &str, head: &[u8], mut f: Guard<'_>) -> Option<io::Result<Names>> {
+    // Un trozo suelto parece dañado, o no parece nada: se mira el juego entero.
+    if let Some(r) = core_remote::arch::joined(path) {
+        return Some(r.and_then(|p| packed(&p)));
+    }
     if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
         return Some(core_docs::zip::list(&mut f).map(|v| {
             let mut n = Names::default();

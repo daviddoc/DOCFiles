@@ -55,6 +55,7 @@ impl Cx<'_> {
             let at = dest.join(&only.name);
             if std::fs::symlink_metadata(&at).is_err() {
                 self.transfer_all(Kind::Copy, &items, dest);
+                self.left_out(a);
                 return Ok((self.errors.len() == errors, at));
             }
         }
@@ -69,10 +70,23 @@ impl Cx<'_> {
         }
         let before = self.steps.len();
         self.transfer_all(Kind::Copy, &items, &into);
+        self.left_out(a);
         // La carpeta es nueva: para deshacerlo basta con quitarla a ella.
         self.steps.truncate(before);
         self.steps.push(Step::Created(into.clone()));
         Ok((self.errors.len() == errors, into))
+    }
+
+    /// Dice lo que lleva dentro y no puede salir.
+    fn left_out(&mut self, a: &Path) {
+        const MOST: usize = 50;
+        let Ok(x) = arch::extras(a) else { return };
+        for (n, why) in x.left().iter().take(MOST) {
+            self.wrong(&a.join(n.trim_start_matches(['/', '\\'])), why);
+        }
+        if x.left().len() > MOST {
+            self.wrong(a, &format!("y otros {} que no han salido por lo mismo", x.left().len() - MOST));
+        }
     }
 
     /// Lee cada uno entero, sin escribir nada.

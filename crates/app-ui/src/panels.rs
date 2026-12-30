@@ -200,6 +200,19 @@ impl App {
         }
     }
 
+    /// La pregunta al cerrar con algo en marcha.
+    pub fn quit_box(&mut self, ui: &mut egui::Ui, main: Rect) {
+        let Some((title, why)) = &self.quitting else { return };
+        let jobs = self.queue.jobs();
+        let mut names: Vec<String> = jobs.iter().take(4).map(|j| j.title.clone()).collect();
+        if jobs.len() > names.len() {
+            names.push(format!("… y {} más", jobs.len() - names.len()));
+        }
+        if let Some(n) = modal(ui.ctx(), main, "salir", false, title, &names, why, &["Seguir aquí (Esc)", "Salir (Intro)"]) {
+            self.quit(n == 1);
+        }
+    }
+
     /// Prepara las miniaturas del primer nombre repetido, si son imagenes.
     fn clash_pics(&mut self) -> bool {
         let c = &self.clashes[0];

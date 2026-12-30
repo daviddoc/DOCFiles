@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -38,6 +38,8 @@ pub struct One {
 struct Plan {
     dirs: Vec<One>,
     files: Vec<One>,
+    /// Los enlaces de un comprimido: se crean al final, cuando ya no se escribe nada que pueda pasar por ellos.
+    links: Vec<One>,
 }
 
 /// Lo que sale de archivos comprimidos se junta para sacarlo de una pasada.
@@ -243,6 +245,7 @@ impl Cx<'_> {
         if let Some(b) = self.batch.as_mut().filter(|_| is_arch(src)) {
             b.plan.dirs.append(&mut plan.dirs);
             b.plan.files.append(&mut plan.files);
+            b.plan.links.append(&mut plan.links);
             b.tops.push(dst.into());
             return Ok(());
         }
@@ -258,7 +261,14 @@ impl Cx<'_> {
 
     fn plan(&mut self, plan: &mut Plan, src: &Path, dst: &Path, item: Item, top: bool) -> io::Result<()> {
         if !is_remote(dst) {
-            valid_name(&dst.file_name().unwrap_or_default().to_string_lossy()).map_err(|e| other(&format!("{}: {e}", src.display())))?;
+            if let Err(e) = valid_name(&dst.file_name().unwrap_or_default().to_string_lossy()) {
+                // De un comprimido sale todo lo demas; de un servidor, no: al mover se quedaria sin borrar.
+                if !top && is_arch(src) {
+                    self.wrong(src, &e.to_string());
+                    return Ok(());
+                }
+                return Err(other(&format!("{}: {e}", src.display())));
+            }
         }
         // Un enlace a una carpeta puede dar vueltas sobre si misma.
         if item.dir && item.link && !top {
@@ -266,7 +276,7 @@ impl Cx<'_> {
             return Ok(());
         }
         if item.link && is_arch(src) {
-            self.wrong(src, "es un enlace y no se ha sacado");
+            plan.links.push(One { sync: false, src: src.into(), dst: dst.into(), item });
             return Ok(());
         }
         let dir = item.dir;
@@ -299,6 +309,59 @@ impl Cx<'_> {
         (self.errors.len() - before).min(b.tops.len())
     }
 
+    /// Crea los enlaces de lo que ha salido de un comprimido. Los simbolicos, solo si no llevan fuera de lo extraido.
+    fn links(&mut self, plan: &Plan, tops: &[PathBuf]) -> io::Result<()> {
+        let mut left: Vec<(PathBuf, String, &One)> = plan.links.iter().filter_map(|l| arch::split(&l.src).map(|(a, i)| (a, i, l))).collect();
+        if left.is_empty() {
+            return Ok(());
+        }
+        let out: std::collections::HashMap<&Path, &Path> = plan.files.iter().map(|f| (&*f.src, &*f.dst)).collect();
+        while let Some(a) = left.first().map(|x| x.0.clone()) {
+            let (mine, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(|x| x.0 == a);
+            left = rest;
+            let x = arch::extras(&a)?;
+            let ask: Vec<String> = mine.iter().filter(|m| x.link(&m.1) == Some(&arch::Link::Inside)).map(|m| m.1.clone()).collect();
+            let p = self.p;
+            let read = if ask.is_empty() { Default::default() } else { arch::targets(&a, &ask, &|| p.check())? };
+            for (_, inner, l) in mine {
+                self.p.check()?;
+                let r = match x.link(&inner) {
+                    _ if is_remote(&l.dst) => Err(other("es un enlace, y no se puede crear en un servidor")),
+                    Some(arch::Link::Hard(to)) => self.twin(&a, to, l, &out),
+                    Some(arch::Link::Soft(to)) => soft(to, &l.dst, tops),
+                    _ => read.get(&inner).map_or_else(|| Err(other("es un enlace que no se puede leer, y se ha dejado fuera")), |to| soft(to, &l.dst, tops)),
+                };
+                match r {
+                    Ok(()) => {
+                        self.p.track.end(&l.src, Fate::Done, "");
+                        if tops.contains(&l.dst) {
+                            self.steps.push(Step::Created(l.dst.clone()));
+                        }
+                    }
+                    Err(e) if cut(&e) => return Err(e),
+                    Err(e) => self.wrong(&l.src, &crate::explain(&e)),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Otro nombre de un archivo del mismo comprimido.
+    fn twin(&mut self, a: &Path, to: &str, l: &One, out: &std::collections::HashMap<&Path, &Path>) -> io::Result<()> {
+        let src = arch::enter(a).filter(|_| !to.is_empty()).ok_or_else(|| other("es un enlace a algo que no está"))?.join(to);
+        if let Some(have) = out.get(&*src).filter(|d| fs::symlink_metadata(d).is_ok_and(|m| m.is_file())) {
+            if fs::hard_link(have, &l.dst).is_ok() {
+                return Ok(());
+            }
+        }
+        // El disco no los admite, o el otro no se ha pedido: sale su contenido.
+        let item = remote::stat(&src).ok().filter(|i| !i.dir && !i.link).ok_or_else(|| other("es un enlace a algo que no está"))?;
+        let one = One { sync: false, src, dst: l.dst.clone(), item };
+        let errors = Mutex::new(Vec::new());
+        pull(&[&one], self.p, self.j, &errors)?;
+        errors.into_inner().unwrap().into_iter().next().map_or(Ok(()), |(_, e)| Err(e))
+    }
+
     /// `folder`: los errores se apuntan uno a uno; si no, el de su unico archivo es el del trabajo. `tops`: lo pedido.
     fn copy_net(&mut self, plan: &Plan, folder: bool, tops: &[PathBuf]) -> io::Result<bool> {
         let before = self.errors.len();
@@ -314,7 +377,7 @@ impl Cx<'_> {
                 }
             }
         }
-        let (next, errors) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+        let (next, there, errors) = (AtomicUsize::new(0), AtomicBool::new(false), Mutex::new(Vec::new()));
         let (p, j) = (self.p, self.j);
         let (packed, files): (Vec<&One>, Vec<&One>) = plan.files.iter().partition(|f| is_arch(&f.src));
         let r = pull(&packed, p, j, &errors);
@@ -327,7 +390,10 @@ impl Cx<'_> {
                         p.track.end(&f.src, Fate::Failed, &crate::explain(&e));
                         errors.lock().unwrap().push((f, e));
                     }
-                    Ok(()) => p.track.end(&f.src, Fate::Done, ""),
+                    Ok(()) => {
+                        there.store(true, Relaxed);
+                        p.track.end(&f.src, Fate::Done, "");
+                    }
                 }
             }
         };
@@ -337,13 +403,18 @@ impl Cx<'_> {
             (1..n).for_each(|_| drop(s.spawn(work)));
             work();
         });
-        self.p.check()?;
         let mut errors = errors.into_inner().unwrap();
+        // Un archivo suelto que ya ha llegado se tiene que poder deshacer, aunque se cancele justo ahora.
+        if !folder && there.into_inner() && !is_remote(&plan.files[0].dst) {
+            self.steps.push(Step::Created(plan.files[0].dst.clone()));
+        }
         // Lo que haya salido antes de un fallo general se queda, y se puede deshacer.
         for f in packed.iter().filter(|f| !is_remote(&f.dst) && tops.contains(&f.dst) && fs::symlink_metadata(&f.dst).is_ok()) {
             self.steps.push(Step::Created(f.dst.clone()));
         }
+        self.p.check()?;
         r?;
+        self.links(plan, tops)?;
         // Lo subido se comprueba con lo que el servidor dice que tiene.
         let up: BTreeSet<&Path> = plan.files.iter().filter(|f| is_remote(&f.dst)).filter_map(|f| f.dst.parent()).collect();
         for d in up {
@@ -360,9 +431,6 @@ impl Cx<'_> {
         if !folder {
             if let Some((_, e)) = errors.into_iter().next() {
                 return Err(e);
-            }
-            if !is_remote(&plan.files[0].dst) && packed.is_empty() {
-                self.steps.push(Step::Created(plan.files[0].dst.clone()));
             }
             return Ok(false);
         }
@@ -455,7 +523,7 @@ impl Cx<'_> {
             }
             remote::remove(&old, false)?;
             if c.kind == Kind::Move {
-                self.remove_net(&Plan { dirs: Vec::new(), files: vec![f] })?;
+                self.remove_net(&Plan { files: vec![f], ..Default::default() })?;
             }
             return Ok(true);
         }
@@ -481,7 +549,7 @@ impl Cx<'_> {
             self.steps.push(Step::Created(c.dst.clone()));
         }
         if c.kind == Kind::Move {
-            self.remove_net(&Plan { dirs: Vec::new(), files: vec![f] })?;
+            self.remove_net(&Plan { files: vec![f], ..Default::default() })?;
         }
         Ok(true)
     }
@@ -592,11 +660,45 @@ pub fn place(t: &Path, to: &Path, replace: bool) -> io::Result<()> {
     rename_new(t, to).inspect_err(|_| remove_own(t))
 }
 
+/// Si el enlace `at` a `to` se queda dentro de lo extraido. Tras la primera carpeta no vale «..»: podria ser otro enlace, y llevar a otro sitio.
+#[cfg_attr(windows, allow(dead_code))]
+fn inside(to: &str, at: &Path, tops: &[PathBuf]) -> bool {
+    use std::path::Component::*;
+    let mut d = at.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut down = false;
+    for c in Path::new(to).components() {
+        match c {
+            CurDir => {}
+            ParentDir if !down && d.pop() => {}
+            Normal(n) => {
+                down = true;
+                d.push(n);
+            }
+            _ => return false,
+        }
+    }
+    tops.iter().any(|t| d.starts_with(t))
+}
+
+#[cfg(unix)]
+fn soft(to: &str, at: &Path, tops: &[PathBuf]) -> io::Result<()> {
+    if !inside(to, at, tops) {
+        return Err(other("es un enlace que apunta fuera de lo extraído, y se ha dejado fuera por seguridad"));
+    }
+    std::os::unix::fs::symlink(to, at)
+}
+#[cfg(not(unix))]
+fn soft(to: &str, _: &Path, _: &[PathBuf]) -> io::Result<()> {
+    Err(other(&format!("es un enlace a «{to}», y Windows no deja crearlo sin permisos de administrador")))
+}
+
 /// Saca de sus archivos comprimidos lo que haya en `files`.
 fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'a One, io::Error)>>) -> io::Result<()> {
     struct Pull<'a, 'b> {
         files: Vec<&'a One>,
         temps: Vec<PathBuf>,
+        #[cfg_attr(not(unix), allow(dead_code))]
+        exec: Vec<bool>,
         seen: Vec<Mutex<Hasher>>,
         p: &'b Progress,
         j: &'b Journal,
@@ -615,6 +717,14 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
             }
             if let Some(m) = f.item.modified {
                 let _ = w.set_modified(m);
+            }
+            #[cfg(unix)]
+            if self.exec[n] {
+                use std::os::unix::fs::PermissionsExt;
+                // Para quien lo pueda leer: lo demas, como cualquier archivo nuevo.
+                if let Ok(m) = w.metadata().map(|m| m.permissions().mode()) {
+                    let _ = w.set_permissions(fs::Permissions::from_mode(m | (m & 0o444) >> 2));
+                }
             }
             drop(w);
             if self.p.verify.load(Relaxed) {
@@ -662,7 +772,9 @@ fn pull<'a>(files: &[&'a One], p: &Progress, j: &Journal, errors: &Mutex<Vec<(&'
         let desk = if mine.iter().any(|x| is_remote(&x.2.dst)) { Some(remote::tray()?) } else { None };
         let temps: Vec<PathBuf> = mine.iter().map(|x| temp_in(desk.as_deref().or(x.2.dst.parent()).unwrap_or(Path::new("/")))).collect();
         let want: Vec<(String, u64)> = mine.iter().map(|x| (x.1.clone(), x.2.item.size)).collect();
-        let out = Pull { files: mine.iter().map(|x| x.2).collect(), seen: temps.iter().map(|_| Mutex::default()).collect(), temps, p, j, errors, #[cfg(windows)] mark: sys::marked(&a) };
+        let x = arch::extras(&a)?;
+        let exec = mine.iter().map(|m| x.exec(&m.1)).collect();
+        let out = Pull { exec, files: mine.iter().map(|x| x.2).collect(), seen: temps.iter().map(|_| Mutex::default()).collect(), temps, p, j, errors, #[cfg(windows)] mark: sys::marked(&a) };
         let r = arch::extract(&a, &want, &out);
         if r.is_err() {
             // Los que han llegado ya no se llaman asi.

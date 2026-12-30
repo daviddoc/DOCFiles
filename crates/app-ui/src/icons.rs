@@ -583,6 +583,14 @@ pub fn of(name: &str, dir: bool) -> Icon {
     if let Some(i) = low.rfind(".tar.").filter(|i| *i > 0) {
         ext = &low[i + 1..];
     }
+    // Un trozo de un comprimido partido lleva el icono de lo que es.
+    if core_vfs::is_volume(&low, ext) {
+        ext = match ext.as_bytes()[0] {
+            b'r' => "rar",
+            b'z' => "zip",
+            _ => low[..low.len() - 4].rsplit_once('.').map_or("", |(_, e)| e),
+        };
+    }
     // Lo que va tras el ultimo punto puede no ser una extension, y cada una distinta se guarda.
     Icon::File(if ext.len() <= 12 { ext.into() } else { String::new() })
 }
@@ -596,6 +604,9 @@ mod tests {
         assert_eq!(of("a.tar.gz", false), Icon::File("tar.gz".into()));
         assert_eq!(of(".oculto", false), Icon::File(String::new()));
         assert_eq!(of("x.y", true), Icon::Folder);
+        for (n, e) in [("a.zip.001", "zip"), ("A.7Z.012", "7z"), ("a.r00", "rar"), ("a.z01", "zip"), ("a.part2.rar", "rar"), ("a.001", "001")] {
+            assert_eq!(of(n, false), Icon::File(e.into()), "{n}");
+        }
     }
     #[test]
     fn colores_de_kde() {

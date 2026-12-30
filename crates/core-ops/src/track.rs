@@ -147,6 +147,17 @@ impl Track {
             (l.fate, l.note) = (fate, note.into());
         }
     }
+    /// Todas, hayan acabado o no: lo hecho no ha servido.
+    pub fn all(&self, fate: Fate, note: &str) {
+        let mut t = self.look();
+        for l in &mut t.lines {
+            (l.fate, l.note) = (fate, note.into());
+        }
+        let sum = t.n.iter().sum();
+        t.n = Default::default();
+        t.n[fate as usize] = sum;
+        t.stamp += 1;
+    }
     pub fn fate(&self, p: &Path) -> Option<Fate> {
         let t = self.look();
         let at = *t.at.get(&key(p))?;

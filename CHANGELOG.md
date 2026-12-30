@@ -7,10 +7,23 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 ### Mejoras
 
 - **Doble clic en el borde de una columna** para ajustarla a su contenido, en la vista detallada y en la de columnas.
+- Al extraer salen también los **enlaces** (en Windows, solo los duros). Los que apuntan fuera de lo extraído se quedan dentro, y te lo dice.
+- **Cerrar con trabajos en marcha** lo pregunta en un recuadro en el centro, con lo que se cancelaría.
+- Con muchas pestañas, los nombres se siguen leyendo: la barra se desplaza con la rueda o con las flechas de los lados.
+- Los volúmenes de un comprimido (`.zip.001`, `.r00`…) llevan el icono de su formato.
+- Los avisos de la barra de abajo se quitan solos.
 
 ### Correcciones
 
 - Con dos paneles, cambiar el ancho de una columna en uno cambiaba también el otro. Ahora cada panel tiene sus anchos y los recuerda.
+- Los programas y guiones extraídos perdían el permiso para ejecutarse en Linux.
+- De un comprimido con nombres repetidos o rutas peligrosas se dejaban archivos fuera sin decirlo. Ahora aparecen en el informe. De un TAR ampliado sale siempre la última versión de cada archivo.
+- Al intercambiar nombres en bloque, cancelar o un fallo podían dejar un archivo oculto con un nombre provisional.
+- Al cancelar justo cuando acababa la copia de un archivo suelto, «Deshacer» no lo quitaba.
+- Si fallaba una compresión, «Actividad» daba por hechos algunos de sus archivos.
+- Los archivos con huecos, como los discos de máquinas virtuales, ocupaban todo su tamaño al copiarlos en Linux.
+- Las etiquetas de Dolphin de una carpeta no se copiaban a otro disco.
+- La vista previa de un volumen (`.zip.001`…) decía que estaba dañado. Ahora enseña lo que hay en el juego entero, o qué volumen falta.
 
 ## [0.21.0] - 2026-12-29
 

@@ -109,20 +109,27 @@ pub fn fresh(t: Option<SystemTime>) -> (String, Option<f32>) {
     (text, Some(60.2 - (d.as_secs_f32() % 60.0)))
 }
 
-fn tab_rects(bar: Rect, g: &TabGroup) -> Vec<Rect> {
+/// Lo menos que mide una pestaña: con menos no se lee el nombre. Si no caben, se corren.
+const TAB_MIN: f32 = 130.0;
+
+/// El sitio de cada pestaña con las sueltas corridas `off`, y donde se ven esas: las fijadas no se mueven.
+fn tab_rects(bar: Rect, g: &TabGroup, off: f32) -> (Vec<Rect>, Rect) {
     let pins = g.pins();
     let free = bar.width() - 30.0 - pins as f32 * 34.0;
-    let w = (free / (g.tabs.len() - pins).max(1) as f32).clamp(24.0, 190.0);
+    let w = (free / (g.tabs.len() - pins).max(1) as f32).clamp(TAB_MIN, 190.0);
+    let view = bar.with_min_x((bar.left() + pins as f32 * 34.0).min(bar.right() - 30.0)).with_max_x(bar.right() - 30.0);
     let mut x = bar.left();
-    g.tabs
+    let v = g
+        .tabs
         .iter()
         .map(|t| {
             let w = if t.pinned { 34.0 } else { w };
-            let r = Rect::from_min_size(pos2(x, bar.top()), vec2(w, bar.height() - 1.0));
+            let r = Rect::from_min_size(pos2(if t.pinned { x } else { x - off }, bar.top()), vec2(w, bar.height() - 1.0));
             x += w;
             r
         })
-        .collect()
+        .collect();
+    (v, view)
 }
 
 impl App {
@@ -257,6 +264,7 @@ impl App {
         if self.diagnostics {
             self.diagnostics_box(ui, main);
         }
+        self.quit_box(ui, main);
     }
 
     fn tab_bar(&mut self, ui: &mut egui::Ui, side: usize, r: Rect) {
@@ -266,11 +274,33 @@ impl App {
         p.rect_filled(r, 0.0, *BG2);
         p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, *LINE));
         let g = self.layout.group(side);
-        let rects = tab_rects(r, g);
+        let n = side.min(1);
+        let (rects, view) = tab_rects(r, g, 0.0);
+        let most = (rects.last().map_or(0.0, |l| l.right()) - view.right()).max(0.0);
+        let mut off = self.tabs_off[n];
+        // Al cambiar de pestaña, o de ancho, la activa se ve entera.
+        let seen = (g.tabs[g.active].id, r.width() as u32);
+        if std::mem::replace(&mut self.tabs_seen[n], seen) != seen && !g.tabs[g.active].pinned {
+            let a = rects[g.active];
+            let edge = |more: bool| if more { 22.0 } else { 0.0 };
+            off = off.max(a.right() - view.right() + edge(g.active + 1 < rects.len())).min(a.left() - view.left() - edge(g.active > g.pins()));
+        }
+        if most > 0.0 && ui.rect_contains_pointer(r) {
+            off -= ui.input(|i| i.smooth_scroll_delta().y + i.smooth_scroll_delta().x);
+        }
+        off = off.clamp(0.0, most);
+        let (rects, _) = tab_rects(r, g, off);
+        let bar = p;
         for (i, (t, tr)) in g.tabs.iter().zip(&rects).enumerate() {
+            let seen = if t.pinned { r } else { view };
+            let hit = tr.intersect(seen);
+            if hit.width() < 1.0 {
+                continue;
+            }
+            let p = bar.with_clip_rect(seen);
             let on = g.active == i;
             let id = ui.scope_id().with(("tab", t.id));
-            let resp = ui.interact(*tr, id, Sense::click_and_drag());
+            let resp = ui.interact(hit, id, Sense::click_and_drag());
             if on {
                 p.rect_filled(*tr, 0.0, *BG);
                 p.hline(tr.x_range(), tr.top() + 1.0, Stroke::new(2.0, if focused { accent } else { *DIM }));
@@ -293,7 +323,7 @@ impl App {
                 line(&p, pos2(tr.left() + x, tr.center().y), &title, sans(13.0), color, tr.width() - x - 24.0);
                 if tr.width() > 50.0 {
                     let cr = Rect::from_center_size(pos2(tr.right() - 14.0, tr.center().y), vec2(20.0, 20.0));
-                    let c = ui.interact(cr, id.with("cerrar"), Sense::click());
+                    let c = ui.interact(cr.intersect(seen), id.with("cerrar"), Sense::click());
                     p.text(cr.center(), Align2::CENTER_CENTER, "×", sans(15.0), if c.hovered() { *TEXT } else { *DIM });
                     if c.clicked() {
                         self.cmds.push(Cmd::Close(side, i));
@@ -323,9 +353,28 @@ impl App {
             if self.tab_drag.is_none() {
                 resp.on_hover_text(t.dir().display().to_string());
             }
-            self.targets.push((*tr, t.dir().to_path_buf()));
+            self.targets.push((hit, t.dir().to_path_buf()));
         }
-        let x = rects.last().map_or(r.left(), |r| r.right());
+        let p = bar;
+        // Hay mas a ese lado.
+        for (more, at, way) in [(off > 0.5, view.left(), -1.0), (off + 0.5 < most, view.right() - 20.0, 1.0)] {
+            if !more {
+                continue;
+            }
+            let b = Rect::from_min_size(pos2(at, r.top()), vec2(20.0, r.height() - 1.0));
+            let resp = ui.interact(b, ui.scope_id().with(("mas pestañas", side, way > 0.0)), Sense::click());
+            p.rect_filled(b, 0.0, if resp.hovered() { *HOVER } else { *BG2 });
+            p.vline(if way > 0.0 { b.left() } else { b.right() }, b.y_range(), Stroke::new(1.0, *LINE));
+            let (c, s) = (b.center(), Stroke::new(1.5, if resp.hovered() { *TEXT } else { *DIM }));
+            p.line_segment([c + vec2(-2.0 * way, -4.0), c + vec2(2.0 * way, 0.0)], s);
+            p.line_segment([c + vec2(2.0 * way, 0.0), c + vec2(-2.0 * way, 4.0)], s);
+            if resp.clicked() {
+                off += way * (view.width() - TAB_MIN).max(TAB_MIN);
+                ui.ctx().request_repaint();
+            }
+        }
+        self.tabs_off[n] = off;
+        let x = rects.last().map_or(r.left(), |r| r.right()).min(r.right() - 30.0);
         let pr = Rect::from_min_size(pos2(x, r.top()), vec2(28.0, r.height()));
         let plus = ui.interact(pr, ui.scope_id().with(("mas", side)), Sense::click());
         p.text(pr.center(), Align2::CENTER_CENTER, "+", sans(16.0), if plus.hovered() { *TEXT } else { *DIM });
@@ -614,7 +663,7 @@ impl App {
         }
         let edge = (area.width() * 0.25).min(260.0);
         let (what, zone) = if let Some(s) = bars.iter().position(|b| b.contains(pos)) {
-            let at = tab_rects(bars[s], self.layout.group(s)).iter().position(|r| pos.x < r.right()).unwrap_or(usize::MAX);
+            let at = tab_rects(bars[s], self.layout.group(s), self.tabs_off[s.min(1)]).0.iter().position(|r| pos.x < r.right()).unwrap_or(usize::MAX);
             (Do::Move(s, at), None)
         } else if !area.contains(pos) {
             (Do::Nothing, None)

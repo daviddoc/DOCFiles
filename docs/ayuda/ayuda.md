@@ -73,6 +73,7 @@ Las flechas dependen de la vista (mira «Las cuatro vistas»). [[AvPág]] y [[Re
 - {{reabrir_pestana}} vuelve a abrir la última que cerraste, en su sitio. Púlsalo más veces para las anteriores. Se olvidan al cerrar el programa.
 - Arrástralas para ordenarlas o para pasarlas al otro panel.
 - El botón derecho sobre una pestaña da «Fijar pestaña», «Duplicar pestaña» y «Cerrar».
+- Si no caben, gira la rueda encima o pulsa las flechas de los lados. La activa se ve siempre.
 - Al cerrar el programa se recuerdan todas.
 - Si abres una carpeta desde otro programa, o DOCFiles otra vez, va a una pestaña de la ventana que ya hay. Si esa carpeta ya estaba abierta, pasa a su pestaña.
 
@@ -283,7 +284,7 @@ Se cambia en la propia lista, con el nombre ya elegido y sin la extensión. Para
 
 ## Deshacer
 @ deshacer
-Vuelve atrás las últimas 50 operaciones: copiar, mover, renombrar (también en bloque), crear, llevar a la papelera y sincronizar. Se olvidan al cerrar el programa. Lo hecho en un servidor no se deshace, salvo renombrar o mover dentro del mismo.
+Vuelve atrás las últimas 50 operaciones: copiar, mover, renombrar (también en bloque), crear, llevar a la papelera, sincronizar, extraer, comprimir y quitar duplicados. Se olvidan al cerrar el programa. Lo hecho en un servidor no se deshace, salvo renombrar o mover dentro del mismo.
 
 ## Nombres repetidos
 Nunca se sobrescribe nada sin preguntarte. Los repetidos se apartan, el resto de la copia sigue, y al final decides en un recuadro, viendo los dos (tamaño, fecha, cuál es más nuevo y, si son fotos, la imagen):
@@ -305,7 +306,7 @@ Abajo a la derecha salen el archivo que se está copiando, el porcentaje y la ve
 - De los trabajos enormes se apuntan los 50.000 primeros elementos, y todos los que fallen.
 
 - En un mismo disco van una detrás de otra; en discos distintos, a la vez.
-- Si cierras con algo en marcha, avisa. Cerrar otra vez lo cancela.
+- Si cierras con algo en marcha, te lo pregunta: [[Intro]] lo cancela y sale, [[Esc]] sigue.
 - Un archivo a medio copiar nunca aparece con su nombre definitivo.
 - Al mover a otro disco, el original solo se borra cuando la copia está completa.
 - Si se va la luz, al volver a abrir te dice qué se quedó a medias.
@@ -660,6 +661,10 @@ Con el botón derecho sobre un comprimido, sin necesidad de otro programa:
 - **Comprobar el comprimido**: lo lee entero sin escribir nada y dice si está bien.
 
 Puedes elegir **varios a la vez**. Si tienen contraseña, la pide. El progreso se ve como el de una copia, y se puede pausar y cancelar.
+
+- En Linux, los programas conservan su permiso para ejecutarse.
+- Los enlaces salen si apuntan a algo de lo extraído. En Windows, los simbólicos no; los de un RAR moderno, en ninguno de los dos.
+- Lo que no puede salir aparece en el informe con su motivo: enlaces que llevan fuera, rutas que se salen de la carpeta y nombres repetidos.
 
 ## Comprimidos partidos en volúmenes
 Valen `.part1.rar`, `.rar` con `.r00`, `.zip` con `.z01`, `.7z.001` y `.zip.001`. Da igual por cuál empieces: tienen que estar todos en la misma carpeta, y si falta uno te dice cuál. Elegir varios del mismo juego cuenta como uno.
