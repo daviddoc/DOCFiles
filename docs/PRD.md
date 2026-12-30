@@ -201,7 +201,7 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Ctrl+Shift+F` | Elegir un lugar, un remoto o un disco y buscar dentro |
 |  | Escribir directo o `/` | Filtro en vivo en la carpeta actual (`Esc` lo borra) |
 |  | `Tab`, en el buscador o con un filtro | Pasar del texto a la lista |
-|  | `Ctrl+K` | Paleta de comandos |
+|  | `Ctrl+K` | Paleta de comandos, con los ajustes |
 |  | `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa |
 |  | `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente / anterior de la vista previa |
 |  | `Ctrl+Espacio` | Reproducir o parar el audio o el vídeo |

@@ -275,7 +275,7 @@ En el nombre también se puede escribir una ruta. Para abrir sirven los servidor
 | `Ctrl+F` | Buscar en las subcarpetas. Con una barra al final (`informes/`), solo carpetas; también en `Ctrl+P` |
 | `Ctrl+Mayús+F` | Elegir un lugar, un remoto o un disco, y buscar dentro |
 | `Ctrl+P` | Ir a una carpeta o archivo frecuente |
-| `Ctrl+K` | Buscar una orden por su nombre |
+| `Ctrl+K` | Buscar una orden o un ajuste por su nombre |
 | `Espacio` | Visor rápido |
 | `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa o, si no hay ninguna, de los iconos. En el visor, también sin `Ctrl` |
 | `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente o anterior. En el visor, también sin `Ctrl` |

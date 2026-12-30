@@ -4,8 +4,14 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Nuevas funcionalidades
+
+- **`Ctrl+K` encuentra también los ajustes**, con su apartado y cómo están. `Intro` cambia ahí mismo los de sí o no; los demás se abren en su sitio.
+- **Buscar en los ajustes**: ábrelos y escribe. Valen también otros nombres, como «oscuro», «fuente» o «fotos».
+
 ### Mejoras
 
+- Los encabezados de los ajustes se ven mucho más.
 - **Doble clic en el borde de una columna** para ajustarla a su contenido, en la vista detallada y en la de columnas.
 - Al extraer salen también los **enlaces** (en Windows, solo los duros). Los que apuntan fuera de lo extraído se quedan dentro, y te lo dice.
 - **Cerrar con trabajos en marcha** lo pregunta en un recuadro en el centro, con lo que se cancelaría.

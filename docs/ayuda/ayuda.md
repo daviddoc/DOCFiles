@@ -238,7 +238,9 @@ En los dos buscadores, sin cerrarlos:
 
 ## Dar órdenes por su nombre
 @ ordenes
-Escribe lo que quieres hacer y pulsa [[Intro]]. Están todas las acciones del programa, tus scripts, y montar, desmontar o expulsar cada disco.
+Escribe lo que quieres hacer y pulsa [[Intro]]. Están todas las acciones del programa, los ajustes, tus scripts, y montar, desmontar o expulsar cada disco.
+
+- Los ajustes salen con su apartado delante y, a la derecha, cómo están. Con [[Intro]], los de sí o no cambian ahí mismo; los demás se abren en su sitio.
 
 # Copiar, mover y cambiar
 
@@ -786,7 +788,12 @@ En los ajustes, «Gestor de archivos predeterminado». Desde entonces, las carpe
 
 ## Los ajustes
 @ ajustes
-Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican en el momento. Están todos aquí:
+Muévete con las flechas y cambia con [[Espacio]], [[←]] y [[→]]. Se aplican en el momento.
+
+- **Escribe para buscar**: quedan solo los que coinciden. Vale el nombre del apartado, y también otras palabras, como «oscuro», «fuente» o «fotos». Mientras escribes se cambia con [[Intro]]; [[Esc]] vuelve a enseñarlos todos.
+- También salen en {{ordenes}}.
+
+Están todos aquí:
 
 | Ayuda | |
 | --- | --- |

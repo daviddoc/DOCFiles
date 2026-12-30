@@ -155,7 +155,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::Filter, "filtrar", "/", "Filtrar esta carpeta"),
     (Action::Jump, "saltar", "Ctrl+P", "Ir a una carpeta o archivo frecuente"),
     (Action::Search, "buscar", "Ctrl+F", "Buscar en las subcarpetas"),
-    (Action::Commands, "ordenes", "Ctrl+K", "Buscar una orden por su nombre"),
+    (Action::Commands, "ordenes", "Ctrl+K", "Buscar una orden o un ajuste por su nombre"),
     (Action::Settings, "ajustes", "Ctrl+,", "Ajustes"),
     (Action::Connect, "conectar", "Ctrl+Shift+L", "Conectar con un servidor"),
     (Action::Look, "vista_previa", "Espacio", "Vista previa"),

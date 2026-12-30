@@ -14,11 +14,12 @@ use crate::tune::Tune;
 use crate::view::{line, sans, BG, BG2, DIM, HOVER, LINE, TEXT};
 
 const ROW: f32 = 27.0;
+const HEAD: f32 = 38.0;
 const MODES: [(Mode, &str); 4] = [(Mode::Detail, "detallada"), (Mode::List, "lista"), (Mode::Icons, "iconos"), (Mode::Columns, "columnas")];
 pub const ICONS: [u32; 4] = [16, 22, 32, 48];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Set {
+pub enum Set {
     Help,
     FirstSteps,
     AllKeys,
@@ -78,6 +79,46 @@ enum Val {
     Open(String),
 }
 
+/// Otras formas de llamar a cada ajuste, por si se busca por ellas.
+fn also(s: Set) -> &'static str {
+    match s {
+        Set::FirstSteps => "tutorial manual",
+        Set::AllKeys | Set::Keys => "teclas combinaciones",
+        Set::Start | Set::Panes => "arrancar inicio sesion pestañas",
+        Set::Home => "directorio arrancar",
+        Set::Light => "oscuro noche modo colores",
+        Set::UiFont | Set::ListFont => "fuente tipografia",
+        Set::UiSize => "fuente zoom escala grande pequeño",
+        Set::ListSize => "fuente grande pequeño",
+        Set::Tools | Set::Buttons => "herramientas toolbar",
+        Set::Dim => "activo oscurecer",
+        Set::Stripes => "alternas pares impares cebra",
+        Set::Taskbar => "avisos notificaciones",
+        Set::Mode => "predeterminada",
+        Set::Order => "ordenar predeterminado",
+        Set::LastCol | Set::SideLook => "previsualizar",
+        Set::Minis | Set::FarMinis => "fotos imagenes remotos",
+        Set::Section(_) => "paneles",
+        Set::Scripts => "comandos guiones",
+        Set::Verify => "verificar hash blake3 seguridad",
+        Set::File => "acento avanzado configuracion vim",
+        Set::AutoCheck | Set::Check => "actualizar automatico",
+        #[cfg(target_os = "linux")]
+        Set::Theme => "tema breeze",
+        #[cfg(target_os = "linux")]
+        Set::Portal => "selector cuadro dialogo guardar como",
+        #[cfg(target_os = "linux")]
+        Set::Manager => "por defecto dolphin",
+        _ => "",
+    }
+}
+
+/// Si estan todas las palabras de `q`, que ya viene sin tildes, en cualquier orden.
+fn matches(q: &str, s: Set, group: &str, text: &str) -> bool {
+    let all = core_vfs::plain(&format!("{group} {text} {}", also(s)));
+    q.split_whitespace().all(|w| all.contains(w))
+}
+
 /// Eligiendo una letra.
 pub struct Fonts {
     list: bool,
@@ -99,7 +140,65 @@ const SORTS: [((SortBy, bool), &str); 8] = [
 ];
 
 impl App {
+    /// Los que se ven: todos, o los que tienen lo escrito.
     fn rows(&self) -> Vec<(Set, &'static str, String, Val)> {
+        let q = core_vfs::plain(&self.settings_q);
+        let mut r = self.all_rows();
+        r.retain(|(s, g, t, _)| matches(&q, *s, g, t));
+        r
+    }
+
+    /// Los de `q` para Ctrl+K: cual es, su nombre con el apartado delante, como esta y lo que se parece. Los que ya son una orden no se repiten.
+    pub fn set_orders(&self, q: &str) -> Vec<(Set, String, String, i32)> {
+        let mut r = self.all_rows();
+        r.retain(|(s, g, t, _)| !matches!(s, Set::Help | Set::Check | Set::Buttons | Set::MenuItems | Set::Scripts | Set::Licences | Set::Keys) && matches(q, *s, g, t));
+        #[cfg(target_os = "linux")]
+        r.retain(|x| x.0 != Set::Dolphin);
+        r.into_iter()
+            .map(|(s, g, t, v)| {
+                let text = format!("{g} › {t}");
+                // Encontrado por otro nombre: detras de lo que se llama asi, y delante de lo que solo se parece.
+                let n = core_search::fuzzy(q, &core_vfs::plain(&text)).unwrap_or(0).max(q.chars().count() as i32 * 7);
+                (s, text, shown(v), n)
+            })
+            .collect()
+    }
+
+    /// Cambia un ajuste desde Ctrl+K, si es de si o no, y devuelve como queda. Con los demas, `None`: se eligen en su cuadro.
+    pub fn set_flip(&mut self, s: Set) -> Option<String> {
+        #[cfg(target_os = "linux")]
+        if matches!(s, Set::Portal | Set::Manager) {
+            // Tardan, y tienen algo que explicar.
+            return None;
+        }
+        let now = |a: &Self| a.all_rows().into_iter().find(|r| r.0 == s).map(|r| r.3);
+        if !matches!(now(self), Some(Val::Yes(_))) {
+            return None;
+        }
+        self.change(s, 0);
+        now(self).map(shown)
+    }
+
+    /// Abre los ajustes con ese señalado.
+    pub fn open_setting(&mut self, s: Set) {
+        self.settings = None;
+        self.open_settings();
+        self.settings = Some(self.rows().iter().position(|r| r.0 == s).unwrap_or(0));
+        self.settings_moved = true;
+    }
+
+    /// Lo que se escribe con los ajustes abiertos: deja los que lo tienen.
+    pub fn settings_text(&mut self, t: &str) {
+        let t = if self.settings_q.is_empty() { t.trim_start() } else { t };
+        if t.is_empty() || t.chars().any(char::is_control) {
+            return;
+        }
+        self.settings_q.push_str(t);
+        self.settings_typing = true;
+        (self.settings, self.settings_moved) = (Some(0), true);
+    }
+
+    fn all_rows(&self) -> Vec<(Set, &'static str, String, Val)> {
         let (v, p) = (self.loader.view, &self.prefs);
         let font = |f: &Option<Face>, own: &str| f.as_ref().map_or(own.to_string(), |f| f.nombre.clone());
         let yes = |s: Set, g, t: &str, on| (s, g, t.to_string(), Val::Yes(on));
@@ -292,9 +391,43 @@ impl App {
         }
     }
 
-    pub fn settings_key(&mut self, k: Key) {
-        let Some(s) = self.settings else { return };
+    /// `true` si la tecla ya ha hecho lo suyo, y no escribe nada.
+    pub fn settings_key(&mut self, m: egui::Modifiers, k: Key) -> bool {
+        let Some(s) = self.settings else { return false };
+        match k {
+            // Escribiendo, el espacio separa palabras. Tras moverse por la lista, cambia.
+            Key::Space if self.settings_typing => return false,
+            Key::Escape if !self.settings_q.is_empty() => {
+                // Sigue señalado el mismo, ahora entre todos.
+                let was = self.rows().get(s).map(|r| r.0);
+                self.settings_q.clear();
+                self.settings_typing = false;
+                self.settings = Some(was.and_then(|w| self.rows().iter().position(|r| r.0 == w)).unwrap_or(0));
+                self.settings_moved = true;
+                return true;
+            }
+            Key::Backspace => {
+                if m.ctrl || m.command {
+                    self.settings_q.clear();
+                } else {
+                    self.settings_q.pop();
+                }
+                self.settings_typing = !self.settings_q.is_empty();
+                (self.settings, self.settings_moved) = (Some(0), true);
+                return true;
+            }
+            Key::Escape => {
+                self.settings = None;
+                return true;
+            }
+            Key::ArrowDown | Key::ArrowUp | Key::Home | Key::End | Key::Enter | Key::Space | Key::ArrowLeft | Key::ArrowRight => {}
+            _ => return false,
+        }
         let rows = self.rows();
+        if rows.is_empty() {
+            return true;
+        }
+        self.settings_typing = false;
         let s = s.min(rows.len() - 1);
         match k {
             Key::ArrowDown => self.settings = Some((s + 1).min(rows.len() - 1)),
@@ -304,19 +437,20 @@ impl App {
             Key::Enter | Key::Space => self.change(rows[s].0, 0),
             Key::ArrowLeft if !matches!(rows[s].3, Val::Yes(_)) => self.change(rows[s].0, -1),
             Key::ArrowRight if !matches!(rows[s].3, Val::Yes(_)) => self.change(rows[s].0, 1),
-            Key::Escape => self.settings = None,
             _ => {}
         }
         self.settings_moved = true;
+        true
     }
 
     pub fn settings_box(&mut self, ui: &mut egui::Ui, main: Rect) {
         let Some(sel) = self.settings else { return };
         let rows = self.rows();
-        let sel = sel.min(rows.len() - 1);
+        let sel = sel.min(rows.len().saturating_sub(1));
         let w = (main.width() - 40.0).min(560.0);
+        const TOP: f32 = 70.0;
         let heads = 1 + rows.windows(2).filter(|w| w[0].1 != w[1].1).count();
-        let want = 34.0 + rows.len() as f32 * ROW + heads as f32 * 25.0 + 8.0;
+        let want = TOP + rows.len().max(1) as f32 * ROW + heads as f32 * HEAD;
         let r = Rect::from_min_size(pos2((main.center().x - w / 2.0).round(), main.top() + 20.0), vec2(w, want.min(main.height() - 40.0)));
         let accent = self.cfg.accent;
         let moved = std::mem::take(&mut self.settings_moved);
@@ -328,24 +462,50 @@ impl App {
             p.rect_filled(r, 0.0, *BG2);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
             line(&p, pos2(r.left() + 14.0, r.top() + 17.0), "Ajustes", sans(13.5), *TEXT, w);
-            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, "Espacio y ← →: cambiar   Esc: cerrar", sans(12.0), *DIM);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(r.with_min_y(r.top() + 34.0)), |ui| {
+            p.text(pos2(r.right() - 14.0, r.top() + 17.0), Align2::RIGHT_CENTER, if self.settings_typing { "Intro y ← →: cambiar   Esc: verlos todos" } else if !self.settings_q.is_empty() { "Espacio y ← →: cambiar   Esc: verlos todos" } else { "Espacio y ← →: cambiar   Esc: cerrar" }, sans(12.0), *DIM);
+            // No es un cuadro de texto: se escribe directamente, sin tener que ir a el.
+            let b = Rect::from_min_size(r.min + vec2(10.0, 34.0), vec2(w - 20.0, 26.0));
+            p.rect(b, 0.0, *BG, Stroke::new(1.0, if self.settings_q.is_empty() { *LINE } else { accent }), StrokeKind::Inside);
+            if self.settings_q.is_empty() {
+                line(&p, pos2(b.left() + 8.0, b.center().y), "Escribe para buscar un ajuste", sans(13.0), *DIM, b.width() - 16.0);
+            } else {
+                let g = p.layout_no_wrap(self.settings_q.clone(), sans(13.5), *TEXT);
+                let q = p.with_clip_rect(b.shrink(2.0));
+                // Si no cabe, se ve el final.
+                let x = (b.left() + 8.0).min(b.right() - 12.0 - g.size().x);
+                let end = x + g.size().x + 1.0;
+                q.galley(pos2(x, (b.center().y - g.size().y / 2.0).round()), g, *TEXT);
+                if self.settings_typing {
+                    q.vline(end, b.y_range().shrink(5.0), Stroke::new(1.0, *TEXT));
+                }
+            }
+            if rows.is_empty() {
+                line(&p, pos2(r.left() + 14.0, r.top() + TOP + 16.0), "Ningún ajuste coincide", sans(13.0), *DIM, w - 28.0);
+            }
+            ui.scope_builder(egui::UiBuilder::new().max_rect(r.with_min_y(r.top() + TOP)), |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                     let mut group = "";
                     for (i, (_, g, t, v)) in rows.iter().enumerate() {
-                        if *g != group {
+                        let first = *g != group;
+                        if first {
                             group = g;
-                            let (h, _) = ui.allocate_exact_size(vec2(ui.available_width(), 25.0), Sense::hover());
-                            ui.painter().hline(h.x_range(), h.top() + 3.0, Stroke::new(1.0, *LINE));
-                            line(ui.painter(), pos2(h.left() + 14.0, h.center().y + 3.0), g, sans(11.5), *DIM, w);
+                            let (h, _) = ui.allocate_exact_size(vec2(ui.available_width(), if i > 0 { HEAD } else { 28.0 }), Sense::hover());
+                            if i > 0 {
+                                ui.painter().hline(h.x_range(), h.top() + 7.0, Stroke::new(1.0, *LINE));
+                            }
+                            // En negrita: dos veces, con medio punto de mas. Asi no hace falta otra letra.
+                            for d in [0.0, 0.5] {
+                                line(ui.painter(), pos2(h.left() + 14.0 + d, h.bottom() - 13.0), g, sans(15.0), crate::ink::bright(accent), w - 28.0);
+                            }
                         }
                         let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
                         let p = ui.painter().clone();
                         if i == sel {
                             p.rect_filled(rr, 0.0, accent.gamma_multiply(0.35));
                             if moved {
-                                ui.scroll_to_rect(rr, None);
+                                // El primero, con su encabezado.
+                                ui.scroll_to_rect(if first { rr.with_min_y(rr.top() - HEAD) } else { rr }, None);
                             }
                         } else if resp.hovered() {
                             p.rect_filled(rr, 0.0, *HOVER);
@@ -411,6 +571,7 @@ impl App {
         self.font_box(ui, main);
         if let Some((i, by)) = hit {
             self.settings = Some(i);
+            self.settings_typing = false;
             self.change(rows[i].0, by);
         } else if self.fonts.is_none() && self.tune.is_none() && self.editor.is_none() && self.bar_edit.is_none() && self.about.is_none() && ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !shown.response.rect.contains(p))) {
             self.settings = None;
@@ -514,14 +675,47 @@ impl App {
         }
     }
 
-    pub fn open_settings(&mut self) {
+    /// Lo que puede haber cambiado otro programa.
+    pub fn look_system(&mut self) {
         #[cfg(target_os = "linux")]
         {
             self.portal = platform::portal::Setup::new().is_some_and(|s| s.on());
             self.manager = platform::manager::Setup::new().is_some_and(|s| s.on());
         }
+    }
+
+    pub fn open_settings(&mut self) {
+        self.look_system();
+        self.settings_q.clear();
+        self.settings_typing = false;
         self.settings = if self.settings.is_some() { None } else { Some(0) };
         self.fonts = None;
         self.tune = None;
+    }
+}
+
+fn shown(v: Val) -> String {
+    match v {
+        Val::Yes(on) => if on { "sí" } else { "no" }.into(),
+        Val::Pick(s) | Val::Open(s) => s,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn se_encuentran_por_palabras_y_por_otros_nombres() {
+        let is = |q: &str, s, g, t| matches(&core_vfs::plain(q), s, g, t);
+        assert!(is("", Set::Light, "Aspecto", "Tema claro"));
+        assert!(is("claro TÉMA", Set::Light, "Aspecto", "Tema claro") && is("oscuro", Set::Light, "Aspecto", "Tema claro") && is("aspecto", Set::Light, "Aspecto", "Tema claro"));
+        assert!(!is("tema lista", Set::Light, "Aspecto", "Tema claro"));
+        assert!(is("tipografía", Set::UiFont, "Aspecto", "Letra de la interfaz"));
+        for s in [Set::FirstSteps, Set::Start, Set::UiFont, Set::UiSize, Set::Minis, Set::File, Set::AutoCheck, Set::Mode, Set::Verify] {
+            for w in also(s).split_whitespace() {
+                assert!(is(w, s, "", ""), "{w}");
+            }
+        }
     }
 }

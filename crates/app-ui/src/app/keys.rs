@@ -41,6 +41,12 @@ impl App {
                         }
                         continue;
                     }
+                    if self.settings.is_some() && self.finder.is_none() && self.confirm.is_none() && self.drop_menu.is_none() {
+                        if !std::mem::take(&mut used) {
+                            self.settings_text(&t);
+                        }
+                        continue;
+                    }
                     if !std::mem::take(&mut used) && !asked && self.finder.is_none() {
                         self.type_filter(&t);
                     }
@@ -83,9 +89,8 @@ impl App {
                 continue;
             }
             if self.settings.is_some() && self.cfg.action(m, k) != Some(Action::Settings) {
-                self.settings_key(k);
                 // El espacio que abre la lista de letras no es ya parte de lo que se busca en ella.
-                used = true;
+                used = self.settings_key(m, k) && k == Key::Space;
                 continue;
             }
             if !self.quick && self.pick_key(m, k) {

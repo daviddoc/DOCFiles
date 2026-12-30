@@ -356,6 +356,7 @@ impl App {
                 }
             }
             Cmd::Script(i, files) => self.run_script(i, files),
+            Cmd::Setting(s) => self.open_setting(s),
             #[cfg(windows)]
             Cmd::ShellDo(id) => {
                 if let Some(Ok(a)) = self.shell.1.take() {

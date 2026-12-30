@@ -38,6 +38,8 @@ pub enum Order {
     Script(usize),
     /// Su puesto entre los discos.
     Disk(usize, crate::app::Disk),
+    /// Un ajuste: se cambia aqui mismo, o se abre su cuadro.
+    Set(crate::settings::Set),
 }
 
 pub struct Finder {
@@ -92,6 +94,9 @@ impl App {
         let text = self.finder.take().map_or(String::new(), |f| f.text);
         // Elegir otro sitio empieza de cero.
         let text = if mode == Mode::Places { String::new() } else { text };
+        if mode == Mode::Commands {
+            self.look_system();
+        }
         let search = (mode == Mode::Search).then(|| self.search(self.layout_dir()));
         self.edit = None;
         self.input = None;
@@ -191,6 +196,10 @@ impl App {
         } else {
             Vec::new()
         };
+        let sets = match &self.finder {
+            Some(f) if f.mode == Mode::Commands && f.made.as_ref() != Some(&f.text) => self.set_orders(&plain(&f.text)),
+            _ => Vec::new(),
+        };
         let Some(f) = &mut self.finder else { return };
         if let Some(s) = &f.search {
             s.query(f.text.trim());
@@ -273,6 +282,7 @@ impl App {
                 all.chain(disks).chain(mine)
             };
             let mut v: Vec<(i32, Item)> = all.filter_map(|(act, text, key)| Some((fuzzy(&q, &plain(&text))?, Item::Do { act, text, key }))).collect();
+            v.extend(sets.into_iter().map(|(s, text, key, n)| (n, Item::Do { act: Order::Set(s), text, key })));
             v.sort_by_key(|x| -x.0);
             v.into_iter().map(|x| x.1).collect()
         };
@@ -441,6 +451,22 @@ impl App {
             return self.cmds.push(Cmd::Visit { side, path, dir: true, show: false });
         }
         let Some(item) = f.items.get(i) else { return };
+        if let Item::Do { act: Order::Set(s), .. } = item {
+            let s = *s;
+            let Some(now) = self.set_flip(s) else {
+                self.finder = None;
+                return self.cmds.push(Cmd::Setting(s));
+            };
+            // Sigue abierto: se ve como queda, y otra vez lo deja como estaba.
+            if let Some(f) = &mut self.finder {
+                f.sel = i;
+                if let Some(Item::Do { text, key, .. }) = f.items.get_mut(i) {
+                    f.said = Some(format!("{}: {now}   Intro: cambiarlo otra vez   Esc: cerrar", text.rsplit(" › ").next().unwrap_or(text)));
+                    *key = now;
+                }
+            }
+            return self.ctx.request_repaint();
+        }
         let cmd = match item {
             #[cfg(target_os = "linux")]
             Item::Place { disk, .. } if !disk.is_empty() => {
@@ -456,6 +482,7 @@ impl App {
             Item::Path { path, dir, .. } => Cmd::Visit { side, path: path.clone(), dir: *dir, show },
             Item::Do { act: Order::Act(a), .. } => Cmd::Do(*a),
             Item::Do { act: Order::Script(i), .. } => Cmd::Script(*i, self.chosen().into_iter().map(|x| x.0).collect()),
+            Item::Do { act: Order::Set(s), .. } => Cmd::Setting(*s),
             Item::Do { act: Order::Disk(i, what), .. } => match self.drives.get(*i) {
                 Some(d) => Cmd::Disk(*what, d.device.clone()),
                 None => return,
@@ -486,7 +513,7 @@ impl App {
             let hint = match (f.mode, &f.search) {
                 (Mode::Search, Some(s)) => format!("Buscar en {} y sus subcarpetas", f.place.clone().unwrap_or_else(|| name_of(s.root()))),
                 (Mode::Places, _) => "¿Dónde quieres buscar?".into(),
-                (Mode::Commands, _) => "¿Qué quieres hacer?".into(),
+                (Mode::Commands, _) => "¿Qué quieres hacer o ajustar?".into(),
                 _ => "Ir a una carpeta o abrir un archivo frecuente".into(),
             };
             let tr = Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(w - 12.0, 26.0));
@@ -584,6 +611,14 @@ impl App {
                                 if resp.hovered() {
                                     resp.clone().on_hover_text(path.display().to_string());
                                 }
+                            }
+                            Item::Do { act: Order::Set(_), text, key } => {
+                                let g = p.layout_no_wrap(key.clone(), sans(12.5), *DIM).size().x.min(rr.width() * 0.4);
+                                line(p, pos2(rr.right() - 14.0 - g, y), key, sans(12.5), *DIM, g + 1.0);
+                                // El apartado, apagado: lo que se lee es el ajuste.
+                                let (group, name) = text.split_once(" › ").unwrap_or(("", text));
+                                let (nw, _) = line(p, pos2(rr.left() + 14.0, y), &format!("{group} › "), sans(13.0), *DIM, rr.width() * 0.3);
+                                line(p, pos2(rr.left() + 14.0 + nw, y), name, sans(13.0), *TEXT, rr.width() - g - nw - 42.0);
                             }
                             Item::Do { text, key, .. } => {
                                 line(p, pos2(rr.left() + 14.0, y), text, sans(13.0), *TEXT, rr.width() - 150.0);
