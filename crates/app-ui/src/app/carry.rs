@@ -110,12 +110,18 @@ impl App {
         let files = dnd::asked(files);
         // De un comprimido solo se puede copiar: no hay nada que preguntar.
         let mv = if files.iter().any(|f| is_arch(f)) { Some(false) } else { mv };
+        let into = core_remote::arch::split(&dest).map(|x| x.0);
+        if into.as_ref().is_some_and(|z| files.contains(z)) {
+            // Casi siempre es un arrastre que no ha salido de su fila.
+            return self.note("Un comprimido no se puede añadir a sí mismo");
+        }
         // Lo que ya esta en esa carpeta, o es esa carpeta, no se toca: casi siempre es un arrastre sin querer.
         let files: Vec<PathBuf> = files.into_iter().filter(|f| core_vfs::up(f).as_ref() != Some(&dest) && *f != dest).collect();
         if files.is_empty() {
             return self.note("Ya está en esa carpeta");
         }
         match mv.or(self.cfg.on_drop) {
+            Some(_) if into.is_some() => self.queue.add(Task::Transfer { kind: Kind::Copy, items: files, dest }),
             Some(m) => self.queue.add(Task::Transfer { kind: if m { Kind::Move } else { Kind::Copy }, items: files, dest }),
             None => {
                 // Soltado en un lugar, puede que lo que se quisiera fuera ponerlo al lado.
@@ -163,6 +169,8 @@ impl App {
         let (files, _) = if mime == dnd::URI { dnd::parse_uris(&data) } else { Default::default() };
         let files = dnd::asked(files);
         if !files.is_empty() {
+            // En un comprimido se copia siempre: lo cortado sigue cortado.
+            let cut = cut && !is_arch(&dest);
             if cut {
                 // Solo se puede mover una vez.
                 self.dnd.forget();

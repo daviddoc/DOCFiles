@@ -7,6 +7,7 @@
 mod disk;
 mod check;
 mod compare;
+mod insert;
 mod journal;
 mod mirror;
 mod net;

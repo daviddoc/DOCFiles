@@ -982,10 +982,12 @@ mod tests {
             assert!(!r.conflicts.is_empty() && r.errors.is_empty() && r.steps.is_empty(), "{e}: {r:?}");
             let r2 = run(&q, &rx, Task::Resolve(r.conflicts.iter().map(|c| (c.clone(), Choice::KeepBoth)).collect()));
             assert!(r2.ok == r.conflicts.len() && r2.errors.is_empty(), "{e}: {r2:?}");
-            // Mover, borrar y meter no se puede, y no estropea nada.
+            // Mover y borrar no se puede, ni meter en un RAR, y no estropea nada.
             let before = fs::metadata(samples.join(e)).unwrap().len();
             assert_eq!(run(&q, &rx, Task::Transfer { kind: Kind::Move, items: items.clone(), dest: here.clone() }).ok, 0);
-            assert_eq!(run(&q, &rx, Task::Transfer { kind: Kind::Copy, items: vec![d.clone()], dest: z.clone() }).errors.len(), 1);
+            if e.ends_with(".rar") {
+                assert_eq!(run(&q, &rx, Task::Transfer { kind: Kind::Copy, items: vec![d.clone()], dest: z.clone() }).errors.len(), 1);
+            }
             assert_eq!(run(&q, &rx, Task::Delete(items.clone())).ok, 0);
             assert_eq!(fs::metadata(samples.join(e)).unwrap().len(), before);
             let r = run(&q, &rx, Task::Out(items.clone()));

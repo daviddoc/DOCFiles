@@ -32,6 +32,8 @@ pub struct Cx<'a> {
     pub batch: Option<Batch>,
     /// El trabajo en curso borrara los originales.
     pub sync: bool,
+    /// Un comprimido al que no se ha podido añadir porque falta su contraseña.
+    pub locked: Option<PathBuf>,
 }
 
 pub fn cut(e: &io::Error) -> bool {
@@ -40,7 +42,7 @@ pub fn cut(e: &io::Error) -> bool {
 
 impl<'a> Cx<'a> {
     pub fn new(p: &'a Progress, j: &'a Journal) -> Self {
-        Self { p, j, errors: Vec::new(), conflicts: Vec::new(), steps: Vec::new(), lasting: false, touched: BTreeSet::new(), seen: HashMap::new(), batch: None, sync: false }
+        Self { p, j, errors: Vec::new(), conflicts: Vec::new(), steps: Vec::new(), lasting: false, touched: BTreeSet::new(), seen: HashMap::new(), batch: None, sync: false, locked: None }
     }
 
     pub fn fail(&mut self, p: &Path, e: &io::Error) {
@@ -61,6 +63,10 @@ impl<'a> Cx<'a> {
 
     /// Lleva `items` a `dest`. Devuelve cuantos de los pedidos han llegado enteros.
     pub fn transfer_all(&mut self, kind: Kind, items: &[PathBuf], dest: &Path) -> usize {
+        if core_remote::arch::is_arch(dest) {
+            self.p.track.deed(Deed::Copy);
+            return self.insert(items, dest);
+        }
         // Mover dentro del mismo disco es instantaneo: solo se mide lo que hay que copiar.
         let here = disk::id(dest);
         let far = |i: &Path| core_remote::is_remote(i) || core_remote::is_remote(dest);
@@ -77,10 +83,6 @@ impl<'a> Cx<'a> {
             bytes += self.size_net(kind, i, dest);
         }
         self.p.total.fetch_add(bytes, Relaxed);
-        if core_remote::arch::is_arch(dest) {
-            self.fail(dest, &io::Error::other(core_remote::READ_ONLY));
-            return 0;
-        }
         self.batch = items.iter().any(|i| core_remote::arch::is_arch(i)).then(Batch::default);
         let mut ok = 0;
         for i in items {
@@ -279,6 +281,9 @@ impl<'a> Cx<'a> {
     }
 
     pub fn resolve(&mut self, list: &[(Conflict, Choice)]) -> usize {
+        let (inside, list): (Vec<_>, Vec<_>) = list.iter().cloned().partition(|(c, _)| core_remote::arch::is_arch(&c.dst));
+        let list = &list[..];
+        let first = if inside.is_empty() { 0 } else { self.insert_chosen(&inside) };
         for (c, h) in list {
             let deed = match (c.kind, *h) {
                 (_, Choice::Replace | Choice::Newer) => Deed::Replace,
@@ -318,7 +323,7 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        ok.saturating_sub(self.run_batch())
+        first + ok.saturating_sub(self.run_batch())
     }
 
     fn resolve_one(&mut self, c: &Conflict, h: Choice) -> io::Result<bool> {

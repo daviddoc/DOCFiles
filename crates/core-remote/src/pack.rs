@@ -1,11 +1,13 @@
-//! Hacer archivos comprimidos: ZIP, 7Z y TAR.GZ, enteros o en volumenes. Escribe siempre en temporales; ponerles nombre es cosa de quien llama.
+//! Hacer archivos comprimidos: ZIP, 7Z y TAR.GZ, enteros o en volumenes, y añadir a los que ya hay. Escribe siempre en temporales; ponerles nombre es cosa de quien llama.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::arch::{self, tidy};
 use crate::guard;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,14 +83,79 @@ type Fault = RefCell<Option<io::Error>>;
 
 /// Devuelve los volumenes, en orden. Si falla, no queda ninguno.
 pub fn pack(all: &[Entry], how: &How, w: &dyn Work) -> io::Result<Vec<PathBuf>> {
+    written(None, all, how, w)
+}
+
+/// Una copia de `old` sin lo de `drop` y con `all`. Lo que no cambia se copia tal como esta, sin volver a comprimirlo; menos en un TAR.GZ, que va
+/// todo seguido. `how`: lo que diga `kind`.
+pub fn add(old: &Path, drop: &HashSet<String>, all: &[Entry], how: &How, w: &dyn Work) -> io::Result<PathBuf> {
+    written(Some(&Old { path: old, drop }), all, how, w)?.pop().ok_or_else(|| io::Error::other("no se ha escrito nada"))
+}
+
+/// Como hay que escribir para añadir a este, o por que no se puede.
+pub fn kind(f: &Path) -> io::Result<How> {
+    let no = |t: &str| Err(io::Error::other(t.to_string()));
+    if crate::is_remote(f) {
+        return no("está en un servidor: cópialo antes a tu equipo");
+    }
+    if arch::in_parts(f) {
+        return no("está partido en volúmenes, y a esos no se les puede añadir nada");
+    }
+    let mut head = Vec::new();
+    File::open(f)?.take(512).read_to_end(&mut head)?;
+    let how = |format, level| Ok(How { format, level, password: arch::key_of(f).unwrap_or_default(), volume: None });
+    let name = f.to_string_lossy().to_lowercase();
+    match &head[..] {
+        [b'P', b'K', 3 | 5, ..] => how(Format::Zip, Level::Normal),
+        [b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C, ..] => how(Format::Seven, Level::Normal),
+        [b'R', b'a', b'r', b'!', ..] => no("es un RAR, y su formato no deja añadir nada con programas libres"),
+        [0x1F, 0x8B, ..] if name.ends_with(".tar.gz") || name.ends_with(".tgz") => how(Format::TarGz, Level::Normal),
+        h if h.get(257..262) == Some(b"ustar") => how(Format::TarGz, Level::Store),
+        _ => no("solo se puede añadir a un ZIP, 7Z, TAR o TAR.GZ"),
+    }
+}
+
+/// El que habia, y lo que no se copia de el: rutas de dentro, con todo lo que cuelgue de ellas.
+struct Old<'a> {
+    path: &'a Path,
+    drop: &'a HashSet<String>,
+}
+impl Old<'_> {
+    fn keep(&self, raw: &str) -> bool {
+        if self.drop.is_empty() {
+            return true;
+        }
+        let Some(n) = tidy(raw) else { return true };
+        !self.drop.contains(&n) && !n.match_indices('/').any(|(i, _)| self.drop.contains(&n[..i]))
+    }
+}
+
+/// El archivo de antes, contando lo que se lee.
+struct Seen<'a, R> {
+    r: R,
+    w: &'a dyn Work,
+    fault: &'a Fault,
+}
+impl<R: Read> Read for Seen<'_, R> {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        self.r.read(b).and_then(|n| self.w.tick(n as u64).map(|()| n)).map_err(|e| note(self.fault, e))
+    }
+}
+impl<R: Seek> Seek for Seen<'_, R> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.r.seek(to)
+    }
+}
+
+fn written(old: Option<&Old>, all: &[Entry], how: &How, w: &dyn Work) -> io::Result<Vec<PathBuf>> {
     let fault: Fault = RefCell::new(None);
     let made = RefCell::new(Vec::new());
     let r = guard::guard(|| {
         let out = BufWriter::with_capacity(1 << 20, Parts { size: how.volume.filter(|_| how.format != Format::TarGz).unwrap_or(u64::MAX), pos: 0, len: 0, open: None, made: &made, fault: &fault, w });
         let out = match how.format {
-            Format::Zip => zip(all, how, out, w, &fault)?,
-            Format::Seven => seven(all, how, out, w, &fault)?,
-            Format::TarGz => tar(all, how, out, w, &fault)?,
+            Format::Zip => zip(old, all, how, out, w, &fault)?,
+            Format::Seven => seven(old, all, how, out, w, &fault)?,
+            Format::TarGz => tar(old, all, how, out, w, &fault)?,
         };
         out.into_inner().map(|_| ()).map_err(|e| e.into_error())
     });
@@ -234,9 +301,20 @@ fn target(e: &Entry) -> io::Result<String> {
 
 type Out<'a> = BufWriter<Parts<'a>>;
 
-fn zip<'a>(all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault) -> io::Result<Out<'a>> {
+fn zip<'a>(old: Option<&Old>, all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault) -> io::Result<Out<'a>> {
     use zip::write::SimpleFileOptions;
     let mut z = zip::ZipWriter::new(out);
+    if let Some(o) = old {
+        let f = BufReader::with_capacity(256 << 10, Seen { r: File::open(o.path)?, w, fault });
+        let mut a = zip::ZipArchive::new(f)?;
+        z.set_raw_comment(a.comment().into())?;
+        for i in 0..a.len() {
+            let e = a.by_index_raw(i)?;
+            if e.name().map_or(true, |n| o.keep(&n)) {
+                z.raw_copy_file(e)?;
+            }
+        }
+    }
     let mut buf = vec![0; 256 << 10];
     for e in all {
         let mut o = SimpleFileOptions::default().unix_permissions(e.mode & 0o7777).last_modified_time(e.when.and_then(dos).unwrap_or_default());
@@ -309,7 +387,7 @@ fn dos(t: SystemTime) -> Option<zip::DateTime> {
     zip::DateTime::from_date_and_time(t.year().try_into().ok()?, t.month() as u8, t.day() as u8, t.hour() as u8, t.minute() as u8, t.second() as u8).ok()
 }
 
-fn seven<'a>(all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault) -> io::Result<Out<'a>> {
+fn seven<'a>(old: Option<&Old>, all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault) -> io::Result<Out<'a>> {
     use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime, SourceReader};
     let bad = |e: sevenz_rust2::Error| io::Error::other(e.to_string());
@@ -328,6 +406,9 @@ fn seven<'a>(all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault
     });
     z.set_content_methods(methods);
     z.set_encrypt_header(true);
+    if let Some(o) = old {
+        kept(o, &mut z, &how.password, cores, w, fault).map_err(bad)?;
+    }
     let made = |e: &Entry| {
         let mut a = if e.what == What::Dir { ArchiveEntry::new_directory(&e.name) } else { ArchiveEntry::new_file(&e.name) };
         if let Some(t) = e.when.and_then(|t| NtTime::try_from(t).ok()) {
@@ -360,8 +441,156 @@ fn seven<'a>(all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault
     z.finish()
 }
 
-fn tar<'a>(all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault) -> io::Result<Out<'a>> {
-    fn fill<W: Write>(all: &[Entry], to: W, w: &dyn Work, fault: &Fault) -> io::Result<W> {
+/// Lo de un 7Z de antes. Va en bloques de muchos archivos: el que se queda entero se copia, y del que pierde alguno se vuelven a comprimir los demas.
+fn kept<W: Write + Seek>(o: &Old, z: &mut sevenz_rust2::ArchiveWriter<W>, pass: &str, cores: u32, w: &dyn Work, fault: &Fault) -> Result<(), sevenz_rust2::Error> {
+    use sevenz_rust2::{Archive, ArchiveEntry, BlockDecoder, Password, SourceReader};
+    /// Lo que se junta en la memoria para comprimirlo seguido.
+    const HOLD: usize = 48 << 20;
+    let mut f = Seen { r: BufReader::with_capacity(256 << 10, File::open(o.path)?), w, fault };
+    let key = Password::from(pass);
+    // Si los nombres se veian sin la contraseña, se siguen viendo.
+    let open = pass.is_empty() || Archive::read(&mut File::open(o.path)?, &Password::empty()).is_ok();
+    z.set_encrypt_header(!open);
+    let a = Archive::read(&mut f, &key)?;
+    for e in a.files.iter().filter(|e| !e.has_stream && o.keep(&e.name)) {
+        z.push_archive_entry::<&[u8]>(e.clone(), None)?;
+    }
+    for b in 0..a.blocks.len() {
+        let mine: Vec<&ArchiveEntry> = a.files.iter().zip(&a.stream_map.file_block_index).filter(|(e, n)| e.has_stream && **n == Some(b)).map(|x| x.0).collect();
+        let stay = mine.iter().filter(|e| o.keep(&e.name)).count();
+        if stay == 0 {
+            continue;
+        }
+        // Sin las sumas de algun archivo no se puede copiar: se rehace.
+        if stay == mine.len() && mine.iter().all(|e| e.has_crc) {
+            z.push_raw_block(&a, b, &mut f, |e| e.name.clone())?;
+            continue;
+        }
+        let mut held: Vec<(ArchiveEntry, Vec<u8>)> = Vec::new();
+        let mut sum = 0;
+        let put = |held: &mut Vec<(ArchiveEntry, Vec<u8>)>, z: &mut sevenz_rust2::ArchiveWriter<W>| -> Result<(), sevenz_rust2::Error> {
+            if held.is_empty() {
+                return Ok(());
+            }
+            let (e, d): (Vec<_>, Vec<_>) = held.drain(..).map(|(e, d)| (e, SourceReader::new(io::Cursor::new(d)))).unzip();
+            z.push_archive_entries(e, d).map(|_| ())
+        };
+        BlockDecoder::new(cores, b, &a, &key, &mut f).for_each_entries(&mut |e, r| {
+            w.tick(0).map_err(|e| note(fault, e))?;
+            if !e.has_stream || !o.keep(&e.name) {
+                return Ok(true);
+            }
+            if e.size > HOLD as u64 {
+                z.push_archive_entry(e.clone(), Some(r))?;
+                return Ok(true);
+            }
+            if sum + e.size as usize > HOLD {
+                put(&mut held, z)?;
+                sum = 0;
+            }
+            let mut d = Vec::with_capacity(e.size as usize);
+            r.read_to_end(&mut d)?;
+            sum += d.len();
+            held.push((e.clone(), d));
+            Ok(true)
+        })?;
+        put(&mut held, z)?;
+    }
+    Ok(())
+}
+
+/// Lo de un `tar` de antes, tal cual: cada archivo con las notas que lleva delante (nombres largos, fechas exactas…).
+fn tar_kept(o: &Old, mut r: impl Read, to: &mut impl Write) -> io::Result<()> {
+    const B: usize = 512;
+    let cut = || io::Error::new(io::ErrorKind::InvalidData, "está cortado o dañado");
+    // Las notas del siguiente, el nombre que le dan y lo que dicen que mide.
+    let mut notes: Vec<u8> = Vec::new();
+    let (mut name, mut long): (Option<String>, Option<u64>) = (None, None);
+    let mut b = [0; B];
+    loop {
+        // Algunos acaban sin los dos bloques vacios.
+        let mut n = 0;
+        while n < B {
+            match r.read(&mut b[n..])? {
+                0 if n == 0 => return Ok(()),
+                0 => return Err(cut()),
+                k => n += k,
+            }
+        }
+        if b.iter().all(|x| *x == 0) {
+            return Ok(());
+        }
+        let h = tar::Header::from_byte_slice(&b);
+        let sum: u32 = b.iter().enumerate().map(|(i, x)| if (148..156).contains(&i) { 32 } else { u32::from(*x) }).sum();
+        if h.cksum()? != sum {
+            return Err(cut());
+        }
+        let t = h.entry_type();
+        let note = t.is_gnu_longname() || t.is_gnu_longlink() || t.is_pax_local_extensions();
+        let size = if note { h.entry_size()? } else { long.take().map_or_else(|| h.entry_size(), Ok)? };
+        let full = size.div_ceil(B as u64) * B as u64;
+        if note {
+            if size > 1 << 20 {
+                return Err(cut());
+            }
+            let at = notes.len() + B;
+            notes.extend(b);
+            if (&mut r).take(full).read_to_end(&mut notes)? as u64 != full {
+                return Err(cut());
+            }
+            let d = &notes[at..at + size as usize];
+            if t.is_gnu_longname() {
+                name = Some(String::from_utf8_lossy(d.split(|x| *x == 0).next().unwrap_or_default()).into_owned());
+            } else if t.is_pax_local_extensions() {
+                for x in tar::PaxExtensions::new(d).flatten() {
+                    match x.key_bytes() {
+                        b"path" => name = Some(String::from_utf8_lossy(x.value_bytes()).into_owned()),
+                        b"size" => long = x.value().ok().and_then(|v| v.parse().ok()),
+                        _ => {}
+                    }
+                }
+            }
+            continue;
+        }
+        let own = name.take().unwrap_or_else(|| String::from_utf8_lossy(&h.path_bytes()).into_owned());
+        // Lo que vale para todos los que siguen no es de nadie.
+        let keep = t.is_pax_global_extensions() || o.keep(&own);
+        let mut put = |d: &[u8]| if keep { to.write_all(d) } else { Ok(()) };
+        put(&notes)?;
+        put(&b)?;
+        notes.clear();
+        // Uno con huecos puede llevar mas bloques diciendo donde estan.
+        let mut more = h.as_gnu().is_some_and(|g| t.is_gnu_sparse() && g.is_extended());
+        while more {
+            r.read_exact(&mut b)?;
+            put(&b)?;
+            more = b[504] == 1;
+        }
+        let mut left = full;
+        let mut d = vec![0; (128 << 10).min(full as usize)];
+        while left > 0 {
+            let n = d.len().min(left as usize);
+            r.read_exact(&mut d[..n])?;
+            put(&d[..n])?;
+            left -= n as u64;
+        }
+    }
+}
+
+fn tar<'a>(old: Option<&Old>, all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault) -> io::Result<Out<'a>> {
+    fn fill<W: Write>(old: Option<&Old>, all: &[Entry], mut to: W, w: &dyn Work, fault: &Fault) -> io::Result<W> {
+        if let Some(o) = old {
+            let mut f = File::open(o.path)?;
+            let mut head = [0; 2];
+            f.read_exact(&mut head)?;
+            f.seek(SeekFrom::Start(0))?;
+            let f = BufReader::with_capacity(256 << 10, f);
+            if head == [0x1F, 0x8B] {
+                tar_kept(o, BufReader::with_capacity(128 << 10, Seen { r: flate2::read::MultiGzDecoder::new(f), w, fault }), &mut to)?;
+            } else {
+                tar_kept(o, Seen { r: f, w, fault }, &mut to)?;
+            }
+        }
         let mut t = tar::Builder::new(to);
         for e in all {
             let mut h = tar::Header::new_gnu();
@@ -391,7 +620,7 @@ fn tar<'a>(all: &[Entry], how: &How, out: Out<'a>, w: &dyn Work, fault: &Fault) 
         t.into_inner()
     }
     if how.level == Level::Store {
-        return fill(all, out, w, fault);
+        return fill(old, all, out, w, fault);
     }
-    fill(all, flate2::write::GzEncoder::new(out, flate2::Compression::new(deflate(how.level))), w, fault)?.finish()
+    fill(old, all, flate2::write::GzEncoder::new(out, flate2::Compression::new(deflate(how.level))), w, fault)?.finish()
 }

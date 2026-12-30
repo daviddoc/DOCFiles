@@ -20,7 +20,7 @@ Construir un gestor de archivos multiplataforma orientado a la **eficiencia extr
 
 | Métrica | Objetivo | Estrategia |
 | --- | --- | --- |
-| **Tamaño del binario** | **≤ 20 MB** | Compilación en Rust (`opt-level="z"`, `lto="fat"`, `strip=true`), sin WebView ni librerías multimedia embebidas. Referencia medida: 5,4 MB el prototipo de la fase 0; 9,99 MB una lista mínima con las librerías principales enlazadas. |
+| **Tamaño del binario** | **≤ 22 MB** | Compilación en Rust (`opt-level="z"`, `lto="fat"`, `strip=true`), sin WebView ni librerías multimedia embebidas. Referencia medida: 5,4 MB el prototipo de la fase 0; 9,99 MB una lista mínima con las librerías principales enlazadas. |
 | **Memoria privada (reposo)** | **≤ 80 MB** (ideal: 50 MB) | Listas virtualizadas, caché de miniaturas acotada y liberación agresiva de buffers. Se mide la memoria privada, no la residente, que incluye la del controlador gráfico. |
 | **Memoria privada en la vista de iconos con miniaturas** | **≤ 100 MB** | Solo se guardan las miniaturas de la pantalla y las de una pantalla antes y otra después. Se sueltan al cambiar de vista o de carpeta. |
 | **Fluidez de interfaz** | **60 – 120 FPS** | Renderizado directo en GPU (`wgpu`/`glow`) con virtualización estricta (soporte fluido para +100.000 archivos por carpeta). |
@@ -295,7 +295,7 @@ strip = true          # Elimina símbolos de depuración del ejecutable final
 | --- | --- | --- |
 | Equipos sin aceleración gráfica superan los 80 MB de memoria | Bajo | Se acepta: es el coste de dibujar por software. |
 | Pérdida de datos por un error propio al copiar, mover o borrar | Muy alto | Reglas y tests de la sección 3.3. Uso con archivos de prueba hasta superar la fase 2. |
-| El binario supera los 20 MB | Medio | Medir en cada fase. Primeros recortes: resaltado de sintaxis y formatos de imagen poco usados. |
+| El binario supera los 22 MB | Medio | Medir en cada fase. Primeros recortes: resaltado de sintaxis y formatos de imagen poco usados. |
 | Diferencias entre servidores SMB y NAS | Medio | Probar con los servidores que se vayan a usar de verdad al empezar la fase 5. |
 | `egui` cambia su API con frecuencia | Bajo | Fijar la versión y actualizar entre fases. |
 
@@ -776,8 +776,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | En el visor, las cuatro flechas pasan de archivo y se saltan las carpetas | Petición del usuario: ir al siguiente y al anterior sin cerrar la vista previa |
 | El renombrado en bloque no incluye limpiar tildes y símbolos ni sobrescribir texto | Decisión del usuario |
 | Límite del binario: de 15 a 20 MB | Decisión del usuario: la 0.5.1 ya ocupaba 15,6 MB |
+| Límite del binario: de 20 a 22 MB | Decisión del usuario: la 0.22.0 ocupaba 19,96 MB, y los recortes posibles no aportaban nada más que tamaño |
 | El vídeo se reproduce dentro del programa | Petición del usuario. Lo descodifica FFmpeg en Linux y Media Foundation, que ya trae Windows, en Windows: no suma casi nada al ejecutable |
-| Escribir dentro de los comprimidos se descarta por ahora | Decisión del usuario |
+| Añadir a un comprimido que ya existe, sin borrar ni cambiar lo de dentro | Decisión del usuario; antes se había descartado escribir en ellos. Se hace un archivo nuevo, se lee entero y sustituye al de antes |
 | Los comprimidos son de solo lectura en la 0.5.1 | Escribir en ellos es otro trabajo: solo el ZIP y el TAR sin comprimir admiten añadir sin rehacerlos, y el RAR no se puede crear con programas libres |
 | Cifrado, compresión y huellas se compilan para ir rápido, no para ocupar poco | Con lo contrario, SMB iba a una quinta parte de la velocidad |
 | La verificación es opcional y está desactivada de entrada | Lee cada copia otra vez: tarda cerca del doble |

@@ -125,14 +125,29 @@ pub fn size(f: &Path) -> io::Result<u64> {
     Ok(index(f)?.dirs.values().flatten().map(|i| i.size).sum())
 }
 
+/// Lee entero `new`, que va a sustituir a `f`, y dice lo que lleva dentro: cada ruta, con lo que mide.
+pub fn proof(new: &Path, f: &Path, tick: &(dyn Fn(u64) -> io::Result<()> + Sync)) -> io::Result<HashMap<String, u64>> {
+    guard::guard(|| {
+        let x = read_index(new, f)?;
+        tested(new, f, tick)?;
+        Ok(x.files())
+    })
+    .unwrap_or_else(|| Err(broken()))
+}
+
+/// Lo que lleva dentro, como `proof`, sin leerlo entero.
+pub fn files(f: &Path) -> io::Result<HashMap<String, u64>> {
+    Ok(index(f)?.files())
+}
+
 /// Lee el archivo entero sin escribir nada: comprueba que se puede sacar todo. `tick`: lo que va saliendo.
 pub fn test(f: &Path, tick: &(dyn Fn(u64) -> io::Result<()> + Sync)) -> io::Result<()> {
     // Antes, por lo que se sabe sin descomprimir: la clave, y lo que falte.
     index(f)?;
-    guard::guard(|| tested(f, tick)).unwrap_or_else(|| Err(broken()))
+    guard::guard(|| tested(&here(f)?, f, tick)).unwrap_or_else(|| Err(broken()))
 }
 
-fn tested(f: &Path, tick: &(dyn Fn(u64) -> io::Result<()> + Sync)) -> io::Result<()> {
+fn tested(file: &Path, f: &Path, tick: &(dyn Fn(u64) -> io::Result<()> + Sync)) -> io::Result<()> {
     struct Null<'a>(&'a (dyn Fn(u64) -> io::Result<()> + Sync));
     impl rarchive::Sink for Null<'_> {
         fn begin(&mut self, e: &rarchive::Entry) -> io::Result<bool> {
@@ -145,7 +160,7 @@ fn tested(f: &Path, tick: &(dyn Fn(u64) -> io::Result<()> + Sync)) -> io::Result
             Ok(())
         }
     }
-    match open(&here(f)?, f)? {
+    match open(file, f)? {
         Kind::Packed(a) => a.extract(&mut Null(tick)).map(|_| ()).map_err(|e| match e {
             rarchive::Error::BadChecksum(n) => io::Error::new(io::ErrorKind::InvalidData, format!("«{n}» está dañado")),
             e => error(e),
@@ -248,6 +263,26 @@ pub fn base(p: &Path) -> Option<std::ffi::OsString> {
 }
 
 static KEYS: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+/// La que hace falta para añadir a este, si tiene.
+pub(crate) fn key_of(f: &Path) -> Option<String> {
+    let locked = match open(f, f).ok()? {
+        Kind::Packed(a) => a.needs_password() || rarchive::Archive::open(f).is_err(),
+        Kind::Tar(_) => false,
+    };
+    password(f).filter(|_| locked)
+}
+
+/// Por el nombre, si se le puede añadir algo.
+pub fn takes(f: &Path) -> bool {
+    let Some(n) = f.file_name().and_then(|n| n.to_str()).map(str::to_lowercase) else { return false };
+    [".zip", ".cbz", ".7z", ".cb7", ".tar", ".tar.gz", ".tgz"].iter().any(|e| n.len() > e.len() && n.ends_with(e)) && !is_arch(f) && !crate::is_remote(f)
+}
+
+/// Si es un trozo de un juego, tambien si es el que no lo parece (`x.zip` con `x.z01`).
+pub fn in_parts(f: &Path) -> bool {
+    f.file_name().and_then(|n| n.to_str()).is_some_and(|n| volume(n).is_some()) || ["z01", "Z01"].iter().any(|e| f.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) && f.with_extension(e).exists())
+}
 
 fn password(f: &Path) -> Option<String> {
     KEYS.lock().unwrap().iter().find(|k| k.0 == f).map(|k| k.1.clone())
@@ -432,10 +467,13 @@ impl Index {
         }
         self
     }
+    fn files(&self) -> HashMap<String, u64> {
+        self.dirs.iter().flat_map(|(at, v)| v.iter().map(move |i| (if at.is_empty() { i.name.clone() } else { format!("{at}/{}", i.name) }, if i.dir { 0 } else { i.size }))).collect()
+    }
 }
 
 /// La ruta de un elemento, limpia. `None`: intenta salirse, o no vale.
-fn tidy(raw: &str) -> Option<String> {
+pub(crate) fn tidy(raw: &str) -> Option<String> {
     let s = raw.replace('\\', "/");
     let v: Vec<&str> = s.split('/').filter(|x| !x.is_empty() && *x != ".").collect();
     (!v.is_empty() && v.iter().all(|x| sane(x))).then(|| v.join("/"))
@@ -479,9 +517,21 @@ fn indexed(f: &Path) -> io::Result<Arc<Index>> {
     if let Some(s) = SEEN.lock().unwrap().iter().find(|s| s.0 == f && s.1 == mark) {
         return Ok(s.2.clone());
     }
+    let x = Arc::new(read_index(&file, f)?);
+    let mut s = SEEN.lock().unwrap();
+    s.retain(|s| s.0 != f);
+    if s.len() >= 6 {
+        s.remove(0);
+    }
+    s.push((f.into(), mark, x.clone()));
+    Ok(x)
+}
+
+/// `file`: el que se lee; `f`: el que es, por su nombre y su contraseña.
+fn read_index(file: &Path, f: &Path) -> io::Result<Index> {
     let mut x = Index::default();
     let mut tar = false;
-    match open(&file, f)? {
+    match open(file, f)? {
         Kind::Packed(a) => {
             if a.needs_password() && password(f).is_none() {
                 return Err(key(false));
@@ -515,14 +565,7 @@ fn indexed(f: &Path) -> io::Result<Arc<Index>> {
     if x.deep {
         return Err(too_deep());
     }
-    let x = Arc::new(x.end(tar));
-    let mut s = SEEN.lock().unwrap();
-    s.retain(|s| s.0 != f);
-    if s.len() >= 6 {
-        s.remove(0);
-    }
-    s.push((f.into(), mark, x.clone()));
-    Ok(x)
+    Ok(x.end(tar))
 }
 
 /// La fecha de MS-DOS de los ZIP, que es la hora local de quien lo hizo; se toma por la de aqui.

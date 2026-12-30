@@ -124,7 +124,7 @@ fn it(id: &'static str, r: Row) -> Row {
     Row { id: id.into(), icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
 }
 /// Los elementos: el identificador, que es lo que se guarda; el nombre; el icono, y si estan puestos mientras no se diga otra cosa.
-pub const ITEMS: [(&str, &str, Tool, bool); 37] = [
+pub const ITEMS: [(&str, &str, Tool, bool); 38] = [
     ("abrir", "Abrir", Tool::Open, true),
     ("ejecutar", if cfg!(windows) { "Ejecutar (solo en Linux)" } else { "Ejecutar" }, Tool::Run, true),
     ("ensenar", "Enseñar en su carpeta (en el buscador)", Tool::Show, true),
@@ -133,6 +133,7 @@ pub const ITEMS: [(&str, &str, Tool, bool); 37] = [
     ("sistema", "Abrir con el programa del sistema", Tool::Show, true),
     ("con", "Abrir con", Tool::With, true),
     ("comprimir", "Comprimir…", Tool::Shelf, true),
+    ("anadir_comprimido", "Añadir a un comprimido…", Tool::Shelf, true),
     ("extraer_aqui", "Extraer aquí", Tool::Paste, true),
     ("extraer_en", "Extraer en…", Tool::Paste, true),
     ("comprobar", "Comprobar el comprimido", Tool::Compare, true),
@@ -340,6 +341,7 @@ impl App {
                 v.push(split());
             }
             v.push(it("comprimir", row("Comprimir…", vec![Cmd::PackAsk(paths.clone())])));
+            v.push(it("anadir_comprimido", row("Añadir a un comprimido…", vec![Cmd::AddAsk(paths.clone())])));
         }
         v.push(split());
         v.extend([("cortar", Action::Cut), ("copiar", Action::Copy), ("pegar", Action::Paste), ("deshacer", Action::Undo)].map(|(t, a)| self.act_row(t, a)));
@@ -395,7 +397,7 @@ impl App {
         }
         v.push(split());
         v.extend([("cortar", "Cortar", Action::Cut), ("copiar", "Copiar", Action::Copy)].map(|(id, t, a)| it(id, Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) })));
-        if !arch::is_arch(&dir) {
+        if !arch::is_arch(&dir) || arch::split(&dir).is_some_and(|x| arch::takes(&x.0)) {
             v.push(it("pegar", Row { key: key(Action::Paste), ..row(format!("Pegar en «{}»", name_of(&dir)), vec![Cmd::PasteInto(dir)]) }));
         }
         v.push(split());

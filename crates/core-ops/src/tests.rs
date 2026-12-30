@@ -1254,3 +1254,177 @@ fn comprimir_mal_no_da_nada_por_hecho() {
     let left: Vec<_> = d.progress.track.look().lines.iter().filter(|l| l.fate != Fate::Failed).map(|l| l.path.clone()).collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+/// Añadir a cada formato: lo de antes sigue igual, lo nuevo entra, se pregunta por lo repetido, y deshacer devuelve el de antes.
+#[test]
+fn anadir_a_un_comprimido() {
+    use core_remote::arch;
+    use core_remote::pack::{Format::*, How, Level};
+    let t = T::new();
+    // Muchos parecidos, para que en el 7Z vayan en el mismo bloque.
+    for n in 0..30 {
+        t.put(&format!("c/sub/{n}.txt"), &format!("viejo {n} ").repeat(500));
+    }
+    t.put("c/vacio", "");
+    t.put("c/uno.txt", "uno de antes");
+    let long = format!("c/{}/largo.txt", "carpeta con un nombre muy largo ".repeat(6).trim());
+    t.put(&long, "largo");
+    t.put("n/nuevo.txt", "nuevo");
+    t.put("n/sub/0.txt", "cero nuevo");
+    t.put("n/sub/otro.txt", "otro");
+    t.put("n/uno.txt", "uno de ahora");
+    let cases = [(Zip, Level::Normal, ""), (Zip, Level::Normal, "clave"), (Seven, Level::Normal, ""), (Seven, Level::Fast, "clave"), (TarGz, Level::Normal, ""), (TarGz, Level::Store, "")];
+    for (n, (format, level, password)) in cases.into_iter().enumerate() {
+        let what = format!("{format:?} {level:?} {password}");
+        let d = t.run(Task::Pack { items: vec![t.at("c")], dir: t.at("dst"), name: format!("a{n}"), how: How { format, level, password: password.into(), volume: None }, check: false });
+        clean(&d);
+        let file = d.select.unwrap();
+        let root = arch::enter(&file).unwrap();
+        let before = fs::read(&file).unwrap();
+        let add = || Task::Transfer { kind: Kind::Move, items: vec![t.at("n/nuevo.txt"), t.at("n/sub"), t.at("n/uno.txt")], dest: root.join("c") };
+        if !password.is_empty() {
+            let d = t.run(add());
+            assert_eq!(d.locked.as_ref().map(|l| (&l.0, l.1.len())), Some((&file, 3)), "{what}: {d:?}");
+            assert!(d.errors.is_empty() && d.conflicts.is_empty());
+            assert!(arch::unlock(&root, "otra").is_err());
+            arch::unlock(&root, password).unwrap();
+        }
+        let d = t.run(add());
+        assert!(d.errors.is_empty(), "{what}: {:?}", d.errors);
+        assert_eq!((d.ok, d.conflicts.len()), (1, 2), "{what}: {:?}", d.conflicts);
+        assert!(d.conflicts.iter().all(|c| c.kind == Kind::Copy));
+        // Siempre se copia, aunque se haya pedido mover.
+        assert!(t.has("n/nuevo.txt") && t.has("n/sub/otro.txt"));
+        let look = |to: &str| {
+            let d = t.run(Task::Extract { archives: vec![file.clone()], dest: t.at(to) });
+            clean(&d);
+        };
+        let a = format!("x{n}");
+        look(&a);
+        let see = |p: &str| t.read(&format!("{a}/c/{p}"));
+        assert_eq!((see("nuevo.txt"), see("sub/otro.txt"), see("uno.txt"), see("vacio")), ("nuevo".into(), "otro".into(), "uno de antes".into(), String::new()), "{what}");
+        assert_eq!(t.read(&format!("{a}/{long}")), "largo");
+        for k in 0..30 {
+            assert_eq!(see(&format!("sub/{k}.txt")), format!("viejo {k} ").repeat(500), "{what}");
+        }
+        // La papelera apunta la hora en segundos.
+        std::thread::sleep(Duration::from_millis(if cfg!(target_os = "linux") { 1100 } else { 0 }));
+        // Uno se sustituye, que en el 7Z obliga a rehacer su bloque, y del otro se quedan los dos.
+        let list = d.conflicts.iter().map(|c| (c.clone(), if c.src.ends_with("0.txt") { Choice::Replace } else { Choice::KeepBoth })).collect();
+        let second = t.run(Task::Resolve(list));
+        clean(&second);
+        assert_eq!(second.ok, 2, "{what}");
+        let a = format!("y{n}");
+        look(&a);
+        let see = |p: &str| t.read(&format!("{a}/c/{p}"));
+        assert_eq!((see("sub/0.txt"), see("uno.txt"), see("uno (2).txt"), see("nuevo.txt")), ("cero nuevo".into(), "uno de antes".into(), "uno de ahora".into(), "nuevo".into()), "{what}");
+        for k in 1..30 {
+            assert_eq!(see(&format!("sub/{k}.txt")), format!("viejo {k} ").repeat(500), "{what}");
+        }
+        if let Some(seven) = std::env::var_os("DOCFILES_7Z") {
+            let o = std::process::Command::new(&seven).arg("t").arg(format!("-p{password}")).arg(&file).output().unwrap();
+            assert!(o.status.success(), "{what}: {}", String::from_utf8_lossy(&o.stdout));
+            if format == Seven && !password.is_empty() {
+                // Los nombres siguen tapados.
+                let o = std::process::Command::new(seven).args(["l", "-pmal"]).arg(&file).output().unwrap();
+                assert!(!o.status.success());
+            }
+        }
+        if cfg!(target_os = "linux") {
+            t.undo(&second);
+            t.undo(&d);
+            assert!(fs::read(&file).unwrap() == before, "{what}: no vuelve el de antes");
+        }
+        assert!(!t.ls("dst").iter().any(|n| n.contains("docfiles")), "{:?}", t.ls("dst"));
+    }
+}
+
+/// Si algo va mal, el comprimido no cambia ni queda nada suelto.
+#[test]
+fn anadir_mal_no_toca_el_comprimido() {
+    use core_remote::arch;
+    use core_remote::pack::{Format::*, How, Level};
+    let t = T::new();
+    t.put("c/a.txt", &"a".repeat(100_000));
+    let make = |n: &str, format, volume| t.run(Task::Pack { items: vec![t.at("c")], dir: t.at("dst"), name: n.into(), how: How { format, level: Level::Store, password: String::new(), volume }, check: false }).select.unwrap();
+    let add = |f: &Path, items: Vec<PathBuf>| t.run(Task::Transfer { kind: Kind::Copy, items, dest: arch::enter(f).unwrap() });
+    t.put("b.txt", "b");
+    // Partido, el mismo dentro de si, y otro que no se deja.
+    let parts = make("p", Zip, Some(20_000));
+    let d = add(&parts, vec![t.at("b.txt")]);
+    assert!(d.ok == 0 && d.errors[0].contains("volúmenes"), "{:?}", d.errors);
+    let z = make("z", Zip, None);
+    let d = add(&z, vec![z.clone()]);
+    assert!(add(&z, vec![t.at("dst")]).errors.len() == 1 && d.ok == 0 && d.errors.len() == 1 && d.errors.iter().all(|e| e.contains("sí mismo")), "{:?}", d.errors);
+    fs::write(t.at("falso.zip"), "esto no es un zip").unwrap();
+    assert_eq!(add(&t.at("falso.zip"), vec![t.at("b.txt")]).ok, 0);
+    assert_eq!(t.read("falso.zip"), "esto no es un zip");
+    // Uno dañado por dentro: al leer el nuevo entero se nota.
+    let mut b = fs::read(&z).unwrap();
+    let at = b.windows(9).position(|w| w == b"aaaaaaaaa").unwrap();
+    b[at + 50] = b'x';
+    fs::write(&z, &b).unwrap();
+    let d = add(&z, vec![t.at("b.txt")]);
+    assert!(d.ok == 0 && d.steps.is_empty() && d.errors[0].contains("sigue como estaba"), "{:?}", d.errors);
+    assert_eq!(fs::read(&z).unwrap(), b);
+    // Cancelado en cualquier momento: o esta entero el de antes, o entero el nuevo.
+    t.put("g.bin", &"0123456789".repeat(300_000));
+    for (k, format) in [Zip, Seven, TarGz].into_iter().enumerate() {
+        let f = make(&format!("k{k}"), format, None);
+        let was = fs::read(&f).unwrap();
+        for i in 0..40 {
+            t.q.add(Task::Transfer { kind: Kind::Copy, items: vec![t.at("g.bin")], dest: arch::enter(&f).unwrap() });
+            std::thread::sleep(Duration::from_micros(i * 700));
+            t.q.cancel_all();
+            let d = t.rx.recv_timeout(Duration::from_secs(60)).unwrap();
+            if d.steps.is_empty() {
+                assert_eq!(fs::read(&f).unwrap(), was);
+                assert!(d.conflicts.is_empty());
+            } else {
+                clean(&t.run(Task::Test(vec![f.clone()])));
+                fs::write(&f, &was).unwrap();
+            }
+        }
+    }
+    assert!(!t.ls("dst").iter().any(|n| n.contains("docfiles")), "{:?}", t.ls("dst"));
+}
+
+/// Un `tar` hecho por otros, con notas de cada archivo y huecos, no pierde nada.
+#[cfg(target_os = "linux")]
+#[test]
+fn anadir_a_un_tar_de_otro_programa() {
+    use std::process::Command;
+    let t = T::new();
+    let long = format!("{}/{}.txt", "d".repeat(150), "ñ".repeat(100));
+    t.put(&format!("c/{long}"), "largo");
+    t.put("c/quita.txt", "viejo");
+    fs::File::create(t.at("c/hueco")).unwrap().set_len(40 << 20).unwrap();
+    std::os::unix::fs::symlink("quita.txt", t.at("c/enlace")).unwrap();
+    t.put("quita.txt", "nuevo");
+    for (n, (how, zip)) in [("gnu", false), ("pax", false), ("pax", true), ("gnu", true), ("ustar", false)].into_iter().enumerate() {
+        let name = format!("t{n}.tar{}", if zip { ".gz" } else { "" });
+        let mut c = Command::new("tar");
+        c.current_dir(&t.dir).args([if zip { "-czf" } else { "-cf" }, &name, &format!("--format={how}")]);
+        if how == "ustar" {
+            c.args(["c/quita.txt", "c/enlace"]);
+        } else {
+            c.args(["-S", "c"]);
+        }
+        assert!(c.status().unwrap().success());
+        let d = t.run(Task::Transfer { kind: Kind::Copy, items: vec![t.at("quita.txt")], dest: core_remote::arch::enter(&t.at(&name)).unwrap().join("c") });
+        assert_eq!((d.conflicts.len(), d.errors.len()), (1, 0), "{d:?}");
+        clean(&t.run(Task::Resolve(vec![(d.conflicts[0].clone(), Choice::Replace)])));
+        let o = Command::new("tar").current_dir(&t.dir).args(["-tf", &name]).output().unwrap();
+        assert!(o.status.success() && o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
+        assert_eq!(String::from_utf8_lossy(&o.stdout).matches("quita").count(), 1);
+        let to = format!("o{n}");
+        fs::create_dir(t.at(&to)).unwrap();
+        assert!(Command::new("tar").current_dir(t.at(&to)).args(["-xf", &format!("../{name}")]).status().unwrap().success());
+        assert_eq!(t.read(&format!("{to}/c/quita.txt")), "nuevo");
+        assert_eq!(fs::read_link(t.at(&format!("{to}/c/enlace"))).unwrap(), Path::new("quita.txt"));
+        if how != "ustar" {
+            assert_eq!(t.read(&format!("{to}/c/{long}")), "largo");
+            assert_eq!(fs::metadata(t.at(&format!("{to}/c/hueco"))).unwrap().len(), 40 << 20);
+        }
+    }
+}

@@ -112,8 +112,8 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 
 `Intro`, doble clic o la flecha derecha entran en el archivo. Dentro se puede filtrar, buscar, ver con `Espacio`, y sacar cosas copiando y pegando o arrastrando, también a otros programas (hasta 300 MB cada vez; para más, sácalo a una carpeta).
 
-- Dentro, la pestaña y la ruta llevan el icono del comprimido, y la ruta, una línea ámbar y «Solo lectura».
-- Dentro es de solo lectura: no se puede meter, borrar ni cambiar nada en uno que ya existe.
+- Dentro, la pestaña y la ruta llevan el icono del comprimido, y la ruta, una línea ámbar y, si no se le puede añadir nada, «Solo lectura».
+- Añadir a un ZIP, 7Z, TAR o TAR.GZ que ya existe: pegando o soltando dentro, soltando encima, o con «Añadir a un comprimido…». Se hace uno nuevo, se comprueba y sustituye al de antes, que va a la papelera. Borrar o cambiar lo de dentro no se puede.
 - Con el botón derecho: «Extraer aquí», «Extraer en…» (también varios a la vez) y «Comprobar el comprimido», con progreso, pausa y cancelar.
 - Partidos en volúmenes: `.part1.rar`, `.rar` + `.r00`, `.zip` + `.z01`, `.7z.001` y `.zip.001`. Si falta uno, dice cuál.
 - «Comprimir…» en ZIP, 7Z o TAR.GZ: cuatro niveles, contraseña (AES-256) y volúmenes de cualquier tamaño, y comprobándolo al terminar. El RAR no se puede crear.

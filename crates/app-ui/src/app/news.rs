@@ -242,10 +242,16 @@ impl App {
                 Step::Created(p) | Step::MadeDir(p) | Step::RemovedDir(p) | Step::Trashed { path: p, .. } | Step::Mode { path: p, .. } => self.touch_one(p),
             }
         }
+        // Dentro de un comprimido no hay avisos del sistema.
+        if d.undo || !d.steps.is_empty() || !d.touched.is_empty() {
+            let inside: Vec<PathBuf> = self.layout.tabs_mut().flat_map(|t| t.cols.iter()).filter(|c| is_arch(&c.dir)).map(|c| c.dir.clone()).collect();
+            inside.into_iter().for_each(|d| self.touch(d, None));
+        }
         let asking = d.locked.is_some();
         if let Some((archive, rest)) = d.locked.take() {
             let dest = d.dest.take();
             self.ask_key(archive, match dest {
+                Some(dest) if is_arch(&dest) => Task::Transfer { kind: core_ops::Kind::Copy, items: rest, dest },
                 Some(dest) => Task::Extract { archives: rest, dest },
                 None => Task::Test(rest),
             });

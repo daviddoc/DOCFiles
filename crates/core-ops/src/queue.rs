@@ -50,6 +50,7 @@ const OUT_MAX: u64 = 300 << 20;
 fn title(t: &Task) -> String {
     let n = |v: &[PathBuf]| if let [p] = v { format!("«{}»", name(p)) } else { plural(v.len(), "elemento", "elementos") };
     match t {
+        Task::Transfer { items, dest, .. } if core_remote::arch::is_arch(dest) => format!("Añadir {} a «{}»", n(items), core_remote::arch::split(dest).map(|x| name(&x.0)).unwrap_or_default()),
         Task::Transfer { kind, items, dest } => format!("{} {} a {}", if *kind == Kind::Copy { "Copiar" } else { "Mover" }, n(items), dest.display()),
         Task::Resolve(v) => format!("Resolver {}", plural(v.iter().filter(|(_, c)| *c != Choice::Skip).count(), "nombre repetido", "nombres repetidos")),
         Task::Trash(v) => format!("Llevar a la papelera {}", n(v)),
@@ -116,6 +117,13 @@ impl Queue {
         if !net.is_empty() {
             disks = net;
         }
+        // Añadir a un comprimido es escribir en su disco.
+        let into: Vec<&Path> = match &task {
+            Task::Transfer { dest, .. } => vec![dest],
+            Task::Resolve(v) => v.iter().map(|(c, _)| &*c.dst).collect(),
+            _ => Vec::new(),
+        };
+        disks.extend(into.into_iter().filter_map(core_remote::arch::split).map(|(f, _)| disk::id(&f)));
         let what = match &task {
             Task::Transfer { .. } | Task::Resolve(_) | Task::Extract { .. } | Task::Pack { .. } => What::Copy,
             Task::Sync { from, to, .. } => What::Sync { from: from.clone(), to: to.clone() },
@@ -206,6 +214,12 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
         },
         Task::Transfer { kind, items, dest } => {
             d.ok = cx.transfer_all(kind, &items, &dest);
+            if d.ok > 0 && core_remote::arch::is_arch(&dest) {
+                d.select = items.first().and_then(|i| i.file_name()).map(|n| dest.join(n));
+            }
+            if let Some(f) = cx.locked.take() {
+                (d.locked, d.dest) = (Some((f, items)), Some(dest));
+            }
         }
         Task::Resolve(v) => d.ok = cx.resolve(&v),
         Task::Extract { archives, dest } => cx.unpack(&archives, &dest, &mut d),

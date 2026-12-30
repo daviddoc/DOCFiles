@@ -6,7 +6,7 @@ impl App {
     pub(super) fn keyboard(&mut self) {
         let keys = std::mem::take(&mut self.keys);
         // La letra que contesta a una pregunta no es tambien el principio de un filtro.
-        let asked = self.drop_menu.is_some() || self.confirm.is_some() || self.unpack_to.is_some() || self.pack_box.is_some() || self.settings.is_some();
+        let asked = self.drop_menu.is_some() || self.confirm.is_some() || self.unpack_to.is_some() || self.pack_box.is_some() || self.add_to.is_some() || self.settings.is_some();
         let mut used = false;
         let boxed = |a: &Self| a.edit.is_some() || a.input.is_some() || a.finder.is_some() || a.connect.is_some() || a.bulk.is_some() || a.compare.is_some() || a.acts.show.is_some() || a.mark_edit.is_some() || a.fonts.is_some() || a.editor.is_some() || a.about.is_some() || a.bar_edit.is_some() || a.props.is_some();
         let before = boxed(self);
@@ -79,7 +79,10 @@ impl App {
             }
             // Con algo por decidir, el teclado es para decidirlo.
             if self.drop_menu.is_some() {
+                let into = self.drop_menu.as_ref().is_some_and(|m| is_arch(&m.dest));
                 match k {
+                    Key::Enter | Key::A if into => self.run(Cmd::Drop(Some(Kind::Copy))),
+                    Key::M | Key::C if into => {}
                     Key::M => self.run(Cmd::Drop(Some(Kind::Move))),
                     Key::C => self.run(Cmd::Drop(Some(Kind::Copy))),
                     Key::L => self.run(Cmd::Beside),
@@ -345,7 +348,7 @@ impl App {
             return;
         }
         // Escribiendo una ruta, las teclas son del cuadro de texto. Si no, son nuestras y egui no mueve su propio foco con ellas.
-        if self.edit.is_some() || self.input.is_some() || self.unpack_to.is_some() || self.pack_box.is_some() || self.connect.is_some() || self.bulk.is_some() || self.compare.is_some() || self.acts.show.is_some() || self.dupes.is_some() || self.mark_edit.is_some() || self.fonts.is_some() || self.editor.is_some() || self.about.is_some() || self.bar_edit.is_some() || self.props.is_some() {
+        if self.edit.is_some() || self.input.is_some() || self.unpack_to.is_some() || self.pack_box.is_some() || self.add_to.is_some() || self.connect.is_some() || self.bulk.is_some() || self.compare.is_some() || self.acts.show.is_some() || self.dupes.is_some() || self.mark_edit.is_some() || self.fonts.is_some() || self.editor.is_some() || self.about.is_some() || self.bar_edit.is_some() || self.props.is_some() {
             // egui pasa al cuadro siguiente al acabar el fotograma: lo tecleado detras del tabulador espera a que lo haya hecho.
             if let Some(i) = raw.events.iter().position(|e| matches!(e, egui::Event::Key { key: Key::Tab, pressed: true, .. })) {
                 let (later, now) = raw.events.split_off(i + 1).into_iter().partition(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { .. }));

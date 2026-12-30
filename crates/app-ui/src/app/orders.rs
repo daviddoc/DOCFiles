@@ -142,7 +142,7 @@ impl App {
                 }
                 self.clip_paths(&paths);
             }
-            Action::Paste | Action::Rename | Action::RenameMany | Action::New | Action::Trash | Action::Delete if is_arch(self.tab().dir()) => self.note(core_remote::READ_ONLY),
+            Action::Rename | Action::RenameMany | Action::New | Action::Trash | Action::Delete if is_arch(self.tab().dir()) => self.note(core_remote::READ_ONLY),
             Action::Paste => {
                 let d = self.tab().dir().to_path_buf();
                 self.paste_into(d);
@@ -188,6 +188,10 @@ impl App {
             Action::Pack => {
                 let v = self.tab().col().selected();
                 self.pack_ask(v);
+            }
+            Action::PackInto => {
+                let v = self.tab().col().selected();
+                self.add_ask(v);
             }
             Action::Unpack | Action::UnpackTo | Action::Test => {
                 let v = self.tab().col().selected();
@@ -560,6 +564,8 @@ impl App {
             Cmd::UnpackSeven(v) => self.unpack_seven(v),
             Cmd::PackAsk(v) => self.pack_ask(v),
             Cmd::PackGo => self.pack_go(),
+            Cmd::AddAsk(v) => self.add_ask(v),
+            Cmd::AddGo => self.add_go(),
             Cmd::UnpackAsk(v) => self.unpack_ask(v),
             Cmd::UnpackTo => self.unpack_named(),
             Cmd::TestArchives(v) => {

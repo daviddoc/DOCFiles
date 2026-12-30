@@ -14,11 +14,11 @@ use crate::journal::Journal;
 use crate::transfer::{clean_name, cut, numbered, remove_own, temp_in, Cx};
 use crate::{explain, sys, Done, Fate, Progress, Step};
 
-struct Desk<'a> {
-    p: &'a Progress,
-    j: &'a Journal,
-    dir: &'a Path,
-    size: u64,
+pub(crate) struct Desk<'a> {
+    pub p: &'a Progress,
+    pub j: &'a Journal,
+    pub dir: &'a Path,
+    pub size: u64,
 }
 impl Work for Desk<'_> {
     fn tick(&self, n: u64) -> io::Result<()> {
@@ -151,7 +151,7 @@ impl Cx<'_> {
         Err(io::ErrorKind::AlreadyExists.into())
     }
 
-    fn gather(&mut self, path: &Path, name: &OsStr, up: &str, all: &mut Vec<Entry>) -> io::Result<()> {
+    pub(crate) fn gather(&mut self, path: &Path, name: &OsStr, up: &str, all: &mut Vec<Entry>) -> io::Result<()> {
         self.p.check()?;
         let m = match fs::symlink_metadata(path) {
             Ok(m) => m,

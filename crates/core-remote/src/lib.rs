@@ -114,7 +114,7 @@ pub fn broken(e: &io::Error) -> bool {
     matches!(e.kind(), ConnectionReset | ConnectionAborted | ConnectionRefused | BrokenPipe | NotConnected | TimedOut | WouldBlock | UnexpectedEof | HostUnreachable | NetworkUnreachable | NetworkDown)
 }
 
-pub const READ_ONLY: &str = "Dentro de un archivo comprimido solo se puede mirar y copiar";
+pub const READ_ONLY: &str = "Dentro de un comprimido solo se puede mirar, copiar y, si es ZIP, 7Z, TAR o TAR.GZ, añadir";
 
 fn at(p: &Path) -> io::Result<Addr> {
     // Leer ya se ha atendido antes de llegar aqui.

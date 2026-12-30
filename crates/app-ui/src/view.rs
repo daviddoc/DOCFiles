@@ -113,6 +113,11 @@ pub fn fresh(t: Option<SystemTime>) -> (String, Option<f32>) {
 const TAB_MIN: f32 = 130.0;
 
 /// El sitio de cada pestaña con las sueltas corridas `off`, y donde se ven esas: las fijadas no se mueven.
+/// Donde cae lo que se suelte encima de un comprimido.
+pub fn into_arch(dir: &Path, name: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
+    core_remote::arch::takes(Path::new(name)).then(|| dir.join(name)).filter(|p| core_remote::arch::takes(p)).and_then(|p| core_remote::arch::enter(&p))
+}
+
 fn tab_rects(bar: Rect, g: &TabGroup, off: f32) -> (Vec<Rect>, Rect) {
     let pins = g.pins();
     let free = bar.width() - 30.0 - pins as f32 * 34.0;
@@ -208,7 +213,7 @@ impl App {
         }
         self.status_bar(ui, status);
         if self.picking() {
-            let boxed = self.finder.is_some() || self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.settings.is_some() || self.tune.is_some() || self.mark_edit.is_some() || self.menu.is_some() || self.confirm.is_some() || self.unpack_to.is_some() || self.pack_box.is_some() || self.quick || self.fonts.is_some();
+            let boxed = self.finder.is_some() || self.edit.is_some() || self.input.is_some() || self.connect.is_some() || self.settings.is_some() || self.tune.is_some() || self.mark_edit.is_some() || self.menu.is_some() || self.confirm.is_some() || self.unpack_to.is_some() || self.pack_box.is_some() || self.add_to.is_some() || self.quick || self.fonts.is_some();
             self.pick_panel(ui, foot, boxed);
         } else {
             self.tab_dragging(ui, main.with_min_y(main.top() + TAB_H), &bars);
@@ -260,6 +265,7 @@ impl App {
             self.confirm_box(ui, main);
             self.unpack_box(ui);
             self.packing_box(ui);
+            self.adding_box(ui);
         }
         if self.diagnostics {
             self.diagnostics_box(ui, main);
@@ -409,14 +415,14 @@ impl App {
         let p = ui.painter().with_clip_rect(r);
         let dir = self.layout.group(side).tab().dir().to_path_buf();
         let parts: Vec<std::path::PathBuf> = std::iter::successors(Some(dir), |d| core_vfs::up(d)).collect();
-        // Dentro de un comprimido: cual es, y que ahi no se cambia nada.
+        // Dentro de un comprimido: cual es, y si ahi no se puede cambiar nada.
         let ark = crate::icons::arch(&parts[0]);
         // El trozo que es el archivo mismo.
         let root = parts.iter().rposition(|a| core_remote::arch::is_arch(a));
         let mut room = r.width() - 24.0;
         if ark.is_some() {
             p.hline(r.x_range(), r.bottom() - 1.0, Stroke::new(2.0, AMBER.gamma_multiply(0.75)));
-            let g = p.layout_no_wrap("Solo lectura".into(), sans(12.0), *AMBER);
+            let g = p.layout_no_wrap(if core_remote::arch::split(&parts[0]).is_some_and(|x| core_remote::arch::takes(&x.0)) { "Comprimido" } else { "Solo lectura" }.into(), sans(12.0), *AMBER);
             // En un panel muy estrecho hace mas falta la ruta.
             if r.width() > 320.0 {
                 let b = Rect::from_min_size(pos2(r.right() - g.size().x - 22.0, r.top()), vec2(g.size().x + 22.0, r.height() - 2.0));
@@ -595,6 +601,8 @@ impl App {
                                     let (_, cut) = line(&p, pos2(x, rr.center().y), &label, font.clone(), if gone { DIM.gamma_multiply(0.7) } else { *TEXT }, right - x - 4.0);
                                     if e.dir {
                                         self.targets.push((vis, path()));
+                                    } else if let Some(z) = into_arch(&col.dir, &e.name) {
+                                        self.targets.push((vis, z));
                                     }
                                     acts(ui, &resp, side, c, i, col, sel, c == active, false, &mut self.cmds);
                                     if cut && !busy {

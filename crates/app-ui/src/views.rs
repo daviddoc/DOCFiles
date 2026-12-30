@@ -633,6 +633,8 @@ impl App {
                 }
                 if e.dir {
                     self.targets.push((vis, path));
+                } else if let Some(z) = crate::view::into_arch(&col.dir, &e.name) {
+                    self.targets.push((vis, z));
                 }
                 // Desde lo vacio de la fila no se arrastra el archivo: se eligen varios, como en Dolphin.
                 let from = ui.input(|i| i.pointer.press_origin()).filter(|p| p.x > grip && resp.drag_started_by(egui::PointerButton::Primary));

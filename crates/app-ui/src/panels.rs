@@ -260,6 +260,13 @@ impl App {
             let w = ui.available_width();
             let o = ui.min_rect().min;
             let p = ui.painter().clone();
+            // De un comprimido, su nombre y la carpeta de dentro.
+            let ark = core_remote::arch::split(&c.c.dst).map(|(f, inner)| (name_of(&f), inner.rsplit_once('/').map(|x| x.0.to_string())));
+            let dir = match &ark {
+                Some((f, Some(at))) => format!("«{at}», dentro de «{f}»"),
+                Some((f, None)) => format!("«{f}»"),
+                None => dir.to_string(),
+            };
             let (_, cut) = line(&p, pos2(o.x, o.y + 9.0), &if mine { format!("Has cambiado «{name}». ¿Lo subo a {dir}?") } else { format!("«{name}» ya existe en {dir}") }, sans(15.0), *TEXT, w - 90.0);
             if cut {
                 ui.interact(Rect::from_min_size(o, vec2(w - 90.0, 18.0)), ui.scope_id().with("nombre"), Sense::hover()).on_hover_text(c.c.dst.display().to_string());
@@ -297,7 +304,7 @@ impl App {
                     ui.checkbox(&mut self.clash_all, format!("Aplicar a los {n}"));
                 }
             });
-            ui.label(RichText::new(if core_ops::no_trash(&c.c.dst) { "Ahí no hay papelera: lo que se sobrescribe no se puede recuperar." } else { "Lo que se sobrescribe va a la papelera." }).size(12.0).color(*DIM));
+            ui.label(RichText::new(if core_ops::no_trash(&c.c.dst) { "Ahí no hay papelera: lo que se sobrescribe no se puede recuperar." } else if ark.is_some() { "El comprimido de antes va a la papelera." } else { "Lo que se sobrescribe va a la papelera." }).size(12.0).color(*DIM));
         });
     }
 
@@ -376,7 +383,10 @@ impl App {
             egui::Frame::new().fill(*BG2).stroke(Stroke::new(1.0, self.cfg.accent)).inner_margin(8.0).show(ui, |ui| {
                 ui.set_width(200.0);
                 ui.label(RichText::new(format!("{n} a {}", name_of(&m.dest))).size(12.0).color(*DIM)).on_hover_text(dest);
-                for (t, k) in [("Mover aquí   (M)", Some(Kind::Move)), ("Copiar aquí   (C)", Some(Kind::Copy)), ("Cancelar   (Esc)", None)] {
+                let all = [("Mover aquí   (M)", Some(Kind::Move)), ("Copiar aquí   (C)", Some(Kind::Copy)), ("Cancelar   (Esc)", None)];
+                // En un comprimido se copia siempre.
+                let arch = [("Añadir al comprimido   (Intro)", Some(Kind::Copy)), ("Cancelar   (Esc)", None)];
+                for (t, k) in if core_remote::arch::is_arch(&m.dest) { arch.to_vec() } else { all.to_vec() } {
                     if ui.add(egui::Button::new(t).min_size(vec2(200.0, 24.0))).clicked() {
                         pick = Some(k);
                     }

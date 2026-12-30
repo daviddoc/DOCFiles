@@ -258,7 +258,7 @@ Copia un texto o una imagen en cualquier programa y pulsa {{pegar}} en una carpe
 Entre paneles, a una carpeta, a la ruta, a una pestaña, a la barra lateral, y hacia o desde otros programas.
 
 - En la vista detallada, tira del nombre o del icono. Desde el resto de la fila se eligen varios.
-- Al soltar pregunta: [[M]] mueve, [[C]] copia y [[Esc]] lo deja. Con [[Ctrl]] copia sin preguntar y con [[Mayús]] mueve.
+- Al soltar pregunta: [[M]] mueve, [[C]] copia y [[Esc]] lo deja. En un comprimido siempre copia. Con [[Ctrl]] copia sin preguntar y con [[Mayús]] mueve.
 - En `config.toml` puedes hacer que copie o mueva siempre, sin preguntar.
 - Una imagen arrastrada desde el navegador se guarda como archivo.
 - En Linux, arrastrar y pegar archivos entre DOCFiles y otros programas funciona en Wayland. En X11, solo dentro de DOCFiles.
@@ -646,8 +646,8 @@ En Linux, un vídeo de un servidor se abre en tu reproductor sin traerlo antes, 
 ## Entrar en un ZIP
 Los ZIP, 7Z, RAR, CBZ, CBR, CB7 y TAR (también con GZ, BZ2, XZ y ZST) se abren como carpetas con [[Intro]], doble clic o la flecha derecha. Dentro puedes filtrar, buscar, ver con [[Espacio]] y sacar archivos copiando o arrastrando.
 
-- Se nota que estás dentro por el icono del comprimido en la pestaña y en la ruta, la línea ámbar y «Solo lectura».
-- Son de solo lectura: no se puede meter, borrar ni cambiar nada dentro.
+- Se nota que estás dentro por el icono del comprimido en la pestaña y en la ruta, la línea ámbar y, si no se le puede añadir nada, «Solo lectura».
+- En un ZIP, 7Z, TAR o TAR.GZ puedes añadir archivos. Borrar, renombrar o cambiar lo de dentro, no.
 - Si tiene contraseña, la pide y la recuerda hasta cerrar el programa.
 - Arrastrar a otro programa llega hasta 300 MB. Para más, sácalo antes a una carpeta.
 - De un servidor, hay que traerlo entero: hasta 300 MB.
@@ -686,6 +686,23 @@ Botón derecho sobre lo elegido, **Comprimir…**. Eliges el nombre, la carpeta 
 Nunca pisa otro archivo: si el nombre está cogido, le pone un número. Si cancelas, no queda nada a medias. Recuerda lo último que elegiste, menos la contraseña.
 
 En Linux, si tienes Ark, siguen saliendo sus opciones como «Comprimir con Ark» y «Extraer con Ark». Se quitan en los ajustes, «Elementos del menú contextual».
+
+## Añadir a un comprimido
+@ anadir_comprimido
+Mete archivos y carpetas en un ZIP, 7Z, TAR o TAR.GZ que ya existe:
+
+- Entra en él y **pega** o **suelta** lo que quieras, en la carpeta de dentro que elijas.
+- O suéltalo **encima** del comprimido, sin abrirlo.
+- O botón derecho, **Añadir a un comprimido…**: salen los que tienes a la vista y los abiertos en pestañas. Escribe parte del nombre, o la ruta de otro, e [[Intro]].
+
+Siempre copia: tus archivos se quedan donde están, aunque los hayas cortado.
+
+- Se prepara uno nuevo al lado y se lee entero antes de sustituir al de antes. Si algo falla o cancelas, el tuyo queda como estaba. Mientras tanto hace falta sitio para los dos.
+- El de antes va a la papelera, y {{deshacer}} lo devuelve. En un disco sin papelera, no.
+- Si ya hay algo con el mismo nombre, pregunta. Las carpetas se juntan.
+- Si tiene contraseña, la pide, y lo nuevo queda con la misma.
+- Un TAR.GZ hay que comprimirlo otra vez entero, y tarda más.
+- No se puede en un RAR, en uno partido en volúmenes ni en uno que esté en un servidor.
 
 # Abrir, menú y scripts
 

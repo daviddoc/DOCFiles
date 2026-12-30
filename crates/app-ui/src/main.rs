@@ -3,6 +3,7 @@
 
 mod about;
 mod acts;
+mod adding;
 mod app;
 mod bar;
 mod beside;
