@@ -3,6 +3,16 @@
 use super::*;
 
 impl App {
+    /// Quita el panel que se haya quedado sin pestañas. El que queda conserva sus anchos.
+    pub fn collapse(&mut self) -> bool {
+        let left = self.layout.is_split() && self.layout.group(0).tabs.is_empty();
+        let gone = self.layout.collapse();
+        if gone && left {
+            self.widths.swap(0, 1);
+        }
+        gone
+    }
+
     pub(super) fn act(&mut self, a: Action) {
         let f = self.focus;
         if self.picking() && crate::pick::blocked(a) {
@@ -31,6 +41,9 @@ impl App {
             Action::Split => {
                 if self.layout.is_split() {
                     self.layout.join(f);
+                    if f == 1 {
+                        self.widths.swap(0, 1);
+                    }
                     self.focus = 0;
                 } else {
                     let i = self.layout.group(0).active;
@@ -458,7 +471,7 @@ impl App {
                         self.closed.remove(0);
                     }
                     self.closed.push((side, i, t.cols[0].dir.clone(), t.dir().to_path_buf(), t.mode));
-                    if self.layout.collapse() {
+                    if self.collapse() {
                         self.focus = 0;
                     }
                 }

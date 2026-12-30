@@ -127,6 +127,26 @@ fn scroll(ui: &mut egui::Ui, id: (u64, Mode), r: Rect, across: bool, content: f3
     end
 }
 
+/// Letras que ocupa en una fuente de ancho fijo. Las chinas y los emojis, el doble.
+pub fn cells(s: &str) -> usize {
+    s.chars().map(|c| 1 + usize::from(c as u32 >= 0x1100 && !(0x2000..0x2E80).contains(&(c as u32)))).sum()
+}
+
+/// Lo que pide una columna de la vista detallada para que no se corte nada: 0 tamaño, 1 fecha, 2 tipo.
+fn fit(ui: &egui::Ui, col: &Column, i: usize, small: &FontId, plain: &FontId) -> f32 {
+    let char_w = ui.fonts_mut(|f| f.glyph_width(small, '0'));
+    let most = |v: &mut dyn Iterator<Item = String>| v.map(|s| cells(&s)).max().unwrap_or(0) as f32 * char_w;
+    match i {
+        0 => most(&mut col.entries.iter().filter(|e| !e.dir).map(|e| size(e.size))) + 22.0,
+        1 => most(&mut col.entries.iter().map(|e| fresh(e.modified).0)) + 26.0,
+        _ => {
+            // Muchos archivos, pocos tipos: se mide cada uno una vez.
+            let kinds: std::collections::HashSet<String> = col.entries.iter().map(|e| e.kind().to_string()).collect();
+            kinds.into_iter().map(|t| ui.fonts_mut(|f| f.layout_no_wrap(t, plain.clone(), *DIM).size().x)).fold(0.0, f32::max) + 26.0
+        }
+    }
+}
+
 /// Los elementos de cada columna de la lista, segun lo largos que son sus nombres. Cada grupo empieza columna.
 fn widths(col: &mut Column, per: usize, char_w: f32, extra: f32, most: f32) {
     let key = (col.stamp, per, (char_w * 64.0) as u32 ^ (extra as u32) << 16);
@@ -334,7 +354,7 @@ impl App {
         if mode == Mode::Detail {
             let h = Rect::from_min_size(list.min, vec2(list.width(), (fs * 1.7).round().max(23.0)));
             list.min.y = h.bottom();
-            let all = [self.prefs.ancho_tamano, self.prefs.ancho_fecha, self.prefs.ancho_tipo].map(|w| (w.clamp(50.0, 400.0) * k).round());
+            let all = [0, 1, 2].map(|i| (self.widths[side.min(1)][i] * k).round());
             // Si no caben, sobra antes el tipo que la fecha, y la fecha que el tamaño.
             for (i, w) in all.iter().enumerate() {
                 if wide.iter().sum::<f32>() + w + 200.0 * k > h.width() {
@@ -372,11 +392,15 @@ impl App {
                 let Some(i) = i else { continue };
                 p.vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, *LINE));
                 let edge = Rect::from_min_max(pos2(r.left() - 3.0, r.top()), pos2(r.left() + 3.0, r.bottom()));
-                let d = ui.interact(edge, ui.scope_id().with(("ancho", side, name)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+                let d = ui.interact(edge, ui.scope_id().with(("ancho", side, name)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
                 if d.dragged() {
-                    let w = [&mut self.prefs.ancho_tamano, &mut self.prefs.ancho_fecha, &mut self.prefs.ancho_tipo];
-                    let w: &mut f32 = w.into_iter().nth(i).unwrap();
+                    let w = &mut self.widths[side.min(1)][i];
                     *w = (*w - d.drag_delta().x / k).clamp(50.0, 400.0);
+                }
+                // Doble clic: justo lo que ocupa lo mas largo, y el titulo con su flecha.
+                if d.double_clicked() {
+                    let need = fit(ui, col, i, &small, &sans(fs * 0.92)).max(ui.fonts_mut(|f| f.layout_no_wrap(name.into(), sans(12.0), *DIM).size().x) + 30.0);
+                    self.widths[side.min(1)][i] = ((need / k).ceil() + 1.0).clamp(50.0, 400.0);
                 }
             }
         }

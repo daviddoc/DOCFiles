@@ -538,8 +538,15 @@ pub struct Prefs {
     pub actualizaciones: bool,
     /// Fuera de la vista de columnas, que tiene lo suyo.
     pub vista_previa_lado: bool,
+    /// De cada panel: tamaño, fecha y tipo en la vista detallada, y el de la vista de columnas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchos: Option<[[f32; 4]; 2]>,
+    /// Hasta la 0.21 eran los mismos para los dos paneles.
+    #[serde(skip_serializing)]
     pub ancho_tamano: f32,
+    #[serde(skip_serializing)]
     pub ancho_fecha: f32,
+    #[serde(skip_serializing)]
     pub ancho_tipo: f32,
     /// Con dos paneles, el que no se usa se ve con menos fuerza.
     pub apagar_panel: bool,
@@ -557,9 +564,23 @@ pub struct Prefs {
     pub tema_claro: bool,
 }
 
+impl Prefs {
+    /// Los anchos de cada panel, o los que habia antes de que cada uno tuviera los suyos.
+    pub fn anchos(&self, column: f32) -> [[f32; 4]; 2] {
+        let mut v = self.anchos.unwrap_or([[self.ancho_tamano, self.ancho_fecha, self.ancho_tipo, column]; 2]);
+        for p in &mut v {
+            for (i, w) in p.iter_mut().enumerate() {
+                let (least, most) = if i == 3 { (120.0, 900.0) } else { (50.0, 400.0) };
+                *w = if w.is_finite() { w.clamp(least, most) } else { 140.0 };
+            }
+        }
+        v
+    }
+}
+
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, anchos: None, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
     }
 }
 
@@ -584,6 +605,8 @@ pub struct Session {
     pub buscador_carpetas_primero: bool,
     pub comprobar_copias: bool,
     pub vista_previa: bool,
+    /// Hasta la 0.21; ahora, en `anchos`.
+    #[serde(skip_serializing)]
     pub ancho_columna: f32,
     pub proporcion: f32,
     pub foco: usize,
@@ -769,12 +792,15 @@ mod tests {
         // Dos ventanas a la vez: cada una guarda lo que cambia, y solo la principal sus pestañas.
         let (mut a, mut b) = (s.clone(), s.clone());
         (a.ocultos, a.ajustes.inicio, a.foco) = (true, None, 1);
-        (b.ajustes.tamano_paneles, b.foco, b.ancho_columna) = (20, 7, 300.0);
+        (b.ajustes.tamano_paneles, b.foco, b.ajustes.anchos) = (20, 7, Some([[80.0; 4], [90.0; 4]]));
         b.paneles.clear();
         c.save_session(&s, &a, true).unwrap();
         c.save_session(&s, &b, false).unwrap();
         let r = c.session();
-        assert_eq!((r.ocultos, r.ajustes.inicio.clone(), r.foco, r.ajustes.tamano_paneles, r.ancho_columna, r.paneles.len()), (true, None, 1, 20, 300.0, 1));
+        assert_eq!((r.ocultos, r.ajustes.inicio.clone(), r.foco, r.ajustes.tamano_paneles, r.ajustes.anchos, r.paneles.len()), (true, None, 1, 20, Some([[80.0; 4], [90.0; 4]]), 1));
+        // Los de antes valen para los dos paneles.
+        let old: Session = toml::from_str("ancho_columna = 300.0\n[ajustes]\nancho_tamano = 100.0\nancho_tipo = 9000.0").unwrap();
+        assert_eq!(old.ajustes.anchos(old.ancho_columna), [[100.0, 136.0, 400.0, 300.0]; 2]);
         assert_eq!((r.lugares, r.vistas), (s.lugares.clone(), s.vistas.clone()));
         std::fs::remove_dir_all(d).unwrap();
     }

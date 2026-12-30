@@ -186,7 +186,7 @@ impl App {
             (self.edit, self.input) = (None, None);
         }
         (self.menu, self.tab_drag) = (None, None);
-        if self.layout.collapse() {
+        if self.collapse() {
             self.focus = 0;
         }
     }

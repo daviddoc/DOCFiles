@@ -4,6 +4,14 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Mejoras
+
+- **Doble clic en el borde de una columna** para ajustarla a su contenido, en la vista detallada y en la de columnas.
+
+### Correcciones
+
+- Con dos paneles, cambiar el ancho de una columna en uno cambiaba también el otro. Ahora cada panel tiene sus anchos y los recuerda.
+
 ## [0.21.0] - 2026-12-29
 
 ### Nuevas funcionalidades

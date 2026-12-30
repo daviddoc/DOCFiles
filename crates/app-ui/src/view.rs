@@ -417,7 +417,7 @@ impl App {
     }
 
     fn columns(&mut self, ui: &mut egui::Ui, side: usize, area: Rect) {
-        let (accent, focused, col_w) = (self.cfg.accent, self.focus == side, self.col_w);
+        let (accent, focused, col_w) = (self.cfg.accent, self.focus == side, self.widths[side.min(1)][3]);
         let measuring = focused && self.measure.is_some();
         let doomed = focused && self.confirm.is_some();
         let busy = self.over.is_some() || self.tab_drag.is_some() || self.menu.is_some() || self.drop_menu.is_some();
@@ -557,10 +557,21 @@ impl App {
                         });
                         // El borde derecho cambia el ancho de todas las columnas.
                         let er = Rect::from_min_max(pos2(r.right() - 3.0, r.top()), pos2(r.right() + 3.0, r.bottom())).intersect(area);
-                        let d = ui.interact(er, ui.scope_id().with(("ancho", c)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
+                        let d = ui.interact(er, ui.scope_id().with(("ancho", c)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
                         ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, if d.hovered() || d.dragged() { accent } else { *LINE }));
                         if let (true, Some(p)) = (d.dragged(), d.interact_pointer_pos()) {
                             width = ((p.x - origin.x) / (c + 1) as f32).clamp(120.0, 900.0);
+                        }
+                        // Doble clic: lo que pida el nombre mas largo.
+                        if d.double_clicked() {
+                            let char_w = ui.fonts_mut(|f| f.glyph_width(&font, 'n'));
+                            let want = |right: f32| {
+                                let n = col.entries.iter().map(|e| crate::views::cells(&e.label())).max().unwrap_or(0);
+                                (n as f32 * char_w + pic + 31.0 + right).ceil() + 1.0
+                            };
+                            // Con sitio salen tambien el tamaño y la fecha, que ocupan lo suyo.
+                            let w = [0.0, 72.0, 202.0].map(|r| want(r * k));
+                            width = if w[0] <= 190.0 * k { w[0].max(120.0) } else if w[1] <= 420.0 * k { w[1] } else { w[2].max(420.0 * k + 1.0) }.clamp(120.0, 900.0);
                         }
                     }
                     if info {
@@ -581,7 +592,7 @@ impl App {
                 });
             t.off = out.state.clamped_offset().x;
         });
-        self.col_w = width;
+        self.widths[side.min(1)][3] = width;
     }
 
     /// Mientras se arrastra una pestana: la zona translucida, y al soltar, lo que toque.
@@ -631,12 +642,16 @@ impl App {
         match what {
             Do::Split(right) => {
                 self.layout.split(i, right, &self.loader);
+                if !right {
+                    // El que estaba pasa a la derecha, con sus anchos.
+                    self.widths.swap(0, 1);
+                }
                 self.focus = usize::from(right);
             }
             Do::Move(to, at) => {
                 let t = self.layout.group(from).take(i);
                 self.layout.group(to).insert(at, t);
-                self.focus = if self.layout.collapse() { 0 } else { to };
+                self.focus = if self.collapse() { 0 } else { to };
             }
             Do::Nothing => {}
         }

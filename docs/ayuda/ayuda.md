@@ -147,7 +147,7 @@ En los ajustes puedes pedir «Carpetas primero en las listas» y «Carpetas siem
 ## Tamaño de los iconos y ancho de las columnas
 - [[Ctrl]] y la rueda, [[Ctrl +]] y [[Ctrl -]], o el mando de abajo a la derecha. [[Ctrl 0]] vuelve al de siempre.
 - Con una vista previa abierta, [[Ctrl +]] y [[Ctrl -]] amplían la vista previa, no los iconos.
-- Los bordes de las columnas se arrastran. En una ventana estrecha, la vista detallada esconde las que no quepan.
+- Los bordes de las columnas se arrastran, y con doble clic se ajustan a lo que contienen. Con dos paneles, cada uno tiene sus anchos y los recuerda. En una ventana estrecha, la vista detallada esconde las que no quepan.
 
 ## Miniaturas
 Salen en la vista de iconos: imágenes, vídeos, PDF y piezas STL.
