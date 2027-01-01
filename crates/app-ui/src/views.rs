@@ -138,7 +138,7 @@ fn fit(ui: &egui::Ui, col: &Column, i: usize, small: &FontId, plain: &FontId) ->
     let most = |v: &mut dyn Iterator<Item = String>| v.map(|s| cells(&s)).max().unwrap_or(0) as f32 * char_w;
     match i {
         0 => most(&mut col.entries.iter().filter(|e| !e.dir).map(|e| size(e.size))) + 22.0,
-        1 => most(&mut col.entries.iter().map(|e| fresh(e.modified).0)) + 26.0,
+        1 => most(&mut col.entries.iter().map(|e| fresh(e.date()).0)) + 26.0,
         _ => {
             // Muchos archivos, pocos tipos: se mide cada uno una vez.
             let kinds: std::collections::HashSet<String> = col.entries.iter().map(|e| e.kind().to_string()).collect();
@@ -336,6 +336,8 @@ impl App {
         let mode = t.mode;
         let col = &mut t.cols[0];
         let col_id = col.id;
+        // Con la fecha de las fotos no es «Modificado».
+        let dated = if self.loader.views.by_photo(&col.dir) { "Fecha" } else { "Modificado" };
         self.targets.push((area, col.dir.clone()));
         if focused {
             self.menu_at = Some(area.min + vec2(40.0, 60.0));
@@ -367,7 +369,7 @@ impl App {
             p.hline(h.x_range(), h.bottom() - 0.5, Stroke::new(1.0, *LINE));
             let mut x = h.right() - wide.iter().sum::<f32>();
             let mut parts = vec![(Rect::from_min_max(h.min, pos2(x, h.bottom())), SortBy::Name, "Nombre", None)];
-            for (i, (by, name)) in [(SortBy::Size, "Tamaño"), (SortBy::Date, "Modificado"), (SortBy::Type, "Tipo")].into_iter().enumerate().filter(|(i, _)| wide[*i] > 0.0) {
+            for (i, (by, name)) in [(SortBy::Size, "Tamaño"), (SortBy::Date, dated), (SortBy::Type, "Tipo")].into_iter().enumerate().filter(|(i, _)| wide[*i] > 0.0) {
                 parts.push((Rect::from_min_max(pos2(x, h.top()), pos2(x + wide[i], h.bottom())), by, name, Some(i)));
                 x += wide[i];
             }
@@ -621,7 +623,7 @@ impl App {
                             a += wide[0];
                         }
                         if wide[1] > 0.0 {
-                            let (t, next) = fresh(e.modified);
+                            let (t, next) = fresh(e.date());
                             line(&p, pos2(a + 10.0, y), &t, small.clone(), if next.is_some() { *TEXT } else { *DIM }, wide[1] - 14.0);
                             soon = next.into_iter().chain(soon).min_by(f32::total_cmp);
                             a += wide[1];

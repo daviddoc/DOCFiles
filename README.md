@@ -114,7 +114,7 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 
 - Dentro, la pestaña y la ruta llevan el icono del comprimido, y la ruta, una línea ámbar y, si no se le puede añadir nada, «Solo lectura».
 - Añadir a un ZIP, 7Z, TAR o TAR.GZ que ya existe: pegando o soltando dentro, soltando encima, o con «Añadir a un comprimido…». Se hace uno nuevo, se comprueba y sustituye al de antes, que va a la papelera. Borrar o cambiar lo de dentro no se puede.
-- Con el botón derecho: «Extraer aquí», «Extraer en…» (también varios a la vez) y «Comprobar el comprimido», con progreso, pausa y cancelar.
+- Con el botón derecho: «Extraer aquí», «Extraer aquí y borrar el comprimido» (va a la papelera, y solo si ha salido todo), «Extraer en…» (también varios a la vez) y «Comprobar el comprimido», con progreso, pausa y cancelar.
 - Partidos en volúmenes: `.part1.rar`, `.rar` + `.r00`, `.zip` + `.z01`, `.7z.001` y `.zip.001`. Si falta uno, dice cuál.
 - «Comprimir…» en ZIP, 7Z o TAR.GZ: cuatro niveles, contraseña (AES-256) y volúmenes de cualquier tamaño, y comprobándolo al terminar. El RAR no se puede crear.
 - Con 7-Zip instalado, sale además «Extraer aquí con 7-Zip», por si algo no sale.
@@ -139,7 +139,7 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 | Opus (notas de voz de WhatsApp), WMA, AMR | Se reproduce | Lo mismo que el vídeo |
 | Carpetas | Cuánto ocupan, por tipos, los archivos más grandes y el más reciente | Nada |
 
-Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, entre los programas instalados. Los archivos que están solo en la nube no se descargan para enseñarlos.
+Poppler y FFmpeg se buscan en una carpeta `tools` junto al programa y, si no, entre los programas instalados. Para las fotos HEIC y AVIF hace falta `libheif` en Linux y las extensiones HEIF y HEVC de Microsoft Store en Windows. Los archivos que están solo en la nube no se descargan para enseñarlos.
 
 ### Elegir y copiar texto
 
@@ -194,7 +194,7 @@ Muchos servidores FTP ponen a cada archivo la fecha en que se subió. Por eso, s
 | Iconos (`Ctrl+1`) | Iconos grandes, con miniaturas de imágenes, vídeos y PDF | En las cuatro direcciones |
 | Columnas (`Ctrl+4`) | Cada carpeta en su columna, y la vista previa en la última | `→` entra; `←` sube |
 
-Cada carpeta recuerda la vista y el orden que se eligen en ella. Las demás se abren en la detallada y por nombre, o como se ponga en los ajustes. «Agrupar por fecha», en el menú del botón derecho o en `Ctrl+K`, reparte una carpeta en Hoy, Ayer, Esta semana y así hacia atrás; también se recuerda. Con «Solo archivos», las carpetas van aparte, juntas. Desde las columnas se sigue en columnas al entrar y al subir.
+Cada carpeta recuerda la vista y el orden que se eligen en ella. Las demás se abren en la detallada y por nombre, o como se ponga en los ajustes. «Agrupar por fecha», en el menú del botón derecho o en `Ctrl+K`, reparte una carpeta en Hoy, Ayer, Esta semana y así hacia atrás; también se recuerda. Con «Solo archivos», las carpetas van aparte, juntas. Las fotos pueden agruparse por el día en que se hicieron. Desde las columnas se sigue en columnas al entrar y al subir.
 
 El tamaño de los iconos se cambia con `Ctrl` y la rueda, con `Ctrl` y `+` o `-`, o con el mando de abajo a la derecha. Se pueden elegir varios arrastrando un recuadro desde un hueco; en la detallada, también desde la misma fila, a la derecha del nombre (del nombre o del icono se arrastran los archivos).
 

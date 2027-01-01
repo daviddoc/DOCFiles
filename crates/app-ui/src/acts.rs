@@ -83,6 +83,8 @@ fn word(f: Fate, d: Deed) -> &'static str {
         (Fate::Done, Deed::Replace) => "Sustituido",
         (Fate::Done, Deed::Remove) => "Borrado",
         (Fate::Done, Deed::Folder) => "Creada",
+        (Fate::Doing, Deed::Bin) => "A la papelera…",
+        (Fate::Done, Deed::Bin) => "A la papelera",
         (Fate::Skipped, _) => "Sin tocar",
         (Fate::Failed, _) => "Problema",
     }
@@ -94,6 +96,7 @@ fn deed(d: Deed) -> &'static str {
         Deed::Replace => "Sustituir",
         Deed::Remove => "Borrar",
         Deed::Folder => "Crear la carpeta",
+        Deed::Bin => "Llevar a la papelera",
     }
 }
 fn ink(f: Fate, accent: Color32) -> Color32 {
@@ -327,7 +330,7 @@ impl App {
         let jobs = self.queue.jobs();
         if jobs.is_empty() && self.acts.past.is_empty() {
             self.jobs_open = false;
-            return self.note("Todavía no has copiado ni movido nada desde que abriste DOCFiles");
+            return self.note("Todavía no has copiado, movido ni borrado nada desde que abriste DOCFiles");
         }
         self.jobs_open ^= true;
         // De entrada, desplegado el que interesa.
@@ -513,7 +516,7 @@ impl App {
         let (done, total) = (j.progress.done.load(Relaxed), j.progress.total.load(Relaxed));
         let part = (done as f32 / total.max(1) as f32).min(1.0);
         let mut s = if j.waiting { "En espera".into() } else if total == 0 { String::new() } else { format!("{:.0} %", part * 100.0) };
-        if let Some(v) = self.speed.get(&j.id).filter(|v| v.rate > 0.0 && !matches!(j.what, What::Spare | What::Other)) {
+        if let Some(v) = self.speed.get(&j.id).filter(|v| v.rate > 0.0 && !matches!(j.what, What::Spare | What::Delete | What::Other)) {
             s = format!("{s}   {}/s   {} de {}   {}", size(v.rate as u64), size(done), size(total), left(total.saturating_sub(done) as f64 / v.rate));
         }
         let g = p.text(pos2(x, y), Align2::RIGHT_CENTER, s, FontId::monospace(11.5), *DIM);

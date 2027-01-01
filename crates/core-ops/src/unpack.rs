@@ -7,7 +7,8 @@ use std::sync::atomic::Ordering::Relaxed;
 use core_remote::arch;
 
 use crate::transfer::Cx;
-use crate::{explain, Done, Kind, Step};
+use crate::undo::to_trash;
+use crate::{explain, Deed, Done, Fate, Kind, Step};
 
 impl Cx<'_> {
     /// Cada uno en `dest`, en una carpeta con su nombre; salvo que dentro ya venga todo en una sola cosa.
@@ -26,8 +27,16 @@ impl Cx<'_> {
                 continue;
             }
             done.push(first);
+            let clashes = self.conflicts.len();
             match self.one(a, dest) {
                 Ok((whole, at)) => {
+                    if d.drop && self.p.check().is_ok() {
+                        if whole && self.conflicts.len() == clashes {
+                            self.drop_archive(a);
+                        } else {
+                            self.wrong(a, "el comprimido se conserva, porque no ha salido todo");
+                        }
+                    }
                     d.ok += usize::from(whole);
                     d.select = d.select.take().or(Some(at));
                 }
@@ -37,6 +46,35 @@ impl Cx<'_> {
                     break;
                 }
                 Err(e) => self.fail(a, &e),
+            }
+        }
+    }
+
+    /// A la papelera, con todos sus volumenes.
+    fn drop_archive(&mut self, a: &Path) {
+        // La suma de un tar comprimido esta al final, y al sacarlo no se llega hasta ella.
+        let n = a.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        if [".tar.", ".tgz", ".tbz", ".txz", ".tzst"].iter().any(|e| n.contains(e)) {
+            let p = self.p;
+            if let Err(e) = arch::test(a, &|_| p.check()) {
+                if p.check().is_ok() {
+                    self.wrong(a, &format!("se conserva: {}", explain(&e)));
+                }
+                return;
+            }
+        }
+        let set = arch::set(a);
+        if set.iter().any(|f| crate::no_trash(f)) {
+            return self.wrong(a, "se conserva, porque ahí no hay papelera");
+        }
+        for f in set {
+            self.p.track.plan_to(Deed::Bin, &f, std::fs::metadata(&f).map_or(0, |m| m.len()));
+            match to_trash(&f) {
+                Ok(s) => {
+                    self.steps.push(s);
+                    self.p.track.end(&f, Fate::Done, "");
+                }
+                Err(e) => self.fail(&f, &e),
             }
         }
     }

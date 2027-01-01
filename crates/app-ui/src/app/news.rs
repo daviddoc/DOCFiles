@@ -13,7 +13,7 @@ impl App {
             let ask = l.result.as_ref().err().and_then(Ask::of);
             let mut r = Some(l.result);
             for t in self.layout.tabs_mut() {
-                if t.fill(l.col, l.sub.as_deref(), &mut r, l.days, &self.loader) {
+                if t.fill(l.col, l.sub.as_deref(), &mut r, l.days, l.more, &self.loader) {
                     fail = fail.or(t.fail.take());
                     if let (true, Some(c)) = (failed, t.cols.iter().find(|c| c.id == l.col)) {
                         self.watcher.forget(&c.dir);
@@ -252,6 +252,7 @@ impl App {
             let dest = d.dest.take();
             self.ask_key(archive, match dest {
                 Some(dest) if is_arch(&dest) => Task::Transfer { kind: core_ops::Kind::Copy, items: rest, dest },
+                Some(dest) if d.drop => Task::ExtractDrop { archives: rest, dest },
                 Some(dest) => Task::Extract { archives: rest, dest },
                 None => Task::Test(rest),
             });

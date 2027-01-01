@@ -29,6 +29,8 @@ pub struct Thumb {
 }
 
 const PICTURES: [&str; 9] = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "svgz", "jfif"];
+/// Las de los moviles, que se leen aparte.
+const HEIFS: [&str; 4] = ["heic", "heif", "hif", "avif"];
 /// Lo que se lee de una imagen que no se puede ir reduciendo segun se lee.
 const PIXELS: u64 = 40_000_000;
 /// Lo que se trae de un servidor para una miniatura.
@@ -38,7 +40,7 @@ const FAR: u64 = 20 << 20;
 pub fn has(p: &Path) -> bool {
     let e = ext(p);
     let e = e.as_str();
-    PICTURES.contains(&e) || VIDEOS.contains(&e) || e == "pdf" || e == "stl" || cfg!(windows) && ["heic", "avif", "tif", "tiff", "docx", "pptx", "xlsx", "psd"].contains(&e)
+    PICTURES.contains(&e) || HEIFS.contains(&e) || VIDEOS.contains(&e) || e == "pdf" || e == "stl" || cfg!(windows) && ["tif", "tiff", "docx", "pptx", "xlsx", "psd"].contains(&e)
 }
 
 #[derive(Default)]
@@ -118,7 +120,7 @@ impl Shared {
         let mut file = w.path.clone();
         if core_remote::is_remote(&file) {
             // De un servidor, solo lo que se puede traer en un momento.
-            if w.size > FAR || !PICTURES.contains(&e.as_str()) && e != "stl" {
+            if w.size > FAR || !PICTURES.contains(&e.as_str()) && !HEIFS.contains(&e.as_str()) && e != "stl" {
                 return None;
             }
             let i = core_remote::stat(&file).ok()?;
@@ -139,6 +141,10 @@ impl Shared {
         }
         if PICTURES.contains(&e.as_str()) {
             return self.photo(&file, w.px);
+        }
+        if HEIFS.contains(&e.as_str()) {
+            let _one = self.big.lock();
+            return crate::heif::read(&file, w.px, true).ok().map(|h| (h.size, h.rgba));
         }
         let png = |b: Vec<u8>| fit(image::load_from_memory_with_format(&b, ImageFormat::Png).ok()?, w.px);
         if VIDEOS.contains(&e.as_str()) {

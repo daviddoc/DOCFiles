@@ -74,6 +74,15 @@ impl App {
         self.unpack(v, dir);
     }
 
+    pub fn unpack_drop(&mut self, v: Vec<PathBuf>) {
+        let Some(dest) = v.first().and_then(|p| core_vfs::up(p)) else { return self.note("No hay ningún comprimido elegido") };
+        if core_remote::is_remote(&dest) || arch::is_arch(&dest) {
+            return self.note("De momento solo se puede extraer a una carpeta de tu equipo");
+        }
+        self.leave_selection();
+        self.queue.add(Task::ExtractDrop { archives: v, dest });
+    }
+
     pub fn unpack(&mut self, archives: Vec<PathBuf>, dest: PathBuf) {
         if core_remote::is_remote(&dest) || arch::is_arch(&dest) {
             return self.note("De momento solo se puede extraer a una carpeta de tu equipo");

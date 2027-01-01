@@ -39,6 +39,8 @@ pub struct Own {
     pub days: Option<Order>,
     /// Agrupados, solo los archivos.
     pub files: bool,
+    /// Las fotos, por el dia en que se hicieron.
+    pub photo: bool,
 }
 
 /// La vista y el orden elegidos en cada carpeta.
@@ -70,6 +72,10 @@ impl Views {
             self.seen.remove(i);
         }
     }
+    /// Si esa carpeta va por la fecha de las fotos. Sin agrupar no cuenta.
+    pub fn by_photo(&self, d: &Path) -> bool {
+        self.own(d).is_some_and(|o| o.photo && o.days.is_some())
+    }
     /// Como se ordena esa carpeta.
     pub fn view(&self, d: &Path, base: View) -> View {
         let own = self.own(d);
@@ -89,6 +95,8 @@ struct Request {
     dir: PathBuf,
     view: View,
     only: Option<Only>,
+    /// Las fotos, por el dia en que se hicieron.
+    photo: bool,
     /// Lo que habia y lo que ha cambiado, para no preguntar por todo.
     had: Option<(Vec<Entry>, HashSet<OsString>)>,
     cancel: Arc<AtomicBool>,
@@ -102,6 +110,8 @@ pub struct Listing {
     pub took: Duration,
     /// Si va agrupada por fecha.
     pub days: Days,
+    /// Falta otra, con las fechas de las fotos ya leidas.
+    pub more: bool,
 }
 
 /// Lee carpetas en unos pocos hilos. Cerrar una columna cancela su lectura.
@@ -130,6 +140,9 @@ impl Loader {
                     continue;
                 }
                 let t = Instant::now();
+                if !r.photo {
+                    r.had.iter_mut().flat_map(|h| h.0.iter_mut()).for_each(|e| e.taken = None);
+                }
                 let mut result = match r.had.take() {
                     Some((old, names)) => core_vfs::list_again(&r.dir, r.view, &r.cancel, old, &names),
                     None => core_vfs::list_dir(&r.dir, r.view, &r.cancel),
@@ -137,9 +150,23 @@ impl Loader {
                 if let (Some(only), Ok(v)) = (&r.only, &mut result) {
                     v.retain(|e| e.dir || only(&e.label()));
                 }
-                if !r.cancel.load(Relaxed) && done.send(Listing { col: r.col, sub: r.sub, result, days: r.view.days, took: if core_remote::is_remote(&r.dir) { Duration::ZERO } else { t.elapsed() } }).is_ok() {
-                    wake();
+                let took = if core_remote::is_remote(&r.dir) { Duration::ZERO } else { t.elapsed() };
+                let send = |col, sub, result, more| {
+                    if !r.cancel.load(Relaxed) && done.send(Listing { col, sub, result, days: r.view.days, took, more }).is_ok() {
+                        wake();
+                    }
+                };
+                // Primero lo que ya se sabe; si quedan fotos por leer, la lista sale y despues se pone en su sitio.
+                if let (true, Ok(v)) = (r.photo && photo::can(&r.dir), &mut result) {
+                    let left = photo::known(&r.dir, v);
+                    core_vfs::sort(v, r.view);
+                    if !left.is_empty() {
+                        send(r.col, r.sub.clone(), Ok(v.clone()), true);
+                        photo::read(&r.dir, v, &left, &r.cancel);
+                        core_vfs::sort(v, r.view);
+                    }
                 }
+                send(r.col, r.sub, result, false);
             });
         }
         Self { tx, far, rx, view, views: Views::default(), only: None }
@@ -147,6 +174,65 @@ impl Loader {
     /// Como se ordena esa carpeta, que puede no ser como las demas.
     pub fn view_of(&self, d: &Path) -> View {
         self.views.view(d, self.view)
+    }
+}
+
+/// La fecha en que se hizo cada foto, que esta dentro del archivo. Lo leido se recuerda mientras el archivo no cambie.
+mod photo {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use std::sync::{Mutex, MutexGuard};
+    use std::time::SystemTime;
+
+    use core_vfs::Entry;
+
+    const KINDS: [&str; 13] = ["jpg", "jpeg", "heic", "heif", "hif", "avif", "tif", "tiff", "dng", "cr2", "nef", "arw", "webp"];
+    const MOST: usize = 50_000;
+    type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, Option<SystemTime>)>;
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+    fn seen() -> MutexGuard<'static, Option<Seen>> {
+        SEEN.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// De otro equipo o de dentro de un comprimido habria que traer cada foto.
+    pub fn can(dir: &Path) -> bool {
+        !core_remote::on_net(dir) && !core_remote::arch::is_arch(dir)
+    }
+
+    /// Pone las que ya se saben y dice cuales quedan por leer.
+    pub fn known(dir: &Path, v: &mut [Entry]) -> Vec<std::ffi::OsString> {
+        let seen = seen();
+        let mut left = Vec::new();
+        for e in v.iter_mut().filter(|e| !e.dir && Path::new(&e.name).extension().and_then(|x| x.to_str()).is_some_and(|x| KINDS.iter().any(|k| x.eq_ignore_ascii_case(k)))) {
+            match seen.as_ref().and_then(|s| s.get(&dir.join(&e.name))).filter(|s| (s.0, s.1) == (e.size, e.modified)) {
+                Some(s) => e.taken = s.2,
+                None => left.push(e.name.clone()),
+            }
+        }
+        left
+    }
+
+    pub fn read(dir: &Path, v: &mut [Entry], left: &[std::ffi::OsString], cancel: &AtomicBool) {
+        let left: std::collections::HashSet<_> = left.iter().collect();
+        for e in v.iter_mut().filter(|e| left.contains(&e.name)) {
+            if cancel.load(Relaxed) {
+                return;
+            }
+            let p = dir.join(&e.name);
+            // Una que solo este en la nube se descargaria al mirarla.
+            if !std::fs::metadata(&p).is_ok_and(|m| m.is_file() && !core_preview::in_the_cloud(&m)) {
+                continue;
+            }
+            e.taken = core_meta::exif::taken(&p).and_then(|t| t.and_local_timezone(chrono::Local).earliest()).map(SystemTime::from);
+            let mut seen = seen();
+            let s = seen.get_or_insert_default();
+            if s.len() >= MOST {
+                s.clear();
+            }
+            s.insert(p, (e.size, e.modified, e.taken));
+        }
     }
 }
 
@@ -313,7 +399,8 @@ impl Column {
         let view = l.view_of(&self.dir);
         // Lo de dentro de una desplegada va con ella, no por grupos.
         let view = View { days: if sub.is_none() { view.days } else { Days::No }, ..view };
-        let _ = to.send(Request { col: self.id, sub, dir, view, only: l.only.clone(), had, cancel: self.cancel.clone() });
+        let photo = sub.is_none() && l.views.by_photo(&self.dir);
+        let _ = to.send(Request { col: self.id, sub, dir, view, only: l.only.clone(), photo, had, cancel: self.cancel.clone() });
     }
     fn read_sub(&mut self, d: &std::ffi::OsStr, c: Changed, l: &Loader) {
         let Some(b) = self.open.get_mut(d) else { return };
@@ -407,11 +494,11 @@ impl Column {
         out
     }
     /// Pone lo leido conservando por nombre la seleccion y el cursor.
-    pub fn fill(&mut self, r: std::io::Result<Vec<Entry>>, days: Days, l: &Loader) {
+    pub fn fill(&mut self, r: std::io::Result<Vec<Entry>>, days: Days, more: bool, l: &Loader) {
         self.days = days;
-        self.reading = false;
-        let again = self.again.take();
-        self.reading = again.is_some();
+        // Si falta la segunda, se sigue leyendo.
+        let again = if more { None } else { self.again.take() };
+        self.reading = more || again.is_some();
         let deep = self.waits_inside();
         let first = !self.loaded || self.picked && !deep;
         self.loaded = true;
@@ -578,7 +665,7 @@ fn heads(v: &[Entry], days: Days, today: chrono::NaiveDate) -> Vec<(usize, Strin
     let mut last = None;
     for (i, e) in v.iter().enumerate().filter(|(_, e)| depth(&e.name) == 0) {
         // Las carpetas aparte llevan un numero que no tiene ninguna fecha.
-        let (n, name) = if days == Days::Files && e.dir { (-1, "Carpetas".into()) } else { core_vfs::day_group(e.modified, today) };
+        let (n, name) = if days == Days::Files && e.dir { (-1, "Carpetas".into()) } else { core_vfs::day_group(e.date(), today) };
         if last.replace(n) != Some(n) {
             // El primero, desde el principio: con un filtro puede ir delante algo desplegado.
             out.push((if out.is_empty() { 0 } else { i }, name, 0));
@@ -938,13 +1025,13 @@ impl Tab {
     }
 
     /// Lectura terminada de la columna `id`, o de la carpeta `sub` desplegada en ella. `false` si no es de esta pestana.
-    pub fn fill(&mut self, id: u64, sub: Option<&std::ffi::OsStr>, r: &mut Option<std::io::Result<Vec<Entry>>>, days: Days, l: &Loader) -> bool {
+    pub fn fill(&mut self, id: u64, sub: Option<&std::ffi::OsStr>, r: &mut Option<std::io::Result<Vec<Entry>>>, days: Days, more: bool, l: &Loader) -> bool {
         let Some(c) = self.cols.iter().position(|c| c.id == id) else { return false };
         if let Some(d) = sub {
             self.fail = self.cols[c].fill_sub(d, r.take().unwrap(), l);
             return true;
         }
-        self.cols[c].fill(r.take().unwrap(), days, l);
+        self.cols[c].fill(r.take().unwrap(), days, more, l);
         if self.cols[c].picked && !self.cols[c].reading && !self.cols[c].waits_inside() {
             self.cols[c].picked = false;
             if self.cols[c].cursor.is_some() && c <= self.active {
@@ -1123,7 +1210,7 @@ mod tests {
         fn settle(&self, t: &mut Tab) {
             while t.cols.iter().any(|c| c.reading || c.open.values().any(|b| b.reading)) {
                 let r = self.l.rx.recv_timeout(Duration::from_secs(5)).expect("lectura sin respuesta");
-                t.fill(r.col, r.sub.as_deref(), &mut Some(r.result), r.days, &self.l);
+                t.fill(r.col, r.sub.as_deref(), &mut Some(r.result), r.days, r.more, &self.l);
             }
         }
         fn dirs(&self, t: &Tab) -> Vec<String> {
@@ -1134,6 +1221,30 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn las_fotos_por_el_dia_en_que_se_hicieron() {
+        let mut t = T::new();
+        let dir = t.dir.join("z");
+        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pruebas/muestras/con-sitio.jpg"), dir.join("foto.jpg")).unwrap();
+        std::fs::write(dir.join("nota.txt"), "1").unwrap();
+        t.l.views.normal = Mode::Detail;
+        t.l.views.remember(&dir, |o| (o.days, o.photo) = (Some((SortBy::Date, true)), true));
+        for _ in 0..2 {
+            // La segunda vez la fecha ya se sabe y llega de una.
+            let mut tab = Tab::open(&dir, &t.l);
+            t.settle(&mut tab);
+            let v = &tab.col().entries;
+            assert_eq!(v.iter().map(|e| e.label().into_owned()).collect::<Vec<_>>(), ["nota.txt", "foto.jpg"]);
+            let day = |e: &Entry| chrono::DateTime::<chrono::Local>::from(e.date().unwrap()).format("%Y-%m-%d").to_string();
+            assert_eq!((day(&v[1]), v[0].taken, v[1].modified == v[1].date()), ("2026-10-17".into(), None, false));
+        }
+        // Al volver a la fecha del archivo no queda rastro.
+        t.l.views.remember(&dir, |o| o.photo = false);
+        let mut tab = Tab::open(&dir, &t.l);
+        t.settle(&mut tab);
+        assert!(tab.col().entries.iter().all(|e| e.taken.is_none()));
     }
 
     #[test]

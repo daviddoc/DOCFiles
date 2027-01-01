@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::transfer::Cx;
-use crate::{sys, Kind};
+use crate::{sys, Deed, Fate, Kind};
 
 /// Una cosa hecha en el disco y que se puede deshacer.
 #[derive(Clone, Debug, PartialEq)]
@@ -138,6 +138,7 @@ fn restore(path: &Path, item: Option<Found>) -> io::Result<()> {
 
 impl Cx<'_> {
     pub fn trash_all(&mut self, items: &[PathBuf]) -> usize {
+        self.plan_out(Deed::Bin, items);
         self.each(items, |cx, p| {
             let s = to_trash(p)?;
             cx.steps.push(s);
@@ -145,7 +146,16 @@ impl Cx<'_> {
         })
     }
 
+    /// Apunta lo que se va a quitar, para que quede en la actividad. De una carpeta, solo ella.
+    fn plan_out(&self, deed: Deed, items: &[PathBuf]) {
+        for p in items {
+            let size = if core_remote::is_remote(p) { 0 } else { fs::symlink_metadata(p).map_or(0, |m| if m.is_dir() { 0 } else { m.len() }) };
+            self.p.track.plan_to(deed, p, size);
+        }
+    }
+
     pub fn delete_all(&mut self, items: &[PathBuf]) -> usize {
+        self.plan_out(Deed::Remove, items);
         self.each(items, |cx, p| {
             if core_remote::is_remote(p) {
                 return cx.delete_net(p);
@@ -164,8 +174,12 @@ impl Cx<'_> {
             if self.p.check().is_err() {
                 break;
             }
+            self.p.track.start(i, 0);
             match f(self, i) {
-                Ok(()) => ok += 1,
+                Ok(()) => {
+                    ok += 1;
+                    self.p.track.close(i, Fate::Done, "");
+                }
                 Err(e) => self.fail(i, &e),
             }
             self.p.done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

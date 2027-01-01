@@ -4,6 +4,13 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Nuevas funcionalidades
+
+- **Extraer aquí y borrar el comprimido**: el comprimido va a la papelera, y solo si ha salido todo. «Deshacer» lo devuelve.
+- **Fotos HEIC y AVIF con miniatura y vista previa.** En Linux hace falta `libheif`; en Windows, las extensiones HEIF y HEVC de Microsoft Store.
+- **Agrupar por la fecha de la foto**: botón derecho, «Agrupar por fecha», «Por la fecha de la foto». Se recuerda en cada carpeta.
+- **Lo borrado sale en la actividad**, con la hora y si fue a la papelera o para siempre.
+
 ## [0.23.0] - 2026-12-30
 
 ### Nuevas funcionalidades

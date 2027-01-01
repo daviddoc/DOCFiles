@@ -274,6 +274,10 @@ fn papelera_y_deshacer() {
     let d = t.run(Task::Trash(vec![t.at("a.txt"), t.at("carpeta")]));
     clean(&d);
     assert!(d.ok == 2 && !t.has("a.txt") && !t.has("carpeta"));
+    // Queda apuntado en la actividad: lo de arriba, no lo que lleve dentro.
+    let lines = d.progress.track.look().lines.iter().map(|l| (l.path.clone(), l.size, l.deed, l.fate)).collect::<Vec<_>>();
+    assert_eq!(lines, [(t.at("a.txt"), 3, Deed::Bin, Fate::Done), (t.at("carpeta"), 0, Deed::Bin, Fate::Done)]);
+    assert_eq!(d.what, crate::What::Delete);
     t.undo(&d);
     assert_eq!((t.read("a.txt").as_str(), t.read("carpeta/dentro").as_str()), ("uno", "dos"));
 }
@@ -1427,4 +1431,37 @@ fn anadir_a_un_tar_de_otro_programa() {
             assert_eq!(fs::metadata(t.at(&format!("{to}/c/hueco"))).unwrap().len(), 40 << 20);
         }
     }
+}
+
+#[test]
+fn extraer_y_borrar_el_comprimido() {
+    use core_remote::pack::{Format, How, Level};
+    let t = T::new();
+    t.put("a/uno.txt", "uno");
+    t.put("a/dos.txt", "dos");
+    let pack = t.run(Task::Pack { items: vec![t.at("a/uno.txt"), t.at("a/dos.txt")], dir: t.at("dst"), name: "c".into(), how: How { format: Format::Zip, level: Level::Fast, password: String::new(), volume: None }, check: false });
+    let zip = pack.select.unwrap();
+    let d = t.run(Task::ExtractDrop { archives: vec![zip.clone()], dest: t.at("dst") });
+    clean(&d);
+    assert!(!zip.exists());
+    assert_eq!(t.read("dst/c/uno.txt"), "uno");
+    t.undo(&d);
+    assert!(zip.exists() && !t.has("dst/c"));
+    // Uno dañado se queda donde esta.
+    let bad = t.put("dst/roto.tar.gz", "esto no es un comprimido");
+    let d = t.run(Task::ExtractDrop { archives: vec![bad.clone()], dest: t.at("dst") });
+    assert!(!d.errors.is_empty() && bad.exists());
+}
+
+#[test]
+fn extraer_y_borrar_un_juego_de_volumenes() {
+    use core_remote::pack::{Format, How, Level};
+    let t = T::new();
+    t.put("c/uno.bin", &"x".repeat(5000));
+    let first = t.run(Task::Pack { items: vec![t.at("c")], dir: t.at("dst"), name: "v".into(), how: How { format: Format::Zip, level: Level::Store, password: String::new(), volume: Some(2000) }, check: false }).select.unwrap();
+    assert!(t.ls("dst").len() > 1);
+    let d = t.run(Task::ExtractDrop { archives: vec![first], dest: t.at("dst") });
+    clean(&d);
+    // Se han ido todos, y queda solo lo sacado.
+    assert_eq!(t.ls("dst"), ["c"]);
 }

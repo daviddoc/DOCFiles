@@ -125,7 +125,7 @@ Cada carpeta recuerda la vista y el orden que elijas en ella (las 500 últimas).
 - En los nombres, los números se ordenan por su valor: `foto 2` va antes que `foto 10`.
 
 ## Agrupar por fecha
-@ agrupar_fecha agrupar_archivos
+@ agrupar_fecha agrupar_archivos agrupar_foto
 Muy cómodo en Descargas: reparte la carpeta en Hoy, Ayer, Esta semana, La semana pasada, Este mes, El mes pasado y, más atrás, por meses, con lo último arriba.
 
 Botón derecho en un hueco, en la cabecera o en un título, y «Agrupar por fecha»:
@@ -135,6 +135,10 @@ Botón derecho en un hueco, en la cabecera o en un título, y «Agrupar por fech
 | Archivos y carpetas | Las carpetas van en su fecha, mezcladas con los archivos |
 | Solo archivos | Las carpetas van juntas en su propio grupo, «Carpetas». Sale delante si en los ajustes están «Carpetas primero en las listas» o las carpetas por orden alfabético; si no, al final |
 | Sin agrupar | Como estaba. Sale cuando la carpeta está agrupada |
+| Por la fecha del archivo | La de siempre: cuándo se modificó |
+| Por la fecha de la foto | Las fotos, por el día en que se hicieron |
+
+**La fecha de la foto** es la que guarda la cámara dentro de la imagen. Con ella van los grupos, el orden por fecha y la columna «Fecha». Lo que no la tiene (documentos, vídeos, capturas, fotos sin ese dato) sigue con la del archivo. Se lee al abrir la carpeta: si hay muchas, la lista sale antes y algunas fotos cambian de grupo al terminar. En los servidores y dentro de un comprimido se usa la del archivo.
 
 - Las dos primeras están también en {{ordenes}}, y puedes ponerles un botón en la barra o un atajo. Otra vez, lo quitan.
 - Es de cada carpeta, y se recuerda.
@@ -278,7 +282,7 @@ Se cambia en la propia lista, con el nombre ya elegido y sin la extensión. Para
 
 ## Papelera y borrado
 @ papelera borrar
-- {{papelera}} los lleva a la papelera del sistema.
+- {{papelera}} los lleva a la papelera del sistema. Se abre con el programa del sistema: Dolphin o el que uses en Linux, el Explorador en Windows.
 - {{borrar}} los borra para siempre. Antes pregunta en el centro del panel, con sus nombres, y los marca en rojo: [[Intro]] borra y [[Esc]] cancela.
 - En los servidores no hay papelera: borrar pregunta siempre y no tiene vuelta atrás.
 - DOCFiles no borra un disco entero, tu carpeta personal ni las que la contienen.
@@ -300,7 +304,7 @@ Nunca se sobrescribe nada sin preguntarte. Los repetidos se apartan, el resto de
 
 ## Las copias en marcha
 @ actividad
-Abajo a la derecha salen el archivo que se está copiando, el porcentaje y la velocidad. Púlsalo y se despliega la actividad: todo lo que has copiado, movido, sincronizado o quitado por duplicado desde que abriste DOCFiles.
+Abajo a la derecha salen el archivo que se está copiando, el porcentaje y la velocidad. Púlsalo y se despliega la actividad: todo lo que has copiado, movido, borrado, sincronizado o quitado por duplicado desde que abriste DOCFiles. De lo borrado dice si fue a la papelera o para siempre; de una carpeta, solo su nombre.
 
 - Pulsa un trabajo para ver cada elemento: en cola (gris), en curso (azul), hecho (verde), sin tocar (naranja) o con un problema (rojo), con el motivo. Lo que falla sale arriba.
 - «Pausar» y «Cancelar» están en su fila. Lo ya copiado se queda.
@@ -524,6 +528,7 @@ La enseña junto a la lista o, en la vista de columnas, en la última columna. C
 | --- | --- |
 | Texto y código | Entero (hasta 50 MB), con colores en más de cuarenta extensiones |
 | PNG, JPG, WebP, GIF, BMP, SVG | La imagen, girada como diga la cámara |
+| HEIC y AVIF | La imagen y su miniatura |
 | Word, PowerPoint, LibreOffice, EPUB | El texto con títulos, negritas, listas, tablas e imágenes. No son las páginas exactas |
 | Excel, ODS, CSV | La cuadrícula, hoja por hoja (hasta 50.000 filas) |
 | PDF | Todas las páginas |
@@ -533,7 +538,7 @@ La enseña junto a la lista o, en la vista de columnas, en la última columna. C
 | ZIP, 7Z, RAR, TAR | Lo que llevan dentro |
 | Carpetas | Cuánto ocupan, por tipos, los archivos más grandes, el más reciente y el más antiguo |
 
-**Qué hace falta.** En Windows, nada, salvo FFmpeg para algún vídeo que Windows no conozca. En Linux, Poppler (`pdftoppm` y `pdftotext`) para los PDF, y FFmpeg para los vídeos y los audios Opus, WMA y AMR. Se buscan en una carpeta `tools` junto al programa y, si no, en el sistema.
+**Qué hace falta.** En Windows, nada, salvo FFmpeg para algún vídeo que Windows no conozca. En Linux, Poppler (`pdftoppm` y `pdftotext`) para los PDF, y FFmpeg para los vídeos y los audios Opus, WMA y AMR. Se buscan en una carpeta `tools` junto al programa y, si no, en el sistema. Para las fotos **HEIC** (las del iPhone y muchos móviles): en Linux, `libheif1` y su descodificador (`libheif-plugin-libde265`; en algunas distribuciones se llaman de otra forma); en Windows, «Extensiones de imagen HEIF» y «Extensiones de vídeo HEVC», de Microsoft Store. Si falta algo, la vista previa te lo dice.
 
 ## Zoom y páginas
 | Tecla | Qué hace |
@@ -655,10 +660,11 @@ Los ZIP, 7Z, RAR, CBZ, CBR, CB7 y TAR (también con GZ, BZ2, XZ y ZST) se abren 
 ![Dentro de un comprimido](comprimido)
 
 ## Extraer y comprobar
-@ extraer_aqui extraer_en comprobar_comprimido
+@ extraer_aqui extraer_borrar extraer_en comprobar_comprimido
 Con el botón derecho sobre un comprimido, sin necesidad de otro programa:
 
 - **Extraer aquí**: lo saca junto a él, en una carpeta con su nombre. Si dentro ya viene todo en una sola carpeta o archivo, sale tal cual.
+- **Extraer aquí y borrar el comprimido**: lo mismo, y después el comprimido (con todos sus volúmenes) va a la papelera. Solo si ha salido todo: si algo falla, se omite o queda por decidir, o lo cancelas, se conserva. «Deshacer» lo devuelve y quita lo extraído. Donde no hay papelera, se conserva y te lo dice.
 - **Extraer en…**: eliges la carpeta, escribiéndola o pulsando uno de tus lugares. Con dos paneles, propone la del otro.
 - **Comprobar el comprimido**: lo lee entero sin escribir nada y dice si está bien.
 

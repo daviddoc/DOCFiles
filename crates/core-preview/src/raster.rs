@@ -143,6 +143,10 @@ impl Shared {
                 png(tools::run(&exe, &[&a[..], &[path.as_os_str()]].concat(), old).ok()?.0)
             }
             Source::Image(p) => {
+                let mut head = [0; 12];
+                if std::fs::File::open(p).and_then(|mut f| io::Read::read_exact(&mut f, &mut head)).is_ok() && crate::heif::is(&head) {
+                    return crate::heif::read(p, w, false).ok().map(|h| (h.rgba, h.size));
+                }
                 let f = crate::Guard { f: std::fs::File::open(p).ok()?, old };
                 let k = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.format()?;
                 rgba(picture(BufReader::new(f), k, Fit::Width(w)).ok()?)

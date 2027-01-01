@@ -85,6 +85,8 @@ pub enum Task {
     Undo { title: String, steps: Vec<Step> },
     /// Comprimidos enteros a `dest`, cada uno en su carpeta.
     Extract { archives: Vec<PathBuf>, dest: PathBuf },
+    /// Como `Extract`, y cada comprimido que salga entero va a la papelera.
+    ExtractDrop { archives: Vec<PathBuf>, dest: PathBuf },
     /// `items` en un comprimido nuevo de `dir`, llamado `name` y la extension que toque. `check`: leerlo entero al acabar.
     Pack { items: Vec<PathBuf>, dir: PathBuf, name: String, how: core_remote::pack::How, check: bool },
     /// Leer comprimidos enteros sin escribir nada, para ver si estan bien.
@@ -128,6 +130,8 @@ pub enum What {
     Copy,
     Sync { from: PathBuf, to: PathBuf },
     Spare,
+    /// Borrar o llevar a la papelera.
+    Delete,
 }
 
 /// Lo que se ha quedado sin hacer, listo para probar otra vez.
@@ -185,6 +189,8 @@ pub struct Done {
     pub volumes: usize,
     /// Donde se estaba extrayendo.
     pub dest: Option<std::path::PathBuf>,
+    /// Los comprimidos que salgan enteros se llevan a la papelera.
+    pub drop: bool,
     /// Un comprimido con contraseña, y lo que quedaba por hacer contando con el.
     pub locked: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
     /// Lo copiado y lo que ha tardado, para decir la velocidad.

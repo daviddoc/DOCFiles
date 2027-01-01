@@ -124,7 +124,7 @@ fn it(id: &'static str, r: Row) -> Row {
     Row { id: id.into(), icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
 }
 /// Los elementos: el identificador, que es lo que se guarda; el nombre; el icono, y si estan puestos mientras no se diga otra cosa.
-pub const ITEMS: [(&str, &str, Tool, bool); 38] = [
+pub const ITEMS: [(&str, &str, Tool, bool); 39] = [
     ("abrir", "Abrir", Tool::Open, true),
     ("ejecutar", if cfg!(windows) { "Ejecutar (solo en Linux)" } else { "Ejecutar" }, Tool::Run, true),
     ("ensenar", "Enseñar en su carpeta (en el buscador)", Tool::Show, true),
@@ -135,6 +135,7 @@ pub const ITEMS: [(&str, &str, Tool, bool); 38] = [
     ("comprimir", "Comprimir…", Tool::Shelf, true),
     ("anadir_comprimido", "Añadir a un comprimido…", Tool::Shelf, true),
     ("extraer_aqui", "Extraer aquí", Tool::Paste, true),
+    ("extraer_borrar", "Extraer aquí y borrar el comprimido", Tool::Paste, true),
     ("extraer_en", "Extraer en…", Tool::Paste, true),
     ("comprobar", "Comprobar el comprimido", Tool::Compare, true),
     ("extraer_7z", "Extraer aquí con 7-Zip", Tool::Paste, true),
@@ -329,6 +330,7 @@ impl App {
             v.push(split());
             if local(&p) {
                 v.push(it("extraer_aqui", row("Extraer aquí", vec![Cmd::UnpackHere(packed.clone())])));
+                v.push(it("extraer_borrar", row("Extraer aquí y borrar el comprimido", vec![Cmd::UnpackDrop(packed.clone())])));
             }
             v.push(it("extraer_en", row("Extraer en…", vec![Cmd::UnpackAsk(packed.clone())])));
             v.push(it("comprobar", row("Comprobar el comprimido", vec![Cmd::TestArchives(packed.clone())])));
@@ -554,6 +556,9 @@ impl App {
                 let now = self.loader.view_of(g.tabs[g.active].dir()).days;
                 let of = |d, t, a| Row { on: now == d, key: self.cfg.key_text(a), ..row(t, vec![Cmd::Group(d)]) };
                 let mut v = vec![of(Days::All, "Archivos y carpetas", Action::Days), of(Days::Files, "Solo archivos", Action::DaysFiles)];
+                let photo = self.loader.views.by_photo(g.tabs[g.active].dir());
+                v.extend([split(), Row { on: now.on() && !photo, ..row("Por la fecha del archivo", vec![Cmd::GroupPhoto(false)]) }]);
+                v.push(Row { on: photo, key: self.cfg.key_text(Action::DaysPhoto), ..row("Por la fecha de la foto", vec![Cmd::GroupPhoto(true)]) });
                 if now.on() {
                     v.extend([split(), row("Sin agrupar", vec![Cmd::Group(now)])]);
                 }

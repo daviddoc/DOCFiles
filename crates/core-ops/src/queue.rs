@@ -65,6 +65,7 @@ fn title(t: &Task) -> String {
         Task::Spare(v) => format!("Quitar {}", plural(v.iter().map(|g| g.1.len()).sum(), "repetido", "repetidos")),
         Task::Props { items, .. } => format!("Cambiar las propiedades de {}", n(items)),
         Task::Extract { archives, dest } => format!("Extraer {} en {}", if archives.len() == 1 { n(archives) } else { plural(archives.len(), "comprimido", "comprimidos") }, dest.display()),
+        Task::ExtractDrop { archives, .. } => format!("Extraer {} y borrar {}", if archives.len() == 1 { n(archives) } else { plural(archives.len(), "comprimido", "comprimidos") }, if archives.len() == 1 { "el comprimido" } else { "los comprimidos" }),
         Task::Test(v) => format!("Comprobar {}", n(v)),
         Task::Pack { items, name, how, .. } => format!("Comprimir {} en «{name}{}»", n(items), how.ext()),
         Task::Undo { title, .. } => format!("Deshacer: {title}"),
@@ -101,7 +102,7 @@ impl Queue {
             Task::Resolve(v) => disks.extend(v.iter().flat_map(|(c, _)| [&c.src, &c.dst]).filter_map(|p| p.parent()).map(disk::id)),
             Task::Sync { from, to, .. } => disks.extend([disk::id(from), disk::id(to)]),
             Task::Fetch(p) => disks.extend(disk::server(p)),
-            Task::Extract { archives, dest } => disks.extend(archives.iter().map(|a| disk::id(a)).chain([disk::id(dest)])),
+            Task::Extract { archives, dest } | Task::ExtractDrop { archives, dest } => disks.extend(archives.iter().map(|a| disk::id(a)).chain([disk::id(dest)])),
             Task::Test(v) => disks.extend(v.iter().map(|a| disk::id(a))),
             Task::Pack { items, dir, .. } => disks.extend(items.iter().map(|a| disk::id(a)).chain([disk::id(dir)])),
             _ => {}
@@ -125,9 +126,10 @@ impl Queue {
         };
         disks.extend(into.into_iter().filter_map(core_remote::arch::split).map(|(f, _)| disk::id(&f)));
         let what = match &task {
-            Task::Transfer { .. } | Task::Resolve(_) | Task::Extract { .. } | Task::Pack { .. } => What::Copy,
+            Task::Transfer { .. } | Task::Resolve(_) | Task::Extract { .. } | Task::ExtractDrop { .. } | Task::Pack { .. } => What::Copy,
             Task::Sync { from, to, .. } => What::Sync { from: from.clone(), to: to.clone() },
             Task::Spare(_) => What::Spare,
+            Task::Trash(_) | Task::Delete(_) => What::Delete,
             _ => What::Other,
         };
         let id = {
@@ -191,7 +193,7 @@ fn pump(inner: &Arc<Mutex<Inner>>, finished: &Arc<dyn Fn(Done) + Send + Sync>, d
 }
 
 fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
-    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Out(_) | Task::Sync { .. } | Task::Undo { .. } | Task::Extract { .. } | Task::Pack { .. });
+    let long = matches!(task, Task::Transfer { .. } | Task::Resolve(_) | Task::Delete(_) | Task::Fetch(_) | Task::Out(_) | Task::Sync { .. } | Task::Undo { .. } | Task::Extract { .. } | Task::ExtractDrop { .. } | Task::Pack { .. });
     let j = if long { Journal::start(dir, info.id, &info.title) } else { Journal::none() };
     let mut cx = Cx::new(&info.progress, &j);
     let mut d = Done { id: info.id, what: info.what.clone(), progress: info.progress.clone(), title: info.title.clone(), ..Default::default() };
@@ -223,6 +225,10 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
         }
         Task::Resolve(v) => d.ok = cx.resolve(&v),
         Task::Extract { archives, dest } => cx.unpack(&archives, &dest, &mut d),
+        Task::ExtractDrop { archives, dest } => {
+            d.drop = true;
+            cx.unpack(&archives, &dest, &mut d);
+        }
         Task::Test(v) => cx.test(&v, &mut d),
         Task::Pack { items, dir, name, how, check } => cx.pack(&items, &dir, &name, &how, check, &mut d),
         Task::Sync { from, to, mut ops } => {

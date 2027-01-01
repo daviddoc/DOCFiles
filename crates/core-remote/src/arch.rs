@@ -98,6 +98,25 @@ pub fn first(f: &Path) -> PathBuf {
     f.file_name().and_then(|n| n.to_str()).and_then(volume).map_or_else(|| f.into(), |v| f.with_file_name(v.first))
 }
 
+/// Todos los archivos que lo forman: el solo, o los volumenes de su juego que hay en la carpeta.
+pub fn set(f: &Path) -> Vec<PathBuf> {
+    let first = first(f);
+    let dir = f.parent().unwrap_or_else(|| Path::new(""));
+    let name = first.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n == name || volume(n).is_some_and(|o| o.first == name && (o.name)(o.n) == n)))
+        .map(|e| e.path())
+        .collect();
+    if !v.iter().any(|p| p == f) {
+        v.push(f.into());
+    }
+    v.sort();
+    v
+}
+
 /// El nombre sin lo que lo hace comprimido: el de la carpeta en la que sacarlo.
 pub fn stem(f: &Path) -> String {
     let all = first(f).file_name().unwrap_or_default().to_string_lossy().into_owned();

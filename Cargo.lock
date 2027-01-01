@@ -719,6 +719,7 @@ dependencies = [
  "core-video",
  "image",
  "jpeg-decoder",
+ "libc",
  "md-5 0.11.0",
  "pdf-extract",
  "rarchive",

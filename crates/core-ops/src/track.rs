@@ -16,6 +16,8 @@ pub enum Deed {
     Replace,
     Remove,
     Folder,
+    /// A la papelera.
+    Bin,
 }
 
 /// El orden es el de los contadores.
@@ -196,6 +198,7 @@ pub fn squares(d: &crate::Done) {
     }
     match d.what {
         What::Sync { .. } | What::Spare => assert_eq!(ok, d.ok, "{}", all()),
+        What::Delete => assert_eq!(ok, d.ok, "{}", all()),
         What::Copy if d.errors.is_empty() && d.conflicts.is_empty() && !d.cancelled => assert!(bad == 0 && (ok > 0 || d.ok == 0), "{}", all()),
         _ => {}
     }

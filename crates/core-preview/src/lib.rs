@@ -4,6 +4,7 @@
 mod archive;
 mod color;
 pub mod pdftext;
+mod heif;
 mod raster;
 mod sheet;
 mod facts;
@@ -324,13 +325,13 @@ fn why(e: &io::Error) -> String {
 }
 
 #[cfg(windows)]
-fn in_the_cloud(m: &std::fs::Metadata) -> bool {
+pub fn in_the_cloud(m: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     // OFFLINE, RECALL_ON_OPEN y RECALL_ON_DATA_ACCESS: OneDrive y similares.
     m.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0
 }
 #[cfg(not(windows))]
-fn in_the_cloud(_: &std::fs::Metadata) -> bool {
+pub fn in_the_cloud(_: &std::fs::Metadata) -> bool {
     false
 }
 
@@ -346,6 +347,12 @@ fn file(p: &mut Preview, how: How, dirs: &[PathBuf], old: &dyn Fn() -> bool) -> 
     let zero = head.contains(&0);
     let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_lowercase());
     let ext = ext(path);
+    if heif::is(&head) {
+        return Ok(match heif::read(path, SIDE, false) {
+            Ok(h) => What::Image { rgba: h.rgba, size: h.size, real: h.real, vector: false },
+            Err(e) => What::Nothing(e),
+        });
+    }
     match image::guess_format(&head) {
         // Un texto que empiece por «BM» no es una imagen.
         Ok(k) if k.reading_enabled() && (k != ImageFormat::Bmp || zero) => {

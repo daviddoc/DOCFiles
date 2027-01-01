@@ -18,9 +18,16 @@ pub struct Entry {
     pub link: bool,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// Cuando se hizo la foto, si la carpeta se ordena por eso.
+    pub taken: Option<SystemTime>,
 }
 
 impl Entry {
+    /// La fecha por la que se agrupa, se ordena y se enseña.
+    pub fn date(&self) -> Option<SystemTime> {
+        self.taken.or(self.modified)
+    }
+
     /// El nombre sin mas. En una carpeta desplegada dentro de otra, `name` es la ruta desde la de fuera.
     pub fn label(&self) -> std::borrow::Cow<'_, str> {
         use std::borrow::Cow;
@@ -187,7 +194,7 @@ fn read(dir: &Path, view: View, cancel: &AtomicBool, mut had: impl FnMut(&std::f
         let link = own.file_type().is_symlink();
         // De un enlace interesa a que apunta; si esta roto, se muestra como archivo.
         let m = if link { std::fs::metadata(e.path()).unwrap_or(own) } else { own };
-        out.push(Entry { name, dir: m.is_dir(), link, size: if m.is_dir() { 0 } else { m.len() }, modified: m.modified().ok() });
+        out.push(Entry { name, dir: m.is_dir(), link, size: if m.is_dir() { 0 } else { m.len() }, modified: m.modified().ok(), taken: None });
     }
     sort(&mut out, view);
     Ok(out)
@@ -195,7 +202,7 @@ fn read(dir: &Path, view: View, cancel: &AtomicBool, mut had: impl FnMut(&std::f
 
 impl From<core_remote::Item> for Entry {
     fn from(i: core_remote::Item) -> Self {
-        Self { name: i.name.into(), dir: i.dir, link: i.link, size: i.size, modified: i.modified }
+        Self { name: i.name.into(), dir: i.dir, link: i.link, size: i.size, modified: i.modified, taken: None }
     }
 }
 
@@ -228,12 +235,12 @@ pub fn stat(p: &Path) -> io::Result<Entry> {
     let name = base(p).unwrap_or_default();
     #[cfg(windows)]
     if let Some(h) = core_remote::is_unc(p).then(|| core_remote::unc::bare(p)).flatten() {
-        return core_remote::unc::shares(h).map(|_| Entry { name, dir: true, link: false, size: 0, modified: None });
+        return core_remote::unc::shares(h).map(|_| Entry { name, dir: true, link: false, size: 0, modified: None, taken: None });
     }
     let own = std::fs::symlink_metadata(p).map_err(|e| hint(p, e))?;
     let link = own.file_type().is_symlink();
     let m = if link { std::fs::metadata(p).unwrap_or(own) } else { own };
-    Ok(Entry { name, dir: m.is_dir(), link, size: if m.is_dir() { 0 } else { m.len() }, modified: m.modified().ok() })
+    Ok(Entry { name, dir: m.is_dir(), link, size: if m.is_dir() { 0 } else { m.len() }, modified: m.modified().ok(), taken: None })
 }
 
 #[cfg(windows)]
@@ -254,7 +261,7 @@ pub fn sort(v: &mut Vec<Entry>, view: View) {
     let day = |e: &Entry| match now {
         None => 0,
         Some(_) if view.days == Days::Files && e.dir => if ahead { -1 } else { i64::MAX },
-        Some(n) => day_group(e.modified, n).0.into(),
+        Some(n) => day_group(e.date(), n).0.into(),
     };
     let mut keyed: Vec<((String, String, i64), Entry)> = v.drain(..).map(|e| ((fold(&e.label()), of(&e), day(&e)), e)).collect();
     keyed.sort_by(|((ka, ta, da), a), ((kb, tb, db), b)| {
@@ -265,7 +272,7 @@ pub fn sort(v: &mut Vec<Entry>, view: View) {
         let mut o = match view.by {
             SortBy::Name => Ordering::Equal,
             SortBy::Size => a.size.cmp(&b.size),
-            SortBy::Date => a.modified.cmp(&b.modified),
+            SortBy::Date => a.date().cmp(&b.date()),
             SortBy::Type => ta.cmp(tb),
         };
         if view.by == SortBy::Name {
@@ -407,7 +414,7 @@ mod tests {
     use super::*;
 
     fn e(name: &str, dir: bool, size: u64) -> Entry {
-        Entry { name: name.into(), dir, link: false, size, modified: None }
+        Entry { name: name.into(), dir, link: false, size, modified: None, taken: None }
     }
     fn names(v: &[Entry]) -> Vec<String> {
         v.iter().map(|e| e.label().into_owned()).collect()

@@ -98,7 +98,7 @@ impl Dupes {
         let f = Filter::new(&self.text);
         let (mut rows, mut out, mut extra) = (Vec::new(), (0, 0), (0, 0));
         for (g, v) in self.groups().iter().enumerate() {
-            let fits = |t: &Twin| f.takes(&Entry { name: name_of(&t.path).into(), dir: false, link: false, size: t.side.size, modified: t.side.modified });
+            let fits = |t: &Twin| f.takes(&Entry { name: name_of(&t.path).into(), dir: false, link: false, size: t.side.size, modified: t.side.modified, taken: None });
             if !f.is_empty() && !v.iter().any(fits) {
                 continue;
             }

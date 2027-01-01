@@ -75,6 +75,11 @@ impl App {
             }
             Action::Days => self.run(Cmd::Group(core_vfs::Days::All)),
             Action::DaysFiles => self.run(Cmd::Group(core_vfs::Days::Files)),
+            Action::DaysPhoto => {
+                let d = self.tab().dir().to_path_buf();
+                let on = self.loader.views.by_photo(&d);
+                self.run(Cmd::GroupPhoto(!on));
+            }
             Action::Invert => {
                 let l = &self.loader;
                 let t = self.layout.group(f).tab();
@@ -193,11 +198,12 @@ impl App {
                 let v = self.tab().col().selected();
                 self.add_ask(v);
             }
-            Action::Unpack | Action::UnpackTo | Action::Test => {
+            Action::Unpack | Action::UnpackDrop | Action::UnpackTo | Action::Test => {
                 let v = self.tab().col().selected();
                 let v = self.archives_of(&v);
                 self.run(match a {
                     Action::Unpack => Cmd::UnpackHere(v),
+                    Action::UnpackDrop => Cmd::UnpackDrop(v),
                     Action::UnpackTo => Cmd::UnpackAsk(v),
                     _ => Cmd::TestArchives(v),
                 });
@@ -500,11 +506,27 @@ impl App {
                 self.reload_dir(&d);
             }
             Cmd::Group(_) if self.picking() => {}
+            Cmd::GroupPhoto(_) if self.picking() => {}
+            Cmd::GroupPhoto(photo) => {
+                let d = self.tab().dir().to_path_buf();
+                // Si no estaba agrupada, lo queda: es para eso.
+                self.loader.views.remember(&d, |o| {
+                    o.days = o.days.or(Some((SortBy::Date, true)));
+                    o.photo = photo;
+                });
+                self.reload_dir(&d);
+                if photo && (core_remote::on_net(&d) || core_remote::arch::is_arch(&d)) {
+                    self.note("Aquí se usa la fecha del archivo: habría que traer cada foto");
+                }
+            }
             Cmd::Group(g) => {
                 let d = self.tab().dir().to_path_buf();
                 let on = g != self.loader.view_of(&d).days;
                 // Dentro de cada dia, lo ultimo arriba; al pasar de una forma a otra, como estuviera.
-                self.loader.views.remember(&d, |o| (o.days, o.files) = if on { (o.days.or(Some((SortBy::Date, true))), g == core_vfs::Days::Files) } else { (None, false) });
+                self.loader.views.remember(&d, |o| {
+                    (o.days, o.files) = if on { (o.days.or(Some((SortBy::Date, true))), g == core_vfs::Days::Files) } else { (None, false) };
+                    o.photo &= on;
+                });
                 self.reload_dir(&d);
                 if on && self.tab().mode == Show::Columns {
                     self.note("Agrupada por fecha. En la vista de columnas no se ven los títulos");
@@ -561,6 +583,7 @@ impl App {
                 }
             }
             Cmd::UnpackHere(v) => self.unpack_here(v),
+            Cmd::UnpackDrop(v) => self.unpack_drop(v),
             Cmd::UnpackSeven(v) => self.unpack_seven(v),
             Cmd::PackAsk(v) => self.pack_ask(v),
             Cmd::PackGo => self.pack_go(),

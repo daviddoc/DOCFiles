@@ -107,6 +107,7 @@ pub enum Msg {
 /// Lo que piden los elementos de la ventana. Se hace despues de dibujar.
 pub enum Cmd {
     UnpackHere(Vec<PathBuf>),
+    UnpackDrop(Vec<PathBuf>),
     UnpackSeven(Vec<PathBuf>),
     PackAsk(Vec<PathBuf>),
     PackGo,
@@ -133,6 +134,8 @@ pub enum Cmd {
     Unsort,
     /// Agrupar por fecha, o dejar de hacerlo si ya esta asi.
     Group(core_vfs::Days),
+    /// Agrupar por la fecha de las fotos, o por la del archivo.
+    GroupPhoto(bool),
     Do(Action),
     Favorite(PathBuf),
     Unfavorite(PathBuf),
