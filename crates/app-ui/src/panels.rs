@@ -62,7 +62,6 @@ pub struct DropMenu {
 const CLASH_H: f32 = 132.0;
 /// Lo que crece ese panel con las miniaturas.
 const PIC_H: f32 = 74.0;
-const SHELF_H: f32 = 70.0;
 
 /// Una pregunta que no se puede pasar por alto: en el centro de `at`, con lo demas apagado. La ultima respuesta es la que hace algo.
 #[allow(clippy::too_many_arguments)]
@@ -150,6 +149,7 @@ impl App {
         if self.jobs_open && self.acts.show.is_none() {
             let r = take(self.acts_height(&jobs, area.height()));
             self.acts_panel(ui, r, &jobs);
+            self.low_edge(ui, r);
         }
         if self.clashes.is_empty() {
             self.clash_look = None;
@@ -165,9 +165,9 @@ impl App {
         }
         self.shelf_rect = None;
         if self.shelf_open {
-            let r = take(SHELF_H);
+            let r = take(self.tray_height(area.height()));
             self.shelf_rect = Some(r);
-            self.shelf_panel(ui, r);
+            self.tray_panel(ui, r);
         }
         y
     }
@@ -322,78 +322,6 @@ impl App {
             });
             ui.label(RichText::new(if core_ops::no_trash(&c.c.dst) { "Ahí no hay papelera: lo que se sobrescribe no se puede recuperar." } else if ark.is_some() { "El comprimido de antes va a la papelera." } else { "Lo que se sobrescribe va a la papelera." }).size(12.0).color(*DIM));
         });
-    }
-
-    fn shelf_panel(&mut self, ui: &mut egui::Ui, r: Rect) {
-        let accent = self.cfg.accent;
-        let shelf = &self.shelf;
-        let cmds = &mut self.cmds;
-        let keep = &mut self.keep_shelf;
-        // Fuera de la lista, que se desplaza por debajo.
-        let (x, r) = (Rect::from_min_size(pos2(r.right() - 30.0, r.top() + 6.0), vec2(22.0, 22.0)), r);
-        let mut close = false;
-        Self::panel(ui, r, "bandeja", |ui| {
-            let hit = ui.interact(x, ui.scope_id().with("cerrar"), Sense::click()).on_hover_text("Ocultar la bandeja. Lo que tenga se queda");
-            ui.painter().text(x.center(), Align2::CENTER_CENTER, "×", sans(16.0), if hit.hovered() { *TEXT } else { *DIM });
-            close = hit.clicked();
-            ui.horizontal(|ui| {
-                let t = ui.add(egui::Label::new(RichText::new(if shelf.is_empty() { "Bandeja".into() } else { format!("Bandeja: {}", plural(shelf.len(), "elemento", "elementos")) }).size(12.5)).sense(Sense::drag()));
-                if shelf.is_empty() {
-                    ui.label(RichText::new("Arrastra aquí archivos de distintas carpetas para copiarlos o moverlos juntos.").size(12.5).color(*DIM));
-                    return;
-                }
-                if t.drag_started() {
-                    cmds.push(Cmd::Drag(shelf.clone()));
-                }
-                t.on_hover_text("Arrastra desde aquí para llevarlos todos");
-                if ui.button("Copiar aquí").clicked() {
-                    cmds.push(Cmd::Unload(Kind::Copy));
-                }
-                if ui.button("Mover aquí").clicked() {
-                    cmds.push(Cmd::Unload(Kind::Move));
-                }
-                if ui.button("Papelera…").clicked() {
-                    cmds.push(Cmd::ShelfBin);
-                }
-                if ui.button("Comprimir…").clicked() {
-                    cmds.push(Cmd::ShelfPack);
-                }
-                if ui.button("Renombrar…").clicked() {
-                    cmds.push(Cmd::RenameShelf);
-                }
-                if ui.button("Vaciar").clicked() {
-                    cmds.push(Cmd::Unshelve(None));
-                }
-                ui.checkbox(keep, "Conservar").on_hover_text("Que no se vacíe al terminar, para copiar a varios sitios");
-            });
-            ui.add_space(4.0);
-            egui::ScrollArea::horizontal().id_salt("bandeja-lista").auto_shrink(false).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    for (i, f) in shelf.iter().enumerate() {
-                        let g = ui.painter().layout_no_wrap(name_of(f), sans(12.5), *TEXT);
-                        let w = g.size().x.min(220.0);
-                        let (b, _) = ui.allocate_exact_size(vec2(w + 32.0, 22.0), Sense::hover());
-                        let resp = ui.interact(b.with_max_x(b.right() - 20.0), ui.scope_id().with(("ficha", i)), Sense::click_and_drag());
-                        let x = ui.interact(b.with_min_x(b.right() - 20.0), ui.scope_id().with(("quitar", i)), Sense::click());
-                        let p = ui.painter();
-                        p.rect(b, 0.0, if resp.hovered() { *HOVER } else { *BG }, Stroke::new(1.0, if resp.dragged() { accent } else { *LINE }), egui::StrokeKind::Inside);
-                        line(p, pos2(b.left() + 8.0, b.center().y), &name_of(f), sans(12.5), *TEXT, w);
-                        p.text(pos2(b.right() - 11.0, b.center().y), Align2::CENTER_CENTER, "×", sans(14.0), if x.hovered() { *TEXT } else { *DIM });
-                        if x.clicked() {
-                            cmds.push(Cmd::Unshelve(Some(i)));
-                        }
-                        if resp.drag_started() {
-                            cmds.push(Cmd::Drag(vec![f.clone()]));
-                        }
-                        resp.on_hover_text(f.display().to_string());
-                    }
-                });
-            });
-        });
-        if close {
-            self.cmds.push(Cmd::Do(crate::config::Action::Shelf));
-        }
     }
 
     /// «Mover aqui» o «Copiar aqui», donde se ha soltado.

@@ -764,7 +764,7 @@ impl App {
         let (note, color, id) = self.act_note().unwrap_or(("Actividad".into(), *DIM, None));
         let tray = if n > 0 { (format!("Bandeja {n}"), *AMBER) } else { ("Bandeja".to_string(), *DIM) };
         let mut x = r.left() + 4.0;
-        for (i, (t, color, tool)) in [(tray.0, tray.1, Tool::Shelf), (note, color, Tool::Days)].into_iter().enumerate() {
+        for (i, (t, color, tool)) in [(tray.0, tray.1, Tool::Tray), (note, color, Tool::Clock)].into_iter().enumerate() {
             let g = p.layout_no_wrap(t, sans(12.5), color);
             let b = Rect::from_min_max(pos2(x, r.top() + 2.0), pos2(x + g.size().x + 38.0, r.bottom() - 1.0));
             let on = if i == 0 { self.shelf_open } else { self.jobs_open };

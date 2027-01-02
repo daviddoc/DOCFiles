@@ -399,7 +399,7 @@ pub struct App {
     clip: Option<Clip>,
     /// Donde se pidio pegar.
     paste_to: Option<PathBuf>,
-    undo: Vec<(String, Vec<Step>)>,
+    pub undo: Vec<(String, Vec<Step>, u64)>,
     pub confirm: Option<Vec<PathBuf>>,
     pub disk_box: Option<crate::send::DiskBox>,
     pub unpack_to: Option<crate::unpack::UnpackTo>,
@@ -428,6 +428,7 @@ pub struct App {
     pub shelf_auto: bool,
     /// Las pestañas cerradas, la ultima al final: el panel, el sitio, la primera carpeta y la que se veia.
     pub closed: Vec<(usize, usize, PathBuf, PathBuf, Show)>,
+    pub facts: crate::tray::Facts,
     pub shelf_rect: Option<Rect>,
     /// Su boton de la barra de abajo.
     pub shelf_tab: Option<Rect>,
@@ -629,7 +630,7 @@ impl App {
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, settings_q: String::new(), settings_typing: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), unplugged: Vec::new(), asking: Vec::new(), tabs_all: false, net, phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, widths: s.ajustes.anchos(s.ancho_columna), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None, unpack_to: None, disk_box: None, pack_box: None, add_to: None, packing: s.comprimir.clone(), locked: None,
-            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, loads: Default::default(), keep_shelf: false, confirm_shelf: false, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, shelf_tab: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
+            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, loads: Default::default(), keep_shelf: false, confirm_shelf: false, shelf_auto: s.bandeja_sola, closed: Vec::new(), facts: Default::default(), shelf_rect: None, shelf_tab: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, quitting: None, said: Instant::now(), tabs_off: [0.0; 2], tabs_seen: [(u64::MAX, 0); 2], cfg,
         };

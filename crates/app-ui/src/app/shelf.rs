@@ -115,6 +115,19 @@ impl App {
         }
     }
 
+    /// Otra vez lo que no salio. Si seguia en la bandeja, sale de ella cuando acabe bien.
+    pub fn queue_again(&mut self, task: Task) -> u64 {
+        let items = match &task {
+            Task::Transfer { items, .. } | Task::Trash(items) | Task::Delete(items) => items.iter().filter(|i| self.shelf.contains(i)).cloned().collect(),
+            _ => Vec::new(),
+        };
+        let id = self.queue.send(task);
+        if !items.is_empty() {
+            self.loads.going.push((id, items));
+        }
+        id
+    }
+
     /// Lo decidido sobre los repetidos: lo que venia de la bandeja sigue pendiente de como acabe.
     pub(super) fn resolve_load(&mut self, task: Task, from: &[PathBuf]) {
         let items: Vec<PathBuf> = self.loads.waiting.iter().filter(|i| from.iter().any(|f| f.starts_with(i))).cloned().collect();

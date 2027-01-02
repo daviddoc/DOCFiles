@@ -161,8 +161,8 @@ impl App {
                 self.run(Cmd::Terminal(d));
             }
             Action::Undo => match self.undo.pop() {
-                Some((title, steps)) if steps.is_empty() => self.note(format!("No se puede deshacer lo hecho fuera de este equipo: {title}")),
-                Some((title, steps)) => self.queue.add(Task::Undo { title, steps }),
+                Some((title, steps, _)) if steps.is_empty() => self.note(format!("No se puede deshacer lo hecho fuera de este equipo: {title}")),
+                Some((title, steps, _)) => self.queue.add(Task::Undo { title, steps }),
                 None => self.note("No hay nada que deshacer"),
             },
             Action::Rename => {
@@ -262,6 +262,12 @@ impl App {
             Action::Tick => self.mark(),
             Action::ShelfCopy => self.run(Cmd::Unload(Kind::Copy)),
             Action::ShelfMove => self.run(Cmd::Unload(Kind::Move)),
+            Action::ShelfList => {
+                self.prefs.bandeja_lista ^= true;
+                if !self.shelf_open {
+                    self.run(Cmd::Do(Action::Shelf));
+                }
+            }
             Action::ShelfClear => self.run(Cmd::Unshelve(None)),
             Action::Scripts => self.editor = Some(Default::default()),
             Action::Bar => self.open_bar(),
@@ -303,6 +309,7 @@ impl App {
             Action::Settings => self.open_settings(),
             Action::Shelf => {
                 self.shelf_open ^= true;
+                self.jobs_open &= !self.shelf_open;
                 self.shelf_auto = false;
             }
             Action::Diagnostics => {

@@ -73,6 +73,35 @@ fn title(t: &Task) -> String {
     }
 }
 
+/// Lo que ha fallado al copiar o mover, para probar otra vez sin repetir lo que ya esta. De una carpeta que se movia a medias no se ofrece:
+/// dejaria atras las carpetas vacias.
+pub(crate) fn unsent(kind: Kind, items: &[PathBuf], dest: &Path, t: &crate::track::Track) -> Option<Again> {
+    if core_remote::arch::is_arch(dest) {
+        return None;
+    }
+    let mut v: Vec<(Vec<PathBuf>, PathBuf)> = Vec::new();
+    for l in t.look().lines.iter().filter(|l| l.fate == Fate::Failed) {
+        let item = items.iter().find(|i| l.path.starts_with(i))?;
+        let rel = l.path.strip_prefix(item).ok()?;
+        let top = rel.as_os_str().is_empty();
+        if !top && kind == Kind::Move {
+            return None;
+        }
+        let to = if top { dest.to_path_buf() } else { dest.join(item.file_name()?).join(rel).parent()?.to_path_buf() };
+        match v.iter_mut().find(|g| g.1 == to) {
+            Some(g) => g.0.push(l.path.clone()),
+            None => v.push((vec![l.path.clone()], to)),
+        }
+    }
+    Some(Again::Send(kind, v)).filter(|a| !a.is_empty())
+}
+
+fn undropped(mut v: Vec<PathBuf>, ever: bool, t: &crate::track::Track) -> Option<Again> {
+    let bad: Vec<PathBuf> = t.look().lines.iter().filter(|l| l.fate == Fate::Failed).map(|l| l.path.clone()).collect();
+    v.retain(|i| bad.iter().any(|b| b.starts_with(i)));
+    Some(Again::Drop(v, ever)).filter(|a| !a.is_empty())
+}
+
 fn name(p: &Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
@@ -222,6 +251,8 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
             }
             if let Some(f) = cx.locked.take() {
                 (d.locked, d.dest) = (Some((f, items)), Some(dest));
+            } else {
+                d.again = unsent(kind, &items, &dest, &cx.p.track);
             }
         }
         Task::Resolve(v) => d.ok = cx.resolve(&v),
@@ -243,8 +274,14 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
             v.retain(|g| !g.1.is_empty());
             d.again = Some(Again::Spare(v)).filter(|a| !a.is_empty());
         }
-        Task::Trash(v) => d.ok = cx.trash_all(&v),
-        Task::Delete(v) => d.ok = cx.delete_all(&v),
+        Task::Trash(v) => {
+            d.ok = cx.trash_all(&v);
+            d.again = undropped(v, false, &cx.p.track);
+        }
+        Task::Delete(v) => {
+            d.ok = cx.delete_all(&v);
+            d.again = undropped(v, true, &cx.p.track);
+        }
         Task::Undo { steps, .. } => {
             d.undo = true;
             d.ok = cx.undo(steps);

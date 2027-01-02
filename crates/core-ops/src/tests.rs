@@ -821,7 +821,7 @@ fn se_sabe_como_ha_ido_cada_cosa_y_se_reintenta() {
     fs::rename(t.at("x-mal"), t.at("x/mal")).unwrap();
     let again = d.again.unwrap();
     assert_eq!(again.len(), 2);
-    let d = t.run(again.task());
+    let d = t.run(again.tasks().remove(0));
     assert_eq!(fate(&d).iter().map(|x| x.2).collect::<Vec<_>>(), [Fate::Done; 2]);
     assert!(d.again.is_none());
     assert_eq!(t.ls("y"), ["bien", "mal"]);
@@ -1501,4 +1501,29 @@ fn accesos_directos() {
         t.undo(&d);
     }
     assert!(t.ls("mesa").is_empty() && t.has("a/carpeta") && t.read("a/acta.txt") == "hola");
+}
+
+#[cfg(unix)]
+#[test]
+fn reintentar_lo_que_fallo() {
+    let t = T::new();
+    t.put("de/c/bien.txt", "1");
+    t.put("de/c/s/mal.txt", "2");
+    std::fs::create_dir_all(t.at("a")).unwrap();
+    let bad = t.at("de/c/s/mal.txt");
+    let d = t.run(Task::Transfer { kind: Kind::Copy, items: vec![t.at("de/c")], dest: t.at("a") });
+    assert!(d.again.is_none(), "{:?}", d.again);
+    // Se simula el fallo: el resto ya esta copiado.
+    std::fs::remove_file(t.at("a/c/s/mal.txt")).unwrap();
+    let track = crate::track::Track::default();
+    track.plan_to(Deed::Copy, &bad, 1);
+    track.end(&bad, Fate::Failed, "sin permiso");
+    let again = crate::queue::unsent(Kind::Copy, &[t.at("de/c")], &t.at("a"), &track).unwrap();
+    assert_eq!(again, Again::Send(Kind::Copy, vec![(vec![bad], t.at("a/c/s"))]));
+    assert!(crate::queue::unsent(Kind::Move, &[t.at("de/c")], &t.at("a"), &track).is_none());
+    for task in again.tasks() {
+        let d = t.run(task);
+        assert_eq!((d.ok, d.conflicts.len(), d.errors.len()), (1, 0, 0));
+    }
+    assert_eq!(t.read("a/c/s/mal.txt"), "2");
 }

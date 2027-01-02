@@ -56,6 +56,8 @@ pub enum Tool {
     Path,
     Shelf,
     Star,
+    Tray,
+    Clear,
     Bin,
     Delete,
     New,
@@ -315,6 +317,14 @@ fn own(p: &Painter, r: Rect, i: &Icon, fade: bool) {
                 line(&[(0.0, -8.0), (0.0, 3.0)]);
                 line(&[(-3.5, -0.5), (0.0, 3.0), (3.5, -0.5)]);
             }
+            Tool::Tray => {
+                line(&[(-8.0, 1.5), (-5.0, -6.5), (5.0, -6.5), (8.0, 1.5), (8.0, 7.0), (-8.0, 7.0), (-8.0, 1.5)]);
+                line(&[(-8.0, 1.5), (-3.5, 1.5), (-2.0, 4.0), (2.0, 4.0), (3.5, 1.5), (8.0, 1.5)]);
+            }
+            Tool::Clear => {
+                line(&[(-5.5, -5.5), (5.5, 5.5)]);
+                line(&[(5.5, -5.5), (-5.5, 5.5)]);
+            }
             Tool::Star => drop(line(&[(-5.0, 8.0), (-5.0, -8.0), (5.0, -8.0), (5.0, 8.0), (0.0, 3.5), (-5.0, 8.0)])),
             Tool::Bin => {
                 line(&[(-7.0, -6.0), (7.0, -6.0)]);
@@ -519,6 +529,8 @@ impl Source {
                 Tool::Bulk => &["document-edit", "edit-rename"],
                 Tool::Path => &["edit-copy-path", "link", "insert-link"],
                 Tool::Shelf => &["archive-insert", "list-add"],
+                // Los de los temas son de correo o de borrar: los propios.
+                Tool::Tray | Tool::Clear => &[],
                 Tool::Star => &["bookmark-new", "bookmarks"],
                 Tool::Bin => &["user-trash", "edit-delete"],
                 Tool::Delete => &["edit-delete", "edit-delete-shred"],
@@ -539,7 +551,8 @@ impl Source {
                 Tool::Side => &["view-sidetree", "sidebar-show"],
                 Tool::Info => &["documentinfo", "help-about"],
                 Tool::Filter => &["view-filter"],
-                Tool::Clock => &["view-history", "document-open-recent"],
+                // El de Breeze, en pequeño, parece una lupa.
+                Tool::Clock => &[],
                 Tool::Commands => &[],
                 Tool::Net => &["folder-remote", "network-connect"],
                 Tool::Code => &["code-context", "format-text-code", "dialog-scripts"],

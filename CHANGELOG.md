@@ -9,9 +9,12 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 - **Botones «Bandeja» y «Actividad»**, siempre abajo a la izquierda. El de la bandeja dice cuántos archivos hay, y se pueden soltar encima.
 - **El menú del botón derecho se puede ordenar** en los ajustes: arrastrando o con `Alt+↑` y `Alt+↓`. También las rayas.
 - **La ruta**: botones para copiarla y escribirla; al escribir propone carpetas (`Tab` completa); la flecha `›` enseña las carpetas del mismo nivel, «…» las que no caben, y el botón derecho abre un menú.
+- **Bandeja nueva**: una tira baja con una ficha por archivo y su carpeta, y botones con icono. La flecha la despliega en una lista por carpetas, con lo que ocupa cada uno.
+- **Actividad nueva**: cada trabajo con su barra, lo que queda y la velocidad. «Reintentar» prueba otra vez lo que falló al copiar, mover o borrar, y «Deshacer» está en lo último.
 
 ### Mejoras
 
+- La bandeja y la actividad comparten el mismo sitio y se alternan con sus botones. La altura se cambia arrastrando el borde.
 - `Espacio` marca el archivo sin pasar al siguiente, también en el visor rápido.
 - Desaparece `Ctrl+Mayús+B`: para llevar a la bandeja está `Espacio`, y en el menú «Marcar (bandeja)».
 

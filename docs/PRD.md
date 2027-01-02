@@ -194,7 +194,7 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 | **Navegación** | `Flechas` | Moverse: entrar y subir en columnas, desplegar y plegar en la detallada, y en las cuatro direcciones en lista e iconos |
 |  | `Ctrl+1` a `Ctrl+4` | Vista de iconos, lista, detallada y columnas |
 |  | `Ctrl` + rueda | Tamaño de los iconos |
-|  | `Espacio` | Marcar o desmarcar (la bandeja) y pasar al siguiente |
+|  | `Espacio` | Marcar o desmarcar (la bandeja), sin mover el cursor |
 |  | `Mayús+Espacio` | **Quick Look** (visor flotante para archivo / ficha de tamaño para carpeta) |
 |  | `Ctrl+L` | Editar ruta en *breadcrumbs* |
 |  | `Ctrl+P` | Salto rápido por *frecency* (estilo `zoxide`) |
@@ -835,5 +835,9 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | Un acceso directo en Linux es un enlace, salvo a un programa, que es un `.desktop` | Petición del usuario. El enlace lo entiende todo; un programa necesita su orden y su carpeta |
 | El cuadro de archivos usa la configuración de la ventana abierta, no la de cuando se activó | El programa es portable y cambia de carpeta. Cada ventana se apunta al abrirse en `~/.local/share/docfiles/ventanas` |
 | `Espacio` marca sin mover el cursor, y no hay otra tecla para llevar a la bandeja | Petición del usuario, después de probarlo |
+| La bandeja es una tira baja que se despliega en lista | Petición del usuario, que eligió entre dos dibujos: que ocupe poco y que se pueda ver todo |
+| La bandeja y la actividad comparten sitio, y se alternan | Las dos a la vez dejaban poca altura para los archivos |
+| «Deshacer» solo en el último trabajo de la actividad | Se deshace en orden: uno anterior podría contar con archivos que después han cambiado |
+| «Reintentar» no se ofrece si falló algo de dentro de una carpeta que se movía | Dejaría atrás las carpetas vacías de la de origen |
 | El orden del menú contextual es uno solo para todos los menús | Petición del usuario. Lo nuevo se coloca detrás de lo que lleva delante en el orden de siempre |
 | El programa se actualiza desde GitHub, solo si se le pide, y publica lo que llega a `main` | Petición del usuario, como en DOClipboard. Se publica solo lo ya probado en los dos sistemas |

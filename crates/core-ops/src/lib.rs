@@ -144,6 +144,10 @@ pub enum What {
 pub enum Again {
     Sync { from: PathBuf, to: PathBuf, ops: Vec<Op> },
     Spare(Vec<Spare>),
+    /// Lo que no se ha copiado o movido, con la carpeta a la que iba.
+    Send(Kind, Vec<(Vec<PathBuf>, PathBuf)>),
+    /// Lo que no se ha podido llevar a la papelera o, con `true`, borrar.
+    Drop(Vec<PathBuf>, bool),
 }
 
 impl Again {
@@ -151,15 +155,20 @@ impl Again {
         match self {
             Self::Sync { ops, .. } => ops.len(),
             Self::Spare(v) => v.iter().map(|g| g.1.len()).sum(),
+            Self::Send(_, v) => v.iter().map(|g| g.0.len()).sum(),
+            Self::Drop(v, _) => v.len(),
         }
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    pub fn task(self) -> Task {
+    pub fn tasks(self) -> Vec<Task> {
         match self {
-            Self::Sync { from, to, ops } => Task::Sync { from, to, ops },
-            Self::Spare(v) => Task::Spare(v),
+            Self::Sync { from, to, ops } => vec![Task::Sync { from, to, ops }],
+            Self::Spare(v) => vec![Task::Spare(v)],
+            Self::Send(kind, v) => v.into_iter().map(|(items, dest)| Task::Transfer { kind, items, dest }).collect(),
+            Self::Drop(v, true) => vec![Task::Delete(v)],
+            Self::Drop(v, false) => vec![Task::Trash(v)],
         }
     }
 }

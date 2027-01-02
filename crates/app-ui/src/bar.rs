@@ -56,7 +56,7 @@ pub fn tool(a: Action) -> Tool {
         New => Tool::New,
         Trash => Tool::Bin,
         CopyPath | CopyDir | LinkHere | LinkDesk => Tool::Path,
-        Shelf => Tool::Shelf,
+        Shelf | ShelfList => Tool::Tray,
         ShelfClear => Tool::Delete,
         Filter => Tool::Filter,
         Jump | Forget => Tool::Clock,

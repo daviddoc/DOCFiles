@@ -147,7 +147,8 @@ impl App {
             }
         }
         self.shelf_auto |= !self.shelf_open;
-        self.shelf_open = true;
+        // El hueco de abajo es para una cosa o la otra.
+        (self.shelf_open, self.jobs_open) = (true, false);
     }
 
     pub(super) fn pasted(&mut self, mime: &str, data: Vec<u8>, cut: bool) {

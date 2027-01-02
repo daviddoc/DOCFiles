@@ -318,7 +318,7 @@ impl App {
         }
         if !d.undo && (d.lasting || !d.steps.is_empty()) {
             // Sin pasos: se dice que no se puede, en vez de deshacer lo anterior sin querer.
-            self.undo.push((d.title, if d.lasting { Vec::new() } else { d.steps }));
+            self.undo.push((d.title, if d.lasting { Vec::new() } else { d.steps }, d.id));
             if self.undo.len() > 50 {
                 self.undo.remove(0);
             }

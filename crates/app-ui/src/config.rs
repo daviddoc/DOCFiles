@@ -82,6 +82,8 @@ pub enum Action {
     Settings,
     Connect,
     Look,
+    /// La bandeja, en lista o en una linea.
+    ShelfList,
     /// Marcar: a la bandeja.
     Tick,
     Play,
@@ -200,6 +202,7 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::BySize, "ordenar_tamano", "", "Ordenar por tamaño"),
     (Action::ByDate, "ordenar_fecha", "", "Ordenar por fecha"),
     (Action::ByType, "ordenar_tipo", "", "Ordenar por tipo"),
+    (Action::ShelfList, "bandeja_lista", "", "Desplegar o plegar la bandeja"),
     (Action::ShelfCopy, "bandeja_copiar", "", "Copiar aquí lo de la bandeja"),
     (Action::ShelfMove, "bandeja_mover", "", "Mover aquí lo de la bandeja"),
     (Action::ShelfBin, "bandeja_papelera", "", "Llevar a la papelera lo de la bandeja"),
@@ -584,6 +587,9 @@ pub struct Prefs {
     /// La carpeta del tema de iconos. `None`: el del escritorio.
     pub iconos_tema: Option<String>,
     /// Los elementos del menu que no estan como vienen: quitados o puestos.
+    /// La bandeja, desplegada en lista; y lo alto del hueco de abajo desplegado. Cero: lo que haga falta.
+    pub bandeja_lista: bool,
+    pub alto_abajo: f32,
     pub menu_cambiado: Vec<String>,
     /// En que orden salen, con «-» donde va una raya. Vacio: el de siempre.
     pub menu_orden: Vec<String>,
@@ -611,7 +617,7 @@ impl Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, vista_previa_una: true, anchos: None, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_orden: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, vista_previa_una: true, anchos: None, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, bandeja_lista: false, alto_abajo: 0.0, menu_cambiado: Vec::new(), menu_orden: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
     }
 }
 

@@ -41,6 +41,7 @@ mod side;
 mod start;
 mod sync;
 mod tab;
+mod tray;
 mod tune;
 mod units;
 mod packing;

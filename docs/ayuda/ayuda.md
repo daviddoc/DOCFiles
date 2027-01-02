@@ -331,9 +331,13 @@ Nunca se sobrescribe nada sin preguntarte. Los repetidos se apartan, el resto de
 El botón «Actividad», abajo a la izquierda, la abre. Mientras se copia, abajo a la derecha salen el archivo que se está copiando, el porcentaje y la velocidad. Púlsalo y se despliega la actividad: todo lo que has copiado, movido, borrado, sincronizado o quitado por duplicado desde que abriste DOCFiles. De lo borrado dice si fue a la papelera o para siempre; de una carpeta, solo su nombre.
 
 - Pulsa un trabajo para ver cada elemento: en cola (gris), en curso (azul), hecho (verde), sin tocar (naranja) o con un problema (rojo), con el motivo. Lo que falla sale arriba.
-- «Pausar» y «Cancelar» están en su fila. Lo ya copiado se queda.
+- Cada trabajo lleva su barra, lo que queda y la velocidad. «Pausar» y «Cancelar» están en su fila. Lo ya copiado se queda.
+- «Reintentar» prueba otra vez lo que ha fallado, sin repetir lo que salió bien. No sale al extraer o comprimir, ni si falló algo de dentro de una carpeta que se movía.
+- «Deshacer» está solo en lo último que se puede deshacer, porque se deshace en orden. Es lo mismo que {{deshacer}}.
 - «Solo los problemas» esconde lo demás. «Vaciar» olvida lo terminado, y al cerrar DOCFiles se olvida solo.
 - De los trabajos enormes se apuntan los 50.000 primeros elementos, y todos los que fallen.
+
+La actividad y la bandeja comparten el mismo sitio: al abrir una se oculta la otra. Arrastra el borde de arriba para cambiar la altura de la actividad o de la bandeja desplegada; con dos clics en él vuelve a la suya.
 
 - En un mismo disco van una detrás de otra; en discos distintos, a la vez.
 - Si cierras con algo en marcha, te lo pregunta: [[Intro]] lo cancela y sale, [[Esc]] sigue.
@@ -360,13 +364,20 @@ El icono de DOCFiles en la barra de tareas enseña cuánto llevan los trabajos, 
 En los ajustes, «Comprobar cada copia leyéndola de nuevo». Lee del disco lo que acaba de escribir y lo compara con el original (con BLAKE3). Tarda más. Si no coinciden, descarta la copia y te lo dice.
 
 ## La bandeja
-@ marcar bandeja bandeja_copiar bandeja_mover bandeja_papelera bandeja_comprimir bandeja_vaciar
+@ marcar bandeja bandeja_copiar bandeja_mover bandeja_papelera bandeja_comprimir bandeja_vaciar bandeja_lista
 La bandeja junta archivos, aunque sean de varias carpetas, para hacer algo con todos de una vez. **Marcar un archivo es ponerlo en la bandeja**: se ve en la lista con una franja de color.
 
 - {{marcar}} marca el archivo del cursor, que no se mueve. Otra vez, le quita la marca. Con varios elegidos, los marca todos.
 - En el visor rápido también: pasa de uno a otro con las flechas, marca los que quieras y cierra con [[Esc]].
 - También puedes usar el botón derecho, «Marcar (bandeja)», o arrastrarlos hasta la bandeja o hasta su botón.
 - El botón «Bandeja», abajo a la izquierda, dice cuántos hay y la abre o la oculta.
+
+De entrada es una tira baja, con una ficha por archivo y su carpeta debajo del nombre. La flecha de la derecha la **despliega en lista**: por carpetas, con lo que ocupa cada archivo. Se queda como la dejes.
+
+- Pulsa un archivo para verlo en su carpeta, o el nombre de una carpeta para ir a ella.
+- La × de un archivo le quita la marca; la de una carpeta, a todos los suyos.
+- Arrastra un archivo para llevarte solo ese, o el nombre «Bandeja» para llevártelos todos.
+- Si la ventana es estrecha, algunos botones se quedan en el icono: su nombre sale al pasar por encima.
 
 Con lo marcado:
 

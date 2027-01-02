@@ -9,6 +9,7 @@ use chrono::{DateTime, Local};
 use core_ops::{Again, Deed, Done, Fate, Info, Line, Task, What, MOST};
 use egui::{self, pos2, vec2, Align2, Button, Color32, FontId, Key, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit};
 
+use crate::icons::{Icon, Tool};
 use crate::app::{home, plural, App, Cmd};
 use crate::ink::{bright, AMBER, GREEN};
 use crate::panels::{left, RED};
@@ -34,7 +35,8 @@ pub struct Past {
 
 #[derive(Clone, Copy)]
 enum Row {
-    Job(u64),
+    /// Un trabajo ocupa dos renglones; `true`, el segundo.
+    Job(u64, bool),
     Line(u64, u32),
     /// Los que no se han apuntado con su nombre.
     More(usize),
@@ -327,16 +329,8 @@ impl App {
     }
 
     pub fn acts_toggle(&mut self) {
-        let jobs = self.queue.jobs();
-        if jobs.is_empty() && self.acts.past.is_empty() {
-            self.jobs_open = false;
-            return self.note("Todavía no has copiado, movido ni borrado nada desde que abriste DOCFiles");
-        }
         self.jobs_open ^= true;
-        // De entrada, desplegado el que interesa.
-        if let Some(id) = jobs.first().map(|j| j.id).or(self.acts.past.last().map(|p| p.info.id)).filter(|_| self.jobs_open && self.acts.open.is_empty()) {
-            self.acts.open.insert(id);
-        }
+        self.shelf_open &= !self.jobs_open;
         self.acts.made = None;
     }
 
@@ -364,7 +358,7 @@ impl App {
             if a.only_bad && t.n[4] == 0 {
                 continue;
             }
-            a.rows.push(Row::Job(j.id));
+            a.rows.extend([Row::Job(j.id, false), Row::Job(j.id, true)]);
             if !a.open.contains(&j.id) && !a.only_bad {
                 continue;
             }
@@ -380,8 +374,7 @@ impl App {
     /// Lo que mide el panel desplegado sobre la barra de abajo.
     pub fn acts_height(&mut self, jobs: &[Info], room: f32) -> f32 {
         self.act_rows(jobs);
-        let most = (room * 0.5).max(ROW * 4.0);
-        (self.acts.rows.len().max(1) as f32 * ROW + 34.0).min(most).round()
+        self.low_height(self.acts.rows.len().max(1) as f32 * ROW + 42.0, room)
     }
 
     pub fn acts_panel(&mut self, ui: &mut egui::Ui, r: Rect, jobs: &[Info]) {
@@ -390,8 +383,8 @@ impl App {
         ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, *LINE));
         // Un clic en un hueco del panel no llega a las columnas.
         ui.interact(r, ui.scope_id().with("actividad fondo"), Sense::click_and_drag());
-        let head = r.with_max_y(r.top() + 28.0);
-        let (mut x, shut) = link(ui, head, r.right() - 8.0, "act cerrar", "Cerrar", *DIM);
+        let head = r.with_max_y(r.top() + 36.0);
+        let (mut x, shut) = link(ui, head, r.right() - 8.0, "act cerrar", "×", *DIM);
         if shut {
             self.jobs_open = false;
         }
@@ -420,20 +413,32 @@ impl App {
                 self.acts.made = None;
             }
         }
-        line(ui.painter(), pos2(r.left() + 12.0, head.center().y), "Actividad desde que abriste DOCFiles", sans(12.5), *DIM, x - r.left() - 24.0);
+        self.icons.draw(ui.painter(), pos2(r.left() + 20.0, head.center().y), 16.0, Icon::Tool(Tool::Clock), false);
+        let (w, _) = line(ui.painter(), pos2(r.left() + 34.0, head.center().y), "Actividad", sans(13.0), *TEXT, 120.0);
+        let now = match jobs.len() {
+            0 => "desde que abriste DOCFiles".into(),
+            n => format!("{} en marcha", plural(n, "trabajo", "trabajos")),
+        };
+        line(ui.painter(), pos2(r.left() + 44.0 + w, head.center().y), &now, sans(12.5), *DIM, x - r.left() - w - 60.0);
         let body = Rect::from_min_max(pos2(r.left(), head.bottom()), pos2(r.right(), r.bottom() - 4.0));
         let rows = std::mem::take(&mut self.acts.rows);
         if rows.is_empty() {
-            line(ui.painter(), pos2(r.left() + 12.0, body.top() + 12.0), if self.acts.only_bad { "No hay ningún problema" } else { "Nada todavía" }, sans(12.5), *DIM, 300.0);
+            line(ui.painter(), pos2(r.left() + 12.0, body.top() + 12.0), if self.acts.only_bad { "No hay ningún problema" } else { "Aquí saldrá lo que copies, muevas, borres o comprimas" }, sans(12.5), *DIM, r.width() - 24.0);
         }
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             ui.set_clip_rect(body);
             ui.spacing_mut().item_spacing.y = 0.0;
             ScrollArea::vertical().id_salt("actividad").auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, range| {
+                // Con solo el segundo renglon a la vista, tambien se dibuja entero; una vez.
+                let mut drawn = None;
                 for n in range {
                     let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
                     match rows[n] {
-                        Row::Job(id) => {
+                        Row::Job(id, _) if drawn == Some(id) => {}
+                        Row::Job(id, low) => {
+                            drawn = Some(id);
+                            let top = rr.top() - if low { ROW } else { 0.0 };
+                            let rr = Rect::from_min_size(pos2(rr.left(), top), vec2(rr.width(), ROW * 2.0));
                             if let Some(j) = self.act_info(jobs, id) {
                                 self.act_job(ui, rr, &j, jobs.iter().any(|j| j.id == id));
                             }
@@ -457,49 +462,84 @@ impl App {
         }
     }
 
-    /// La fila de un trabajo: se despliega al pulsarla.
+    /// La fila de un trabajo: que es, como va y lo que se puede hacer. Se despliega al pulsarla.
     fn act_job(&mut self, ui: &mut egui::Ui, r: Rect, j: &Info, live: bool) {
         let accent = self.cfg.accent;
         let p = ui.painter().clone();
         let resp = ui.interact(r, ui.scope_id().with(("trabajo", j.id)), Sense::click());
-        p.rect_filled(r, 0.0, if resp.hovered() { *HOVER } else { *BG });
-        let y = r.center().y;
+        if resp.hovered() {
+            p.rect_filled(r, 0.0, *HOVER);
+        }
+        p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, *LINE));
+        let (n, kind) = {
+            let t = j.progress.track.look();
+            (t.n, t.lines.first().map(|l| l.deed))
+        };
         let mut x = r.right() - 8.0;
-        let n = j.progress.track.look().n;
+        let mid = Rect::from_min_max(pos2(r.left(), r.center().y - 13.0), pos2(r.right(), r.center().y + 13.0));
+        let mut button = |ui: &egui::Ui, id: &str, t: &str, color: Color32| {
+            let (nx, hit) = link(ui, mid, x, (id, j.id), t, color);
+            ui.painter().rect_stroke(Rect::from_min_max(pos2(nx + 4.0, mid.top() + 1.0), pos2(x, mid.bottom() - 1.0)), 0.0, Stroke::new(1.0, *LINE), StrokeKind::Inside);
+            x = nx - 2.0;
+            hit
+        };
         if live {
-            let (nx, hit) = link(ui, r, x, ("act cancelar", j.id), "Cancelar", *DIM);
-            x = nx;
-            if hit {
+            if button(ui, "act cancelar", "Cancelar", *TEXT) {
                 self.queue.cancel(j.id);
             }
             if !j.waiting {
                 let paused = j.progress.pause.load(Relaxed);
-                let (nx, hit) = link(ui, r, x, ("act pausar", j.id), if paused { "Seguir" } else { "Pausar" }, *DIM);
-                x = nx;
-                if hit {
+                if button(ui, "act pausar", if paused { "Seguir" } else { "Pausar" }, *TEXT) {
                     j.progress.pause.store(!paused, Relaxed);
                 }
             }
-        }
-        if matches!(j.what, What::Sync { .. } | What::Spare) {
-            let (nx, hit) = link(ui, r, x, ("act informe", j.id), if live { "Ver en grande" } else { "Informe" }, bright(accent));
-            x = nx;
-            if hit {
-                self.act_show(j.id);
+        } else {
+            // Se deshace en orden: solo lo ultimo.
+            if self.undo.last().is_some_and(|u| u.2 == j.id && !u.1.is_empty()) && button(ui, "act deshacer", "Deshacer", *TEXT) {
+                self.cmds.push(Cmd::Do(crate::config::Action::Undo));
+            }
+            if self.act_past(j.id).is_some_and(|a| a.again.is_some()) && button(ui, "act otra vez", "Reintentar", *TEXT) {
+                self.act_retry(j.id);
             }
         }
-        if live {
-            x = self.act_bar(&p, j, x - 6.0, y) - 14.0;
-        } else if let Some(d) = self.act_past(j.id) {
-            let g = p.text(pos2(x - 6.0, y), Align2::RIGHT_CENTER, d.at.format("%H:%M").to_string(), FontId::monospace(11.5), *DIM);
-            let s = format!("{}{}", if d.cancelled { "Cancelado: " } else { "" }, sum(n));
-            let g = p.text(pos2(g.left() - 14.0, y), Align2::RIGHT_CENTER, s, sans(12.5), if n[4] > 0 { *RED } else if d.cancelled || n[3] > 0 { *AMBER } else { *GREEN });
-            x = g.left() - 14.0;
+        if matches!(j.what, What::Sync { .. } | What::Spare) && button(ui, "act informe", if live { "Ver en grande" } else { "Informe" }, bright(accent)) {
+            self.act_show(j.id);
         }
-        let c = pos2(r.left() + 14.0, y);
+        // La flecha, lo que es, y como va.
+        let c = pos2(r.left() + 14.0, r.center().y);
         let d = if self.acts.open.contains(&j.id) || self.acts.only_bad { [vec2(-3.5, -1.5), vec2(0.0, 2.0), vec2(3.5, -1.5)] } else { [vec2(-1.5, -3.5), vec2(2.0, 0.0), vec2(-1.5, 3.5)] };
         p.add(egui::Shape::line(d.map(|d| c + d).to_vec(), Stroke::new(1.2, *DIM)));
-        let (_, cut) = line(&p, pos2(r.left() + 26.0, y), &j.title, sans(13.0), *TEXT, x - r.left() - 30.0);
+        let icon = match (&j.what, kind) {
+            (What::Sync { .. }, _) => Tool::Compare,
+            (What::Spare | What::Delete, _) | (_, Some(Deed::Bin | Deed::Remove)) => Tool::Bin,
+            _ if j.title.starts_with("Extraer") => Tool::Paste,
+            _ if j.title.starts_with("Comprimir") || j.title.starts_with("Añadir") => Tool::Shelf,
+            (_, Some(Deed::Move)) => Tool::Forward,
+            _ => Tool::Copy,
+        };
+        self.icons.draw(&p, pos2(r.left() + 34.0, r.center().y), 16.0, Icon::Tool(icon), false);
+        let (left, room) = (r.left() + 52.0, x - r.left() - 64.0);
+        let (top, low) = (r.top() + 15.0, r.top() + 32.0);
+        let (_, cut) = line(&p, pos2(left, top), &j.title, sans(13.0), *TEXT, room);
+        if live {
+            let (done, total) = (j.progress.done.load(Relaxed), j.progress.total.load(Relaxed));
+            let part = (done as f32 / total.max(1) as f32).min(1.0);
+            let mut s = if j.waiting { "En espera".into() } else if j.progress.pause.load(Relaxed) { "En pausa".into() } else if total == 0 { "Preparando…".into() } else { format!("{:.0} %", part * 100.0) };
+            if let Some(v) = self.speed.get(&j.id).filter(|v| v.rate > 0.0 && !j.progress.pause.load(Relaxed) && !matches!(j.what, What::Spare | What::Delete | What::Other)) {
+                s = format!("{s}, {}. {} de {} a {}/s", crate::panels::left(total.saturating_sub(done) as f64 / v.rate), size(done), size(total), size(v.rate as u64));
+            }
+            line(&p, pos2(left, low), &s, sans(12.0), *DIM, room);
+            if !j.waiting && total > 0 {
+                let b = Rect::from_min_size(pos2(left, r.bottom() - 7.0), vec2(room.max(20.0), 3.0));
+                p.rect_filled(b, 0.0, *LINE);
+                p.rect_filled(b.with_max_x(b.left() + b.width() * part), 0.0, accent);
+            }
+        } else if let Some(d) = self.act_past(j.id) {
+            let color = if n[4] > 0 { *RED } else if d.cancelled || n[3] > 0 { *AMBER } else { *GREEN };
+            let s = format!("{}{}", if d.cancelled { "Cancelado: " } else { "" }, sum(n));
+            let (w, _) = line(&p, pos2(left, low), &s, sans(12.0), color, room);
+            line(&p, pos2(left + w + 10.0, low), &d.at.format("%H:%M").to_string(), sans(12.0), *DIM, (room - w - 10.0).max(0.0));
+        }
         if resp.clicked() {
             if !self.acts.open.remove(&j.id) {
                 self.acts.open.insert(j.id);
@@ -509,6 +549,17 @@ impl App {
         if cut {
             resp.on_hover_text(&j.title);
         }
+    }
+
+    /// Prueba otra vez lo que se ha quedado sin hacer. Devuelve el primer trabajo nuevo.
+    fn act_retry(&mut self, id: u64) -> Option<u64> {
+        let a = self.acts.past.iter_mut().find(|p| p.info.id == id).and_then(|p| p.again.take())?;
+        let mut first = None;
+        for t in a.tasks() {
+            let n = self.queue_again(t);
+            first.get_or_insert(n);
+        }
+        first
     }
 
     /// La barra y los numeros de uno en marcha, acabando en `x`. Devuelve donde empieza.
@@ -719,8 +770,7 @@ impl App {
         if save {
             self.save_report(id);
         } else if retry {
-            if let Some(a) = self.acts.past.iter_mut().find(|p| p.info.id == id).and_then(|p| p.again.take()) {
-                let id = self.queue.send(a.task());
+            if let Some(id) = self.act_retry(id) {
                 self.act_show(id);
             }
         } else if close {
