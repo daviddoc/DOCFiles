@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.24.0] - 2027-01-02
+
 ### Nuevas funcionalidades
 
 - **`Espacio` marca** el archivo (lo pone en la bandeja) y baja al siguiente. **La vista previa pasa a `Mayús+Espacio`.**
