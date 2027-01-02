@@ -238,7 +238,7 @@ Comprobar 'Script desde el menu' ((Get-Content "$a\mios\salida.log" -ErrorAction
 Teclas '^k'; Teclas 'zapatero'; Teclas '{ENTER}'; Start-Sleep 5
 Comprobar 'Script desde Ctrl+K' (@(Get-Content "$a\mios\salida.log" -ErrorAction SilentlyContinue).Count -eq 2)
 # Las opciones de otros programas. La ultima son las propiedades, que abren su ventana en el proceso que pregunta.
-Teclas '+{F10}'; Teclas 'm'; Teclas '{ENTER}'; Start-Sleep 6; Foto '9-menu-windows'; Contar -solo; Teclas '{END}'; Teclas '{ENTER}'; Start-Sleep 9; Foto '9-propiedades'
+Teclas '+{F10}'; Teclas 'm'; Teclas 'm'; Teclas '{ENTER}'; Start-Sleep 6; Foto '9-menu-windows'; Contar -solo; Teclas '{END}'; Teclas '{ENTER}'; Start-Sleep 9; Foto '9-propiedades'
 # Sin ninguna ventana suya, a los cuatro segundos se habria cerrado.
 $prop = @(Get-Process docfiles | Where-Object { $_.Id -ne $p.Id })
 Comprobar 'Opciones del Explorador' ($prop.Count -eq 1)
@@ -263,6 +263,14 @@ Comprobar 'Quitar la ubicacion de una foto' ($habia -and -not (Sitio))
 Teclas '^z'; Start-Sleep 3; Comprobar 'Deshacerlo' (Sitio)
 Teclas '{HOME}'; Teclas '%{ENTER}'; Start-Sleep 1; Teclas '^a'; Teclas 'con otro nombre.jpg'; Teclas '^{ENTER}'; Start-Sleep 2
 Comprobar 'Cambiar el nombre en las propiedades' (Test-Path "$f2\con otro nombre.jpg")
+# Un acceso directo a una carpeta, que se abre aqui; otro a un archivo, y mover a otra carpeta escribiendo su ruta.
+$lk = "C:\datos-$modo\enlaces"; New-Item -ItemType Directory -Force "$lk\dentro", "C:\datos-$modo\mesa" | Out-Null
+Teclas '^l'; Teclas "$lk{ENTER}"; Start-Sleep 2; Teclas '{HOME}'; Teclas '^k'; Teclas 'acceso directo aqui'; Teclas '{ENTER}'; Start-Sleep 3
+Comprobar 'Crear un acceso directo' (Test-Path "$lk\dentro - acceso directo.lnk")
+Teclas '{ENTER}'; Start-Sleep 3; Foto '9-acceso'; Teclas '^+c'; Comprobar "El acceso a una carpeta se abre aqui ($(Get-Clipboard))" ((Get-Clipboard) -eq "$lk\dentro")
+Teclas '^l'; Teclas "$f2{ENTER}"; Start-Sleep 2; Teclas '{HOME}'; Teclas '^k'; Teclas 'mover lo elegido'; Teclas '{ENTER}'; Start-Sleep 1; Teclas "C:\datos-$modo\mesa"; Start-Sleep 2; Foto '9-mover-a'; Teclas '{ENTER}'; Start-Sleep 3
+Comprobar 'Mover a otra carpeta' ((Test-Path "C:\datos-$modo\mesa\con otro nombre.jpg") -and -not (Test-Path "$f2\con otro nombre.jpg"))
+Teclas '^k'; Teclas 'propiedades del disco'; Teclas '{ENTER}'; Start-Sleep 2; Foto '9-disco'; Contar -solo; Teclas '{ESC}'
 # La ayuda: se abre, se busca, se elige todo el texto de una linea y se copia.
 [System.Windows.Forms.Clipboard]::Clear(); Teclas '{F1}'; Teclas 'bandeja'; Foto '9-ayuda'; Contar -solo
 $z = New-Object U+Q; [U]::GetClientRect($h, [ref]$z) | Out-Null; $lado = [int][math]::Min(($z.W - 32) * 0.34, 270)

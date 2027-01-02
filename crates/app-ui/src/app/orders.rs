@@ -262,6 +262,22 @@ impl App {
             Action::Scripts => self.editor = Some(Default::default()),
             Action::Bar => self.open_bar(),
             Action::Help => self.toggle_help(),
+            Action::MoveTo | Action::CopyTo => {
+                let v = self.tab().col().selected();
+                self.run(Cmd::SendAsk(if a == Action::MoveTo { Kind::Move } else { Kind::Copy }, v));
+            }
+            Action::LinkHere | Action::LinkDesk => {
+                let v = self.tab().col().selected();
+                let d = (a == Action::LinkHere).then(|| self.tab().dir().to_path_buf());
+                self.run(Cmd::Link(v, d));
+            }
+            Action::DiskProps => {
+                let d = self.tab().dir().to_path_buf();
+                match self.disk_of(&d) {
+                    Some(d) => self.open_disk(d),
+                    None => self.note("Esta carpeta no está en un disco de este equipo"),
+                }
+            }
             Action::Props => {
                 let v = self.chosen().into_iter().map(|x| x.0).collect();
                 self.open_props(v);
@@ -404,6 +420,10 @@ impl App {
                     ctx.request_repaint();
                 });
             }
+            Cmd::Send(kind, files, dest) => self.receive(files, dest, Some(kind == Kind::Move), Pos2::ZERO),
+            Cmd::SendAsk(kind, files) => self.send_ask(kind, files),
+            Cmd::Link(files, dir) => self.make_links(files, dir),
+            Cmd::DiskProps(d) => self.open_disk(d),
             Cmd::Visit { side, path, dir, show } => {
                 let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
                 // Puede estar en un disco de red apagado: se mira fuera de la interfaz.

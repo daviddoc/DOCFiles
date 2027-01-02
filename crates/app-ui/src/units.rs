@@ -17,7 +17,7 @@ const PATIENCE: Duration = Duration::from_secs(6);
 pub type Spot = (String, u16);
 
 /// Donde esta de verdad: el interior de un comprimido, donde el comprimido.
-fn real(p: &Path) -> PathBuf {
+pub fn real(p: &Path) -> PathBuf {
     core_remote::arch::split(p).map_or_else(|| p.into(), |x| x.0)
 }
 

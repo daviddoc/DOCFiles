@@ -58,6 +58,7 @@ fn title(t: &Task) -> String {
         Task::Rename { from, name: to } => format!("Renombrar «{}» a «{to}»", name(from)),
         Task::RenameAll(v) => format!("Renombrar {}", plural(v.len(), "elemento", "elementos")),
         Task::Create { text, .. } => format!("Crear «{text}»"),
+        Task::Link { items, .. } => format!("Crear {} {}", if items.len() == 1 { "un acceso directo a" } else { "accesos directos a" }, n(items)),
         Task::Save { name, .. } => format!("Guardar «{name}»"),
         Task::Fetch(p) => format!("Traer «{}»", name(p)),
         Task::Out(v) => format!("Sacar {}", n(v)),
@@ -271,6 +272,7 @@ fn run(info: &Info, task: Task, dir: Option<&Path>) -> Done {
             }
             Err(e) => cx.errors.push(format!("{text}: {}", explain(&e))),
         },
+        Task::Link { items, dir } => (d.ok, d.select) = cx.link_all(&items, &dir),
         Task::Fetch(p) => match cx.fetch_net(&p) {
             Ok(to) => {
                 d.ok = 1;

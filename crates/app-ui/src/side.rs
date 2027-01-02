@@ -258,6 +258,7 @@ impl App {
                 if e.disk.1 && ui.button("Expulsar").clicked() {
                     self.cmds.push(Cmd::Disk(Disk::Eject, e.disk.0.clone()));
                 }
+                self.disk_item(ui, e);
                 ui.separator();
                 self.side_menu(ui, None);
             });
@@ -311,6 +312,7 @@ impl App {
             } else if ui.button("Añadir a Lugares").clicked() {
                 self.cmds.push(Cmd::Favorite(e.path.clone()));
             }
+            self.disk_item(ui, e);
             if self.servers.contains(&e.path) {
                 if ui.button("Cambiar de usuario…").clicked() {
                     self.cmds.push(Cmd::Login(e.path.clone()));
@@ -344,6 +346,16 @@ impl App {
                 tip += "\nLa que tienes delante en DOCFiles";
             }
             resp.on_hover_text(tip);
+        }
+    }
+
+    /// «Propiedades», si es un disco.
+    fn disk_item(&mut self, ui: &mut egui::Ui, e: &Entry) {
+        let d = self.drives.iter().find(|d| e.mark.is_none() && d.path == e.path && d.device == e.disk.0 && d.name == e.name).cloned();
+        if let Some(d) = d.filter(|_| !self.picking()) {
+            if ui.button("Propiedades").clicked() {
+                self.cmds.push(Cmd::DiskProps(d));
+            }
         }
     }
 

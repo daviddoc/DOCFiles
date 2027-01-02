@@ -16,6 +16,11 @@ fn bringing(p: &Path) -> &'static str {
 impl App {
     pub fn open(&mut self, p: &Path) {
         self.quick = false;
+        // Uno a una carpeta se abre aqui; Windows lo llevaria al Explorador.
+        #[cfg(windows)]
+        if let Some(path) = core_ops::linked_folder(p).filter(|_| !core_remote::is_remote(p)) {
+            return self.cmds.push(Cmd::Visit { side: self.focus, path, dir: true, show: false });
+        }
         #[cfg(target_os = "linux")]
         if core_remote::is_remote(p) && !is_arch(p) && !core_remote::phone::is(p) && core_preview::VIDEOS.contains(&core_preview::ext(p).as_str()) {
             return self.watch_there(p.into());

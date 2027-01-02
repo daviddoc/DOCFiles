@@ -4,6 +4,16 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Nuevas funcionalidades
+
+- **«Mover a» y «Copiar a»** en el menú: a tus Lugares, a las pestañas abiertas o a la carpeta que busques o escribas. Se puede deshacer.
+- **«Crear acceso directo»**, aquí o en el Escritorio: `.lnk` en Windows; en Linux, un enlace o un `.desktop` si es un programa.
+- **Propiedades de los discos**, con el botón derecho en la barra lateral.
+
+### Mejoras
+
+- En Windows, el acceso directo a una carpeta se abre en DOCFiles y no en el Explorador.
+
 ## [0.24.0] - 2027-01-02
 
 ### Nuevas funcionalidades

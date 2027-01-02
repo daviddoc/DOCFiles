@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use core_ops::Kind;
 use core_remote::arch;
 use core_vfs::SortBy;
 use egui::{self, pos2, vec2, Align2, Key, Pos2, Rect, Sense, Stroke, StrokeKind};
@@ -22,6 +23,10 @@ pub enum Sub {
     Every(Vec<PathBuf>),
     Sort,
     Days,
+    /// A donde mover o copiar.
+    Send(Kind, Vec<PathBuf>),
+    /// Donde poner el acceso directo.
+    Link(Vec<PathBuf>),
     /// Lo que otros han puesto en un mismo submenu.
     Group(Vec<Other>, Vec<PathBuf>),
     /// Las opciones del Explorador: se le preguntan al abrirlo.
@@ -124,7 +129,7 @@ fn it(id: &'static str, r: Row) -> Row {
     Row { id: id.into(), icon: ITEMS.iter().find(|i| i.0 == id).map(|i| Icon::Tool(i.2)), ..r }
 }
 /// Los elementos: el identificador, que es lo que se guarda; el nombre; el icono, y si estan puestos mientras no se diga otra cosa.
-pub const ITEMS: [(&str, &str, Tool, bool); 39] = [
+pub const ITEMS: [(&str, &str, Tool, bool); 42] = [
     ("abrir", "Abrir", Tool::Open, true),
     ("ejecutar", if cfg!(windows) { "Ejecutar (solo en Linux)" } else { "Ejecutar" }, Tool::Run, true),
     ("ensenar", "Enseñar en su carpeta (en el buscador)", Tool::Show, true),
@@ -144,11 +149,14 @@ pub const ITEMS: [(&str, &str, Tool, bool); 39] = [
     ("cortar", "Cortar", Tool::Cut, true),
     ("copiar", "Copiar", Tool::Copy, true),
     ("pegar", "Pegar", Tool::Paste, true),
+    ("mover_a", "Mover a", Tool::Forward, true),
+    ("copiar_a", "Copiar a", Tool::Copy, true),
     ("deshacer", "Deshacer", Tool::Undo, false),
     ("crear", "Crear…", Tool::New, true),
     ("renombrar", "Renombrar", Tool::Rename, true),
     ("bloque", "Renombrar en bloque…", Tool::Bulk, true),
     ("ruta", "Copiar la ruta", Tool::Path, true),
+    ("acceso", "Crear acceso directo", Tool::Path, true),
     ("bandeja", "Añadir a la bandeja", Tool::Shelf, true),
     ("lugares", "Añadir a Lugares", Tool::Star, true),
     ("papelera", "Llevar a la papelera", Tool::Bin, true),
@@ -347,11 +355,13 @@ impl App {
         }
         v.push(split());
         v.extend([("cortar", Action::Cut), ("copiar", Action::Copy), ("pegar", Action::Paste), ("deshacer", Action::Undo)].map(|(t, a)| self.act_row(t, a)));
+        v.extend(Self::send_rows(&paths));
         v.push(split());
         v.extend([("renombrar", Action::Rename), ("bloque", Action::RenameMany), ("ruta", Action::CopyPath), ("bandeja", Action::ToShelf)].map(|(t, a)| self.act_row(t, a)));
         if is_dir {
             v.push(it("lugares", row("Añadir a Lugares", vec![Cmd::Favorite(p)])));
         }
+        v.extend(Self::link_row(&paths));
         v.extend(self.others(&self.chosen(), false));
         v.push(split());
         v.extend([("papelera", Action::Trash), ("borrar", Action::Delete)].map(|(t, a)| self.act_row(t, a)));
@@ -389,6 +399,7 @@ impl App {
         let Some((p, is_dir)) = self.found() else { return Vec::new() };
         let Some(dir) = self.found_dir() else { return Vec::new() };
         let key = |a| self.cfg.key_text(a);
+        let own = vec![p.clone()];
         let more = self.others(&[(p.clone(), is_dir)], false);
         let mut v = vec![it("abrir", Row { key: "Intro".into(), ..row("Abrir", vec![Cmd::Found(false)]) }), it("ensenar", Row { key: "Ctrl+Intro".into(), ..row("Enseñar en su carpeta", vec![Cmd::Found(true)]) })];
         if !is_dir || cfg!(target_os = "linux") && !core_remote::is_remote(&p) {
@@ -402,12 +413,27 @@ impl App {
         if !arch::is_arch(&dir) || arch::split(&dir).is_some_and(|x| arch::takes(&x.0)) {
             v.push(it("pegar", Row { key: key(Action::Paste), ..row(format!("Pegar en «{}»", name_of(&dir)), vec![Cmd::PasteInto(dir)]) }));
         }
+        v.extend(Self::send_rows(&own));
         v.push(split());
+        v.extend(Self::link_row(&own));
         v.extend([("ruta", "Copiar la ruta", Action::CopyPath), ("bandeja", "Añadir a la bandeja", Action::ToShelf)].map(|(id, t, a)| it(id, Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) })));
         v.extend(more);
         v.push(split());
         v.push(it("propiedades", Row { key: key(Action::Props), ..row("Propiedades", vec![Cmd::FoundDo(Action::Props)]) }));
         v
+    }
+
+    fn send_rows(files: &[PathBuf]) -> Vec<Row> {
+        // De un comprimido solo se puede copiar.
+        let mut v = vec![it("copiar_a", sub("Copiar a", Sub::Send(Kind::Copy, files.to_vec())))];
+        if !files.iter().any(|f| arch::is_arch(f)) {
+            v.insert(0, it("mover_a", sub("Mover a", Sub::Send(Kind::Move, files.to_vec()))));
+        }
+        v
+    }
+
+    fn link_row(files: &[PathBuf]) -> Option<Row> {
+        (!files.iter().any(|f| core_remote::is_remote(f))).then(|| it("acceso", sub("Crear acceso directo", Sub::Link(files.to_vec()))))
     }
 
     /// Los scripts del usuario y lo que añaden otros programas, con lo que comparte submenu junto.
@@ -564,6 +590,21 @@ impl App {
                 }
                 v
             }
+            Sub::Send(kind, files) => {
+                let (marks, tabs) = self.dests(files);
+                let go = |(name, icon, path): (String, Icon, PathBuf)| Row { icon: Some(icon), ..row(name, vec![Cmd::Send(*kind, files.clone(), path)]) };
+                let mut v: Vec<Row> = marks.into_iter().map(go).collect();
+                v.push(split());
+                v.extend(tabs.into_iter().map(go));
+                v.push(split());
+                let key = self.cfg.key_text(if *kind == Kind::Move { Action::MoveTo } else { Action::CopyTo });
+                v.push(Row { key, icon: Some(Icon::Tool(Tool::Search)), ..row("Elegir carpeta…", vec![Cmd::SendAsk(*kind, files.clone())]) });
+                tidy(v, |_| true)
+            }
+            Sub::Link(files) => vec![
+                Row { key: self.cfg.key_text(Action::LinkHere), ..row("Aquí", vec![Cmd::Link(files.clone(), core_vfs::up(&files[0]))]) },
+                Row { key: self.cfg.key_text(Action::LinkDesk), ..row("En el Escritorio", vec![Cmd::Link(files.clone(), None)]) },
+            ],
             Sub::Sort => {
                 let g = &self.layout.groups()[self.focus];
                 let dir = g.tabs[g.active].dir();

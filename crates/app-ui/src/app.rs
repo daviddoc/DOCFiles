@@ -160,6 +160,14 @@ pub enum Cmd {
     Measure,
     Report,
     /// Abrir algo encontrado o, con `show`, enseñarlo en su carpeta.
+    /// Llevar algo a una carpeta ya elegida, o elegirla.
+    Send(Kind, Vec<PathBuf>, PathBuf),
+    SendAsk(Kind, Vec<PathBuf>),
+    /// Accesos directos: en esa carpeta o, sin ella, en el Escritorio.
+    Link(Vec<PathBuf>, Option<PathBuf>),
+    /// Las propiedades de un disco.
+    DiskProps(platform::Drive),
+    /// Abrir algo encontrado
     Visit { side: usize, path: PathBuf, dir: bool, show: bool },
     /// Olvidar lo frecuente.
     Forget,
@@ -384,6 +392,7 @@ pub struct App {
     paste_to: Option<PathBuf>,
     undo: Vec<(String, Vec<Step>)>,
     pub confirm: Option<Vec<PathBuf>>,
+    pub disk_box: Option<crate::send::DiskBox>,
     pub unpack_to: Option<crate::unpack::UnpackTo>,
     pub pack_box: Option<crate::packing::PackBox>,
     pub add_to: Option<crate::adding::AddTo>,
@@ -608,7 +617,7 @@ impl App {
             typing: None, compare: None, dupes: None, dupes_kept: None, day: core_vfs::today(), bulk: None, bulk_steps: Vec::new(), finder: None, found_dirs_first: s.buscador_carpetas_primero, look: Look::new(&ctx, cfg.dir.as_ref()), looks: [Look::new(&ctx, cfg.dir.as_ref()), Look::new(&ctx, cfg.dir.as_ref())], quick: false, last_col: s.vista_previa, clash_look: None, preview: false, paste_found: None, settings: None, frequent: Frecency::load(cfg.dir.as_ref().map(|d| d.join("frecuentes.txt"))), dwell: (PathBuf::new(), Instant::now(), false),
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, settings_q: String::new(), settings_typing: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), unplugged: Vec::new(), asking: Vec::new(), tabs_all: false, net, phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, widths: s.ajustes.anchos(s.ancho_columna), queue, watcher, tx, rx, dirty: HashMap::new(),
-            flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None, unpack_to: None, pack_box: None, add_to: None, packing: s.comprimir.clone(), locked: None,
+            flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None, unpack_to: None, disk_box: None, pack_box: None, add_to: None, packing: s.comprimir.clone(), locked: None,
             clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, loads: Default::default(), keep_shelf: false, confirm_shelf: false, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, quitting: None, said: Instant::now(), tabs_off: [0.0; 2], tabs_seen: [(u64::MAX, 0); 2], cfg,

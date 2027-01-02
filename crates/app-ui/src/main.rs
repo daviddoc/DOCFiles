@@ -35,6 +35,7 @@ mod props;
 mod run;
 mod scripts;
 mod settings;
+mod send;
 mod side;
 mod start;
 mod sync;

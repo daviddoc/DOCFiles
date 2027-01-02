@@ -22,6 +22,8 @@ pub enum Mode {
     Commands,
     /// Elegir donde se va a buscar.
     Places,
+    /// Elegir a donde mover o copiar.
+    Dest,
 }
 
 pub enum Item {
@@ -52,13 +54,17 @@ pub struct Finder {
     still: (PathBuf, std::time::Instant),
     items: Vec<Item>,
     /// Con que texto se hizo `items`.
-    made: Option<String>,
+    pub made: Option<String>,
     pub sel: usize,
     /// El usuario ha movido la seleccion: hay que respetarla cuando lleguen mas resultados.
     moved: bool,
     reveal: bool,
     fresh: bool,
     pub keys: Vec<(Modifiers, Key)>,
+    /// Lo que se va a llevar, y como.
+    pub send: Option<(core_ops::Kind, Vec<PathBuf>)>,
+    /// Las carpetas de la ruta que se esta escribiendo.
+    pub inside: crate::send::Inside,
     /// Se pulso Intro (con Ctrl o sin el) antes de tener la respuesta a lo escrito.
     enter: Option<bool>,
     search: Option<Search>,
@@ -82,6 +88,11 @@ impl Finder {
     fn answered(&self) -> bool {
         self.made.as_deref().map(str::trim) == Some(self.text.trim())
     }
+    /// Lo que sale para lo escrito, con lo primero señalado.
+    pub fn filled(&mut self, items: Vec<Item>, text: String) {
+        (self.items, self.made) = (items, Some(text));
+        (self.sel, self.reveal, self.moved) = (0, true, false);
+    }
 }
 
 impl App {
@@ -101,7 +112,7 @@ impl App {
         self.edit = None;
         self.input = None;
         self.quick = false;
-        self.finder = Some(Finder { mode, text, place: None, ahead: None, still: (PathBuf::new(), std::time::Instant::now()), items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), enter: None, search, stale: false, since: Some(std::time::Instant::now()), said: None, list: false, state: Results::default() });
+        self.finder = Some(Finder { mode, text, place: None, ahead: None, still: (PathBuf::new(), std::time::Instant::now()), items: Vec::new(), made: None, sel: 0, moved: false, reveal: false, fresh: true, keys: Vec::new(), send: None, inside: Default::default(), enter: None, search, stale: false, since: Some(std::time::Instant::now()), said: None, list: false, state: Results::default() });
     }
 
     fn layout_dir(&self) -> PathBuf {
@@ -126,7 +137,7 @@ impl App {
     }
 
     /// Los sitios de la barra lateral que casan con lo escrito, los mas usados delante, y despues las carpetas frecuentes.
-    fn places(&self, text: &str) -> Vec<Item> {
+    pub fn places(&self, text: &str) -> Vec<Item> {
         // Aqui todo son carpetas: la barra sobra.
         let q = plain(folders(text).1);
         let mut v: Vec<(i32, usize, Item)> = Vec::new();
@@ -162,7 +173,7 @@ impl App {
 
     /// Lo que hay que enseñar, si se esta enseñando.
     pub fn found_look(&self) -> Option<PathBuf> {
-        let f = self.finder.as_ref().filter(|f| self.preview && !matches!(f.mode, Mode::Commands | Mode::Places))?;
+        let f = self.finder.as_ref().filter(|f| self.preview && !matches!(f.mode, Mode::Commands | Mode::Places | Mode::Dest))?;
         if let Item::Path { path, .. } = f.items.get(f.sel)? { Some(path.clone()) } else { None }
     }
 
@@ -247,6 +258,9 @@ impl App {
                     f.ahead = Some(Search::new(path, self.loader.view.hidden, self.found_dirs_first, move || ctx.request_repaint()));
                 }
             }
+        }
+        if f.mode == Mode::Dest {
+            return self.fill_dest();
         }
         if f.made.as_ref() == Some(&f.text) {
             return;
@@ -394,15 +408,24 @@ impl App {
                 self.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("buscar-al-final"), ()));
                 return;
             }
+            // Entra en la carpeta señalada: se ve lo que tiene y se sigue desde ahi.
+            Key::Tab if f.mode == Mode::Dest => {
+                if let Some(Item::Place { path, .. } | Item::Path { path, .. }) = f.items.get(f.sel) {
+                    f.text = crate::send::typed(path);
+                    self.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("buscar-al-final"), ()));
+                    self.ctx.request_repaint();
+                }
+                return;
+            }
             Key::Tab if f.list => return self.finder_text(),
             Key::Tab => {
-                f.list = !matches!(f.mode, Mode::Commands | Mode::Places) && !f.items.is_empty();
+                f.list = !matches!(f.mode, Mode::Commands | Mode::Places | Mode::Dest) && !f.items.is_empty();
                 return;
             }
             _ => return,
         };
         (f.moved, f.reveal) = (true, true);
-        f.list = !matches!(f.mode, Mode::Commands | Mode::Places) && !f.items.is_empty();
+        f.list = !matches!(f.mode, Mode::Commands | Mode::Places | Mode::Dest) && !f.items.is_empty();
     }
 
     /// De la lista al texto, con todo marcado: lo siguiente que se escriba lo sustituye.
@@ -420,7 +443,7 @@ impl App {
 
     /// Si una tecla es de la lista, o cambia de modo, y no del texto que se escribe.
     pub fn finder_wants(&self, m: Modifiers, k: Key, list: bool, empty: bool) -> bool {
-        let files = self.finder.as_ref().is_some_and(|f| !matches!(f.mode, Mode::Commands | Mode::Places));
+        let files = self.finder.as_ref().is_some_and(|f| !matches!(f.mode, Mode::Commands | Mode::Places | Mode::Dest));
         let marked = || egui::TextEdit::load_state(&self.ctx, egui::Id::unique("buscar")).and_then(|s| s.cursor.char_range()).is_some_and(|r| !r.is_empty());
         match self.cfg.action(m, k) {
             // Con texto marcado, copiar y cortar son del texto.
@@ -472,6 +495,12 @@ impl App {
             }
             return self.ctx.request_repaint();
         }
+        if let Some((kind, files)) = &f.send {
+            let (Item::Place { path, .. } | Item::Path { path, .. }) = item else { return };
+            let cmd = Cmd::Send(*kind, files.clone(), path.clone());
+            self.finder = None;
+            return self.cmds.push(cmd);
+        }
         let cmd = match item {
             #[cfg(target_os = "linux")]
             Item::Place { disk, .. } if !disk.is_empty() => {
@@ -501,7 +530,7 @@ impl App {
         self.fill_finder();
         let Some(mut f) = self.finder.take() else { return };
         let accent = self.cfg.accent;
-        let short = matches!(f.mode, Mode::Commands | Mode::Places);
+        let short = matches!(f.mode, Mode::Commands | Mode::Places | Mode::Dest);
         let show = self.preview && !short;
         let w = (main.width() - 40.0).min(if show { 1080.0 } else { 680.0 });
         let rows = if show { 18 } else { f.items.len().min(ROWS) }.min(((main.height() - 130.0) / ROW) as usize).max(1);
@@ -517,6 +546,7 @@ impl App {
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
             let hint = match (f.mode, &f.search) {
                 (Mode::Search, Some(s)) => format!("Buscar en {} y sus subcarpetas", f.place.clone().unwrap_or_else(|| name_of(s.root()))),
+                (Mode::Dest, _) => f.send.as_ref().map_or(String::new(), |(k, v)| format!("¿A dónde quieres {} {}?", if *k == core_ops::Kind::Move { "mover" } else { "copiar" }, if let [p] = &v[..] { format!("«{}»", name_of(p)) } else { plural(v.len(), "elemento", "elementos") })),
                 (Mode::Places, _) => "¿Dónde quieres buscar?".into(),
                 (Mode::Commands, _) => "¿Qué quieres hacer o ajustar?".into(),
                 _ => "Ir a una carpeta o abrir un archivo frecuente".into(),
@@ -571,6 +601,7 @@ impl App {
                     Mode::Search if f.text.trim().is_empty() => "Parte del nombre, en cualquier orden, o *.pdf. Con una barra al final, solo carpetas: informes/. Por datos: >10mb, :hoy, :foto",
                     Mode::Search if f.state.busy || f.state.query != f.text.trim() => "Buscando…",
                     Mode::Jump if f.text.is_empty() => "Aquí irán apareciendo las carpetas y los archivos que más uses.",
+                    Mode::Dest if crate::send::route(&f.text).is_some() => "No hay ninguna carpeta que empiece así",
                     _ => "Nada coincide",
                 };
                 line(&p, pos2(list.left() + 14.0, list.top() + 13.0), msg, sans(13.0), *DIM, list.width() - 28.0);
@@ -660,7 +691,7 @@ impl App {
                 }
                 right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), *DIM).left() - 14.0;
             }
-            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Places { if self.pick_tabs().1.is_empty() { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { "Intro: ir a la pestaña o la carpeta, o buscar en el lugar   Ctrl+Intro: ir sin buscar" } } else { if f.list {
+            let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Dest { "Intro: llevarlo ahí   Tab: ver sus carpetas   También puedes escribir una ruta" } else if f.mode == Mode::Places { if self.pick_tabs().1.is_empty() { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { "Intro: ir a la pestaña o la carpeta, o buscar en el lugar   Ctrl+Intro: ir sin buscar" } } else { if f.list {
                 "Tab: al texto   Espacio: marcar   Mayús+Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
             } else if f.text.is_empty() {
                 "Mayús+Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"

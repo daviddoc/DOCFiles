@@ -1465,3 +1465,40 @@ fn extraer_y_borrar_un_juego_de_volumenes() {
     // Se han ido todos, y queda solo lo sacado.
     assert_eq!(t.ls("dst"), ["c"]);
 }
+
+#[test]
+fn accesos_directos() {
+    let t = T::new();
+    t.put("a/acta.txt", "hola");
+    std::fs::create_dir_all(t.at("a/carpeta")).unwrap();
+    std::fs::create_dir_all(t.at("mesa")).unwrap();
+    let items = vec![t.at("a/acta.txt"), t.at("a/carpeta")];
+    let d = t.run(Task::Link { items: items.clone(), dir: t.at("mesa") });
+    assert_eq!((d.ok, d.errors.len()), (2, 0), "{d:?}");
+    let e = t.run(Task::Link { items: items.clone(), dir: t.at("mesa") });
+    let f = t.run(Task::Link { items: vec![items[0].clone()], dir: t.at("a") });
+    #[cfg(unix)]
+    {
+        assert_eq!(t.ls("mesa"), ["acta - acceso directo.txt", "acta.txt", "carpeta", "carpeta - acceso directo"]);
+        assert_eq!(f.select, Some(t.at("a/acta - acceso directo.txt")));
+        assert_eq!((t.read("mesa/acta.txt"), std::fs::read_link(t.at("mesa/carpeta")).unwrap()), ("hola".into(), t.at("a/carpeta")));
+        // Uno a un programa lleva su orden, y sabe donde esta.
+        std::fs::copy("/bin/true", t.at("a/mi programa")).unwrap();
+        let g = t.run(Task::Link { items: vec![t.at("a/mi programa")], dir: t.at("mesa") });
+        assert_eq!(g.select, Some(t.at("mesa/mi programa.desktop")));
+        assert!(t.read("mesa/mi programa.desktop").contains(&format!("Exec=\"{}\"", t.at("a/mi programa").display())));
+        t.undo(&g);
+    }
+    #[cfg(windows)]
+    {
+        assert_eq!(t.ls("mesa"), ["acta.txt - acceso directo.lnk", "acta.txt.lnk", "carpeta - acceso directo.lnk", "carpeta.lnk"]);
+        assert_eq!(f.select, Some(t.at("a/acta.txt - acceso directo.lnk")));
+        assert_eq!(crate::linked_folder(&t.at("mesa/carpeta.lnk")), Some(t.at("a/carpeta")));
+        assert_eq!(crate::linked_folder(&t.at("mesa/acta.txt.lnk")), None);
+    }
+    // Deshacer quita el acceso, no lo que hay detras.
+    for d in [f, e, d] {
+        t.undo(&d);
+    }
+    assert!(t.ls("mesa").is_empty() && t.has("a/carpeta") && t.read("a/acta.txt") == "hola");
+}

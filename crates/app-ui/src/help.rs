@@ -443,11 +443,14 @@ impl App {
             "La barra de botones"
         } else if self.props.is_some() {
             "Propiedades"
+        } else if self.disk_box.is_some() {
+            "Propiedades de un disco"
         } else if self.settings.is_some() {
             "Los ajustes"
         } else if let Some(f) = &self.finder {
             match f.mode {
                 Mode::Search => "Buscar en las subcarpetas",
+                Mode::Dest => "Mover o copiar a otra carpeta",
                 Mode::Places => "Buscar en otro sitio",
                 Mode::Commands => return None,
                 Mode::Jump => "Ir a lo que más usas",

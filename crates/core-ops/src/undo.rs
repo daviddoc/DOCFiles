@@ -167,7 +167,7 @@ impl Cx<'_> {
         })
     }
 
-    fn each(&mut self, items: &[PathBuf], mut f: impl FnMut(&mut Self, &Path) -> io::Result<()>) -> usize {
+    pub(crate) fn each(&mut self, items: &[PathBuf], mut f: impl FnMut(&mut Self, &Path) -> io::Result<()>) -> usize {
         self.p.total.fetch_add(items.len() as u64, std::sync::atomic::Ordering::Relaxed);
         let mut ok = 0;
         for i in items {

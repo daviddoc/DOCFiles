@@ -9,6 +9,7 @@ mod check;
 mod compare;
 mod insert;
 mod journal;
+mod link;
 mod mirror;
 mod net;
 mod pack;
@@ -29,6 +30,8 @@ use std::time::Duration;
 
 pub use compare::{compare, Act, Diff, Report, Side, State};
 pub use journal::orphans;
+#[cfg(windows)]
+pub use link::folder as linked_folder;
 pub use mirror::Op;
 pub use props::{sums, Bits, Set, Sums};
 pub use queue::{Info, Queue};
@@ -71,6 +74,8 @@ pub enum Task {
     RenameAll(Vec<(PathBuf, String)>),
     /// `a/b/c.txt` crea las carpetas que falten y el archivo; si acaba en `/`, solo carpetas.
     Create { dir: PathBuf, text: String },
+    /// Un acceso directo en `dir` a cada cosa.
+    Link { items: Vec<PathBuf>, dir: PathBuf },
     Save { dir: PathBuf, name: String, data: Vec<u8> },
     /// Traer un archivo de un servidor para abrirlo con otro programa.
     Fetch(PathBuf),

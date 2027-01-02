@@ -35,6 +35,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Crear carpetas y archivos de una vez: `docs/2026/notas.md`. Si termina en `/`, solo carpetas.
 - Papelera del sistema y deshacer (las últimas 50 operaciones, hasta cerrar el programa).
 - Renombrar muchos archivos de una vez (`Mayús+F2`), viendo antes cómo quedan.
+- «Mover a» y «Copiar a» desde el menú, a un lugar, a una pestaña abierta o a la carpeta que se busque. Accesos directos, aquí o en el Escritorio.
 - Bandeja para reunir archivos de varias carpetas y copiarlos o moverlos juntos. Se abre sola al añadir algo y se oculta sola al vaciarse.
 - Tema oscuro o claro.
 - Copias en cola por disco, con su velocidad y lo que falta, que se pueden pausar y cancelar.
@@ -316,7 +317,7 @@ En el nombre también se puede escribir una ruta. Para abrir sirven los servidor
 
 Con `Ctrl+Mayús+F` se escribe parte del nombre del sitio e `Intro`; después, lo que se busca. Debajo de los sitios salen también las carpetas frecuentes que casen: con ellas, `Intro` entra directamente. Ya dentro de un sitio y sin nada escrito, `Intro` va a él y `Retroceso` deja elegir otro.
 
-Otras acciones no tienen atajo de fábrica, pero se dan con `Ctrl+K` y se les puede poner uno: duplicar la pestaña, abrir en otra pestaña o en el otro panel, añadir a Lugares, ordenar, y copiar, mover o vaciar la bandeja. Montar, desmontar y expulsar discos está solo en `Ctrl+K`.
+Otras acciones no tienen atajo de fábrica, pero se dan con `Ctrl+K` y se les puede poner uno: duplicar la pestaña, abrir en otra pestaña o en el otro panel, añadir a Lugares, mover o copiar a otra carpeta, crear accesos directos, ver las propiedades del disco, ordenar, y copiar, mover o vaciar la bandeja. Montar, desmontar y expulsar discos está solo en `Ctrl+K`.
 
 En `Ctrl+F` y `Ctrl+P`, con lo elegido:
 

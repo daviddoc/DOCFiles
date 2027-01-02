@@ -251,6 +251,8 @@ impl App {
         } else if self.props.is_some() {
             // Con otro cuadro debajo, los dos querrian el teclado.
             self.props_box(ui);
+        } else if self.disk_box.is_some() {
+            self.disk_props_box(ui);
         } else {
             self.clash_box(ui, main);
             self.quick_box(ui, main);

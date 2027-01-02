@@ -199,6 +199,49 @@ pub fn eject(device: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Lo que se sabe de un disco, montado o no. Pregunta al sistema: fuera de la interfaz.
+pub fn facts(d: &Drive) -> Vec<(&'static str, String)> {
+    let one = |dev: &str| run("lsblk", &["-P", "-b", "-d", "-o", "PATH,TYPE,FSTYPE,LABEL,UUID,SIZE,RO,PKNAME,MODEL,TRAN,ROTA,MOUNTPOINT", dev]).ok().and_then(|t| t.lines().next().map(pairs)).unwrap_or_default();
+    let part = if d.device.is_empty() { Row::new() } else { one(&d.device) };
+    let up = get(&part, "PKNAME");
+    let whole = if up.is_empty() { part.clone() } else { one(&format!("/dev/{up}")) };
+    about(d, &part, &whole, &std::fs::read_to_string("/proc/self/mounts").unwrap_or_default())
+}
+
+fn about(d: &Drive, part: &Row, whole: &Row, mounts: &str) -> Vec<(&'static str, String)> {
+    // De donde viene lo montado, como es y si se puede escribir. Con dos en el mismo sitio, vale el ultimo.
+    let clear = |t: &str| t.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\");
+    let on = mounts.lines().rev().map(|l| l.split(' ').collect::<Vec<_>>()).find(|w| w.len() > 3 && !d.path.as_os_str().is_empty() && Path::new(&clear(w[1])) == d.path);
+    let (from, fs, ro) = on.map_or_else(Default::default, |w| (clear(w[0]), w[2].to_string(), w[3].split(',').any(|o| o == "ro")));
+    let fs = match (get(part, "FSTYPE"), fs.as_str()) {
+        ("", "fuseblk") => "ntfs".to_string(),
+        ("", f) => f.to_string(),
+        (f, _) => f.to_string(),
+    };
+    let how = match (get(whole, "TRAN"), get(whole, "TYPE"), get(whole, "ROTA")) {
+        (_, "rom", _) => "Lector de CD o DVD",
+        ("usb", ..) => "USB",
+        ("nvme", ..) => "SSD NVMe",
+        ("sata" | "ata", _, "0") => "SSD SATA",
+        ("sata" | "ata", ..) => "Disco duro SATA",
+        ("mmc", ..) => "Tarjeta de memoria",
+        _ => "",
+    };
+    let size = get(part, "SIZE").parse().map_or(String::new(), round);
+    let v = [
+        ("Etiqueta", get(part, "LABEL").trim().to_string()),
+        ("Montado en", if d.path.as_os_str().is_empty() { "Sin montar".into() } else { d.path.display().to_string() }),
+        ("Sistema de archivos", fs),
+        ("Dispositivo", if d.device.is_empty() { from } else { d.device.clone() }),
+        ("Tamaño de la partición", size),
+        ("Solo lectura", if ro || get(part, "RO") == "1" { "Sí".into() } else { String::new() }),
+        ("Modelo", get(whole, "MODEL").trim().to_string()),
+        ("Conexión", how.into()),
+        ("UUID", get(part, "UUID").to_string()),
+    ];
+    v.into_iter().filter(|x| !x.1.is_empty()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +280,18 @@ mod tests {
                 w("/dev/sdb1", "PINCHO", "/run/media/david/PINCHO", true),
             ]
         );
+    }
+
+    #[test]
+    fn propiedades() {
+        let d = Drive { name: "PINCHO".into(), path: "/run/media/d/MI PINCHO".into(), free: 0, total: 0, device: "/dev/sdb1".into(), eject: true };
+        let (part, whole) = (pairs("FSTYPE=\"exfat\" LABEL=\"MI\\x20PINCHO\" UUID=\"12-34\" SIZE=\"64424509440\" RO=\"0\" TYPE=\"part\""), pairs("TYPE=\"disk\" MODEL=\"Ultra\" TRAN=\"usb\" ROTA=\"1\""));
+        let v = about(&d, &part, &whole, "/dev/sdb1 /run/media/d/MI\\040PINCHO exfat ro,relatime 0 0\n");
+        let at = |k: &str| v.iter().find(|x| x.0 == k).map_or("", |x| x.1.as_str());
+        assert_eq!([at("Etiqueta"), at("Sistema de archivos"), at("Tamaño de la partición"), at("Solo lectura"), at("Conexión"), at("Modelo")], ["MI PINCHO", "exfat", "60 GB", "Sí", "USB", "Ultra"]);
+        // Una carpeta de red no tiene particion.
+        let n = Drive { path: "/mnt/nas".into(), device: String::new(), ..d };
+        assert_eq!(about(&n, &Row::new(), &Row::new(), "//nas/x /mnt/nas cifs rw 0 0\n"), [("Montado en", "/mnt/nas".into()), ("Sistema de archivos", "cifs".into()), ("Dispositivo", "//nas/x".into())]);
     }
 
     #[test]

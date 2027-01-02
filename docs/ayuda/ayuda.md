@@ -257,6 +257,24 @@ Funciona entre carpetas, entre servidores y con otros programas, como Dolphin o 
 - Lo que se corta se ve apagado hasta que lo pegas.
 - Si hay texto elegido en la vista previa, {{copiar}} copia ese texto. [[Esc]] lo suelta.
 
+## Mover o copiar a otra carpeta
+@ mover_a copiar_a
+En el menú del botón derecho, «Mover a» y «Copiar a» llevan lo elegido sin salir de donde estás. Salen tus Lugares, los servidores de la barra lateral y las carpetas que tienes abiertas en otras pestañas. {{deshacer}} lo devuelve.
+
+Con «Elegir carpeta…» escribes una parte del nombre, y busca entre tus sitios y las carpetas que más usas. También vale una ruta, como `/datos/fotos` o `~/Documentos`:
+
+- [[Tab]] entra en la carpeta señalada y enseña las que tiene.
+- [[Intro]] lleva ahí lo elegido.
+
+## Crear accesos directos
+@ acceso_aqui acceso_escritorio
+En el menú, «Crear acceso directo»: «Aquí» o «En el Escritorio». {{deshacer}} lo quita.
+
+- **Windows:** hace un `.lnk`. Si lleva a una carpeta, al abrirlo desde DOCFiles entras en ella aquí mismo.
+- **Linux:** hace un enlace. Si es un programa, un `.desktop`, que se ejecuta desde el escritorio. Los discos con formato FAT o exFAT no admiten enlaces.
+
+Borrar un acceso directo no borra el original. Si mueves el original, deja de funcionar.
+
 ## Pegar un texto o una imagen
 Copia un texto o una imagen en cualquier programa y pulsa {{pegar}} en una carpeta: se crea un archivo, `paste_` con la fecha y la hora, en `.txt` o como imagen.
 
@@ -632,6 +650,12 @@ En Linux hace falta el paquete `kio-extras`, que es el que usa Dolphin para lo m
 - Si sacas uno con su carpeta abierta, esa pestaña se cierra sola a los pocos segundos. Con el teléfono pasa lo mismo.
 
 Todo esto está también en {{ordenes}}.
+
+## Propiedades de un disco
+@ propiedades_disco
+Con el botón derecho sobre un disco de la barra lateral, «Propiedades»: cuánto está ocupado y cuánto queda, el sistema de archivos, dónde está montado, el dispositivo y el modelo. En Windows, la unidad, el tipo y el número de serie.
+
+Desde {{ordenes}}, las del disco de la carpeta en la que estás.
 
 # Servidores y red
 

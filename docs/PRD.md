@@ -831,4 +831,6 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | FFmpeg, con 4 hilos como mucho y cerrado tras un minuto en pausa | Petición del usuario: que la vista previa de un vídeo gaste menos |
 | «Ayuda» es el primer grupo de los ajustes | Petición del usuario: que no haga falta conocer `F1` |
 | El ejecutable lleva dentro la página de ayuda entera (28 KB más; las capturas ya iban) | Al actualizar solo cambia el ejecutable, y la página de la carpeta se quedaba antigua |
+| «Mover a» y «Copiar a» usan el cuadro de buscar, y no uno nuevo | Petición del usuario. Ya conoce los sitios que más usa; solo se le añade seguir una ruta escrita |
+| Un acceso directo en Linux es un enlace, salvo a un programa, que es un `.desktop` | Petición del usuario. El enlace lo entiende todo; un programa necesita su orden y su carpeta |
 | El programa se actualiza desde GitHub, solo si se le pide, y publica lo que llega a `main` | Petición del usuario, como en DOClipboard. Se publica solo lo ya probado en los dos sistemas |

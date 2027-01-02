@@ -54,7 +54,7 @@ pub struct Drive {
     pub eject: bool,
 }
 #[cfg(target_os = "linux")]
-pub use disks::drives;
+pub use disks::{drives, facts};
 
 /// Carpeta personal y las habituales que existan.
 #[cfg(target_os = "linux")]
@@ -73,6 +73,17 @@ pub fn places() -> Vec<Place> {
         }
     }
     out
+}
+
+/// El Escritorio, donde lo tenga cada uno.
+#[cfg(target_os = "linux")]
+pub fn desktop() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let conf = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from).join("user-dirs.dirs");
+    let text = std::fs::read_to_string(conf).unwrap_or_default();
+    let said = text.lines().find_map(|l| l.trim().strip_prefix("XDG_DESKTOP_DIR=")).map(|v| v.trim_matches('"')).map(|v| v.strip_prefix("$HOME").map_or_else(|| PathBuf::from(v), |r| home.join(r.trim_start_matches('/'))));
+    // Apuntando a la carpeta personal es que no lo hay.
+    said.into_iter().chain([home.join("Desktop"), home.join("Escritorio")]).find(|d| *d != home && d.is_dir())
 }
 
 #[cfg(target_os = "linux")]
@@ -276,7 +287,7 @@ pub fn quit(code: i32) -> ! {
 mod sys {
     use super::*;
     use windows::core::{w, HSTRING};
-    use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetLogicalDrives, GetVolumeInformationW};
+    use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
     use windows::Win32::System::Threading::GetCurrentProcess;
     use windows::Win32::UI::Shell::*;
@@ -292,6 +303,10 @@ mod sys {
                 Some(Place { name: (*name).into(), path: s?.into() })
             })
             .collect()
+    }
+
+    pub fn desktop() -> Option<PathBuf> {
+        places().into_iter().find(|p| p.name == "Escritorio").map(|p| p.path)
     }
 
     pub fn drives() -> Vec<Drive> {
@@ -312,6 +327,33 @@ mod sys {
             })
             .map(|d| Drive { eject: !d.device.is_empty(), ..d })
             .collect()
+    }
+
+    /// Lo que se sabe de un disco.
+    pub fn facts(d: &Drive) -> Vec<(&'static str, String)> {
+        let h = HSTRING::from(d.path.as_path());
+        let text = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]);
+        let (mut label, mut kind, mut serial, mut flags) = ([0u16; 64], [0u16; 32], 0u32, 0u32);
+        // SAFETY: cadena acabada en cero y huecos vivos durante la llamada.
+        let (ok, what) = unsafe { (GetVolumeInformationW(&h, Some(&mut label), Some(&mut serial), None, Some(&mut flags), Some(&mut kind)).is_ok(), GetDriveTypeW(&h)) };
+        let what = match what {
+            2 => "Extraíble",
+            3 => "Disco fijo",
+            4 => "Unidad de red",
+            5 => "Lector de CD o DVD",
+            6 => "Disco en memoria",
+            _ => "",
+        };
+        const READ_ONLY: u32 = 0x8_0000;
+        let v = [
+            ("Etiqueta", text(&label)),
+            ("Unidad", d.path.display().to_string()),
+            ("Sistema de archivos", text(&kind)),
+            ("Tipo", what.into()),
+            ("Solo lectura", if flags & READ_ONLY != 0 { "Sí".into() } else { String::new() }),
+            ("Número de serie", if ok { format!("{:04X}-{:04X}", serial >> 16, serial & 0xFFFF) } else { String::new() }),
+        ];
+        v.into_iter().filter(|x| !x.1.is_empty()).collect()
     }
 
     pub fn open(p: &Path) -> Result<(), String> {
@@ -336,7 +378,7 @@ mod sys {
     }
 }
 #[cfg(windows)]
-pub use sys::{alert, drives, open, places, private_bytes};
+pub use sys::{alert, desktop, drives, facts, open, places, private_bytes};
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
