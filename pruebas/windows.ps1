@@ -134,7 +134,7 @@ Comprobar 'Buscar en subcarpetas' (Test-Path "$a\hondo\mas\aqui.txt")
 Comprobar 'Carpetas frecuentes' ((Test-Path "$dir\frecuentes.txt") -and (Select-String -Quiet 'hondo' "$dir\frecuentes.txt"))
 # Copiar y pegar sin salir del buscador, con la vista previa puesta.
 (New-Object System.Drawing.Bitmap 400, 300).Save("$a\hondo\foto.png")
-Teclas '^p'; Teclas 'datos'; Teclas '{ENTER}'; Teclas '^f'; Teclas 'foto.png'; Teclas '{TAB}'; Teclas ' '; Teclas '^c'; Foto '7-vista'
+Teclas '^p'; Teclas 'datos'; Teclas '{ENTER}'; Teclas '^f'; Teclas 'foto.png'; Teclas '{TAB}'; Teclas '+ '; Teclas '^c'; Foto '7-vista'
 Teclas '^a'; Teclas 'mas'; Teclas '^v'; Start-Sleep 2; Foto '7-pegado'
 Comprobar 'Copiar y pegar en el buscador' ((Test-Path "$a\hondo\mas\foto.png") -and (Test-Path "$a\hondo\foto.png"))
 Teclas '{ESC}'
@@ -165,7 +165,7 @@ Comprobar "Icono ($c)" ([math]::Abs($c.R - 38) -lt 12 -and [math]::Abs($c.G - 17
 # Un video de rojo, verde y azul, un segundo cada uno: tienen que verse los tres en su orden.
 if (Test-Path "$env:windir\System32\mfplat.dll") {
   New-Item -ItemType Directory "$a\video" -Force | Out-Null; Copy-Item pruebas\muestras\colores.mp4 "$a\video"
-  Teclas '^l'; Teclas "$a\video{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas ' '; Start-Sleep 2; Foto '9-video'
+  Teclas '^l'; Teclas "$a\video{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas '+ '; Start-Sleep 2; Foto '9-video'
   $visto = ''; $pto = New-Object System.Drawing.Bitmap 1, 1; $lapiz = [System.Drawing.Graphics]::FromImage($pto)
   [System.Windows.Forms.SendKeys]::SendWait('^ '); $t = [Diagnostics.Stopwatch]::StartNew()
   $q = New-Object U+Q; [U]::GetClientRect($h, [ref]$q) | Out-Null
@@ -177,7 +177,7 @@ if (Test-Path "$env:windir\System32\mfplat.dll") {
   }
   Foto '9-video-final'
   Comprobar "Reproducir un video ($visto)" ($visto -match 'RVA$')
-  Teclas ' '; $p.Refresh(); "Memoria privada tras un video: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
+  Teclas '+ '; $p.Refresh(); "Memoria privada tras un video: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
   foreach ($i in 1..6) { Teclas '{LEFT}'; Teclas '{RIGHT}'; Teclas '^ ' }
   Teclas '{LEFT}'; Start-Sleep 2; $p.Refresh(); "Memoria privada tras siete: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
 } else { 'Este Windows no trae Media Foundation' }
@@ -212,12 +212,12 @@ Comprobar 'Menu con el teclado' (-not (Test-Path "$a\menu\quita.txt") -and (Test
 $esc = [Environment]::GetFolderPath('Desktop'); New-Item -ItemType Directory "$esc\zz sitio de prueba" -Force | Out-Null
 Teclas '^+f'; Teclas 'escritorio'; Foto '9-sitios'; Teclas '{ENTER}'; Teclas 'zz prueba'; Start-Sleep 1; Teclas '{ENTER}'; Start-Sleep 1; Teclas '^n'; Teclas 'aqui.txt{ENTER}'; Start-Sleep 1
 Comprobar 'Buscar en un sitio elegido' (Test-Path "$esc\zz sitio de prueba\aqui.txt")
-Copy-Item pruebas\muestras\pieza.stl "$esc\zz sitio de prueba"; Start-Sleep 1; Teclas '{HOME}'; Teclas '{DOWN}'; Teclas ' '; Start-Sleep 1; Foto '9-pieza'; Teclas ' '
+Copy-Item pruebas\muestras\pieza.stl "$esc\zz sitio de prueba"; Start-Sleep 1; Teclas '{HOME}'; Teclas '{DOWN}'; Teclas '+ '; Start-Sleep 1; Foto '9-pieza'; Teclas '+ '
 # El texto de un PDF se puede elegir, sin Poppler.
 New-Item -ItemType Directory "$a\texto" -Force | Out-Null; Copy-Item pruebas\muestras\hoja.pdf "$a\texto"; [System.Windows.Forms.Clipboard]::Clear()
-Teclas '^l'; Teclas "$a\texto{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas ' '; Start-Sleep 2; Teclas '^a'; Foto '9-texto'; Teclas '^c'; Start-Sleep 1
+Teclas '^l'; Teclas "$a\texto{ENTER}"; Start-Sleep 1; Teclas '{HOME}'; Teclas '+ '; Start-Sleep 2; Teclas '^a'; Foto '9-texto'; Teclas '^c'; Start-Sleep 1
 Comprobar 'Copiar el texto de un PDF' ([System.Windows.Forms.Clipboard]::GetText() -match 'Reunion del anio')
-Teclas '{ESC}'; Teclas ' '
+Teclas '{ESC}'; Teclas '+ '
 # Quitar un boton de la barra y volver a los de siempre.
 Teclas '^k'; Teclas 'cambiar los botones'; Teclas '{ENTER}'; Teclas '{HOME}'; Teclas '{DELETE}'; Foto '9-barra'; Teclas '{ESC}'; Start-Sleep 2
 Comprobar 'Cambiar la barra' ([bool](Select-String -Path "$dir\sesion.toml" -Pattern '^barra = ' -Quiet))
