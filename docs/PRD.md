@@ -833,4 +833,5 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | El ejecutable lleva dentro la página de ayuda entera (28 KB más; las capturas ya iban) | Al actualizar solo cambia el ejecutable, y la página de la carpeta se quedaba antigua |
 | «Mover a» y «Copiar a» usan el cuadro de buscar, y no uno nuevo | Petición del usuario. Ya conoce los sitios que más usa; solo se le añade seguir una ruta escrita |
 | Un acceso directo en Linux es un enlace, salvo a un programa, que es un `.desktop` | Petición del usuario. El enlace lo entiende todo; un programa necesita su orden y su carpeta |
+| El cuadro de archivos usa la configuración de la ventana abierta, no la de cuando se activó | El programa es portable y cambia de carpeta. Cada ventana se apunta al abrirse en `~/.local/share/docfiles/ventanas` |
 | El programa se actualiza desde GitHub, solo si se le pide, y publica lo que llega a `main` | Petición del usuario, como en DOClipboard. Se publica solo lo ya probado en los dos sistemas |

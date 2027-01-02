@@ -344,7 +344,9 @@ fn show(m: Message, p: Pick, out: Sender, open: Open, passed: Passed, config: Op
     let start = || -> io::Result<Child> {
         let mut c = Command::new(crate::update::exe()?);
         c.arg(PICK).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        if let Some(d) = config.filter(|d| Path::new(d).is_dir()) {
+        // La de la ventana que este abierta. La que se apunto al ponerlo puede ser ya de otra carpeta.
+        let now = Setup::new().and_then(|s| s.current()).map(OsString::from);
+        if let Some(d) = now.or(config).filter(|d| Path::new(d).is_dir()) {
             c.env(CONFIG, d);
         }
         let mut c = c.spawn()?;
@@ -434,6 +436,38 @@ impl Setup {
     fn portal(&self) -> PathBuf {
         self.data.join("xdg-desktop-portal/portals/docfiles.portal")
     }
+    /// Las ventanas normales que se han ido abriendo, la ultima delante: su configuracion y su programa.
+    fn windows(&self) -> PathBuf {
+        self.data.join("docfiles/ventanas")
+    }
+    fn seen(&self) -> Vec<(PathBuf, PathBuf)> {
+        let b = std::fs::read(self.windows()).unwrap_or_default();
+        let v: Vec<PathBuf> = b.split(|c| *c == 0).map(|p| OsString::from_vec(p.to_vec()).into()).collect();
+        v.chunks_exact(2).map(|c| (c[0].clone(), c[1].clone())).collect()
+    }
+    /// Una ventana normal se apunta al abrirse: asi el cuadro tiene sus lugares y sus pestañas, este donde este.
+    fn note(&self, config: &Path, exe: &Path) -> io::Result<()> {
+        let was = self.seen();
+        // Abierta con la copia, sigue valiendo el programa de verdad.
+        let old = was.iter().find(|w| w.0 == config).map(|w| w.1.clone());
+        let exe = if exe == self.copy() { old.unwrap_or_else(|| exe.into()) } else { exe.into() };
+        let mut v = vec![(config.to_path_buf(), exe)];
+        v.extend(was.iter().filter(|w| w.0 != config && w.0.is_dir()).take(7).cloned());
+        if v == was {
+            return Ok(());
+        }
+        let f = self.windows();
+        std::fs::create_dir_all(f.parent().unwrap())?;
+        let tmp = f.with_extension("tmp-docfiles");
+        std::fs::write(&tmp, v.iter().flat_map(|(a, b)| [a.as_os_str().as_bytes(), b"\0", b.as_os_str().as_bytes(), b"\0"].concat()).collect::<Vec<u8>>())?;
+        std::fs::rename(&tmp, f)
+    }
+    /// La configuracion de la que esta abierta o, si no hay ninguna, la de la ultima.
+    fn current(&self) -> Option<PathBuf> {
+        let v = self.seen();
+        v.iter().find(|w| crate::one::alive(Some(&w.0))).or_else(|| v.iter().find(|w| w.0.is_dir())).map(|w| w.0.clone())
+    }
+
     /// El primero que leera el portal en esa carpeta, si hay alguno.
     fn first(&self, d: &Path) -> Option<PathBuf> {
         self.desks.iter().map(|k| format!("{k}-portals.conf")).chain(["portals.conf".into()]).map(|n| d.join("xdg-desktop-portal").join(n)).find(|f| f.is_file())
@@ -445,6 +479,9 @@ impl Setup {
     /// Lo deja puesto. Una copia del programa va a la carpeta personal: si el usuario mueve o borra la suya, los demas programas siguen pudiendo guardar.
     pub fn put(&self, config: Option<&Path>) -> io::Result<()> {
         self.copy_program()?;
+        if let Some(c) = config {
+            self.note(c, &crate::update::exe()?)?;
+        }
         let q = |p: &Path| p.to_str().filter(|s| !s.contains(['\n', '\r'])).map(|s| format!("'{}'", s.replace('\'', "'\\''"))).ok_or_else(|| io::Error::other("la ruta del programa tiene signos que no se pueden escribir"));
         let conf = config.map(q).transpose()?.map(|c| format!(" {c}")).unwrap_or_default();
         write(&self.service(), &format!("[D-BUS Service]\nName={NAME}\nExec={} {SERVE}{conf}\n", q(&self.copy())?))?;
@@ -476,8 +513,14 @@ impl Setup {
         std::fs::rename(&tmp, &to)?;
         std::fs::write(to.with_file_name("version"), Self::edition())
     }
-    /// Al arrancar una version mas nueva, la copia se pone al dia. Tambien si la configuracion ha cambiado de sitio.
+    /// Al arrancar una ventana normal: se apunta y, si es de una version mas nueva, la copia se pone al dia.
     pub fn refresh(&self, config: Option<&Path>) {
+        if !self.service().is_file() {
+            return;
+        }
+        if let (Some(c), Ok(exe)) = (config, crate::update::exe()) {
+            let _ = self.note(c, &exe);
+        }
         let was = std::fs::read_to_string(self.copy().with_file_name("version")).unwrap_or_default();
         let n = |v: &str| v.trim().split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
         if self.service().is_file() && self.portal().is_file() && n(&Self::edition()) > n(&was) {
@@ -492,7 +535,7 @@ impl Setup {
                 None => std::fs::remove_file(&f)?,
             }
         }
-        for f in [self.service(), self.portal(), self.copy(), self.copy().with_file_name("version")] {
+        for f in [self.service(), self.portal(), self.copy(), self.copy().with_file_name("version"), self.windows()] {
             if let Err(e) = std::fs::remove_file(f) {
                 if e.kind() != io::ErrorKind::NotFound {
                     return Err(e);
@@ -590,6 +633,12 @@ fn version() -> Option<Vec<u32>> {
     })
 }
 
+/// El programa de la ventana normal con esa configuracion, si sigue en su sitio. El del cuadro es una copia.
+pub fn program(config: Option<&Path>) -> Option<PathBuf> {
+    let s = Setup::new()?;
+    s.seen().into_iter().find(|w| Some(w.0.as_path()) == config).map(|w| w.1).filter(|e| *e != s.copy() && e.is_file())
+}
+
 /// Lo pone o lo quita, y hace que el portal vuelva a leer su configuracion.
 pub fn switch(on: bool, config: Option<&Path>) -> Result<(), String> {
     let s = Setup::new().ok_or("no se sabe cuál es la carpeta personal")?;
@@ -671,6 +720,16 @@ mod tests {
         s.put(Some(Path::new("/la mia/d'x"))).unwrap();
         assert!(s.on() && s.copy().is_file());
         assert!(std::fs::read_to_string(s.service()).unwrap().contains("--portal '/la mia/d'\\''x'\n"));
+        // La ultima abierta manda; la que ya no esta, no. Con la copia no se pierde cual era el programa.
+        let (a, b) = (d.join("a"), d.join("b"));
+        [&a, &b].iter().for_each(|x| std::fs::create_dir_all(x).unwrap());
+        s.note(&a, Path::new("/x/uno")).unwrap();
+        s.note(&b, Path::new("/x/dos")).unwrap();
+        assert_eq!(s.current(), Some(b.clone()));
+        s.note(&a, &s.copy()).unwrap();
+        assert_eq!((s.current(), s.seen()), (Some(a.clone()), vec![(a.clone(), "/x/uno".into()), (b.clone(), "/x/dos".into())]));
+        std::fs::remove_dir(&a).unwrap();
+        assert_eq!(s.current(), Some(b));
         s.take().unwrap();
         let left: Vec<_> = ["data/docfiles", "data/dbus-1/services/org.freedesktop.impl.portal.desktop.docfiles.service", "conf/xdg-desktop-portal/kde-portals.conf"].iter().filter(|f| d.join(f).exists()).collect();
         assert!(!s.on() && left.is_empty(), "{left:?}");

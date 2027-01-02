@@ -801,8 +801,13 @@ fn show_saved(dir: Option<&Path>, f: &Path) {
     if platform::one::send(dir, &call).is_ok() {
         return;
     }
-    let Ok(exe) = platform::update::exe() else { return };
+    // Este es una copia: se abre el de verdad, que sabe donde esta lo suyo.
+    let own = platform::portal::program(dir);
+    let Some(exe) = own.clone().or_else(|| platform::update::exe().ok()) else { return };
     let mut c = std::process::Command::new(exe);
+    if own.is_some() {
+        c.env_remove(platform::portal::CONFIG);
+    }
     // Sin la salida de este cuadro: por ella va la contestacion.
     c.arg(crate::start::SHOW).arg(f).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     let _ = platform::window(&mut c);

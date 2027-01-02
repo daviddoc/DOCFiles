@@ -4,6 +4,11 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+### Correcciones
+
+- El cuadro de abrir y guardar (Linux) enseña los lugares, las pestañas y los recientes de la ventana de DOCFiles que esté abierta, aunque el programa haya cambiado de carpeta. Antes podía quedarse con los de otra configuración.
+- «Guardar y mostrar» abre una pestaña en la ventana que ya hay. Por el mismo motivo, a veces abría otra ventana.
+
 ## [0.25.0] - 2027-01-02
 
 ### Nuevas funcionalidades
