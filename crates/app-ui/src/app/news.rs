@@ -153,6 +153,7 @@ impl App {
                         }
                     }
                 },
+                Msg::Kids(side, at, now, v) => self.kids_menu(side, at, &now, v),
                 Msg::Bulk(id, l) => self.bulk_loaded(id, l),
                 Msg::Photos(id, v, last) => self.bulk_photos(id, v, last),
                 Msg::Edited(c) => {

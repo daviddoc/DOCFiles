@@ -43,7 +43,7 @@ pub fn typed(p: &Path) -> String {
 }
 
 /// Ella misma, si existe, y las que tiene dentro.
-fn inside(d: &Path) -> Vec<PathBuf> {
+pub fn inside(d: &Path) -> Vec<PathBuf> {
     let Ok(all) = std::fs::read_dir(d) else { return Vec::new() };
     let mut v: Vec<PathBuf> = all.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink() && e.path().is_dir())).map(|e| e.path()).collect();
     v.sort_by_key(|p| core_vfs::plain(&name_of(p)));

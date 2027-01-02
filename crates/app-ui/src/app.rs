@@ -46,6 +46,8 @@ use launch::attend;
 pub enum Msg {
     /// Un equipo de la red, o que ya no se busca mas.
     Near(u64, Option<core_remote::near::Near>),
+    /// Las carpetas de una de la ruta: el panel, donde se pidio, la que se tiene delante y lo que hay.
+    Kids(usize, Pos2, PathBuf, Result<Vec<PathBuf>, String>),
     Changed(PathBuf, Changed),
     Done(Done, Vec<Clash>),
     Note(String),
@@ -165,6 +167,8 @@ pub enum Cmd {
     SendAsk(Kind, Vec<PathBuf>),
     /// Accesos directos: en esa carpeta o, sin ella, en el Escritorio.
     Link(Vec<PathBuf>, Option<PathBuf>),
+    CopyPaths(Vec<PathBuf>),
+    Props(Vec<PathBuf>),
     /// Las propiedades de un disco.
     DiskProps(platform::Drive),
     /// Abrir algo encontrado
@@ -228,10 +232,15 @@ enum Press {
     Text(String),
 }
 
+#[derive(Default)]
 pub struct Edit {
     pub side: usize,
     pub text: String,
     pub fresh: bool,
+    /// Se ha escrito algo: desde ahi se proponen carpetas.
+    pub touched: bool,
+    pub pick: Option<usize>,
+    pub inside: crate::send::Inside,
 }
 
 /// Un nombre que se esta escribiendo en la lista.
@@ -420,6 +429,8 @@ pub struct App {
     /// Las pestañas cerradas, la ultima al final: el panel, el sitio, la primera carpeta y la que se veia.
     pub closed: Vec<(usize, usize, PathBuf, PathBuf, Show)>,
     pub shelf_rect: Option<Rect>,
+    /// Su boton de la barra de abajo.
+    pub shelf_tab: Option<Rect>,
     pub cmds: Vec<Cmd>,
     /// Donde se puede soltar en este fotograma; las ultimas mandan.
     pub targets: Vec<(Rect, PathBuf)>,
@@ -618,7 +629,7 @@ impl App {
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, settings_q: String::new(), settings_typing: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), unplugged: Vec::new(), asking: Vec::new(), tabs_all: false, net, phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, widths: s.ajustes.anchos(s.ancho_columna), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None, unpack_to: None, disk_box: None, pack_box: None, add_to: None, packing: s.comprimir.clone(), locked: None,
-            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, loads: Default::default(), keep_shelf: false, confirm_shelf: false, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
+            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, loads: Default::default(), keep_shelf: false, confirm_shelf: false, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, shelf_tab: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, quitting: None, said: Instant::now(), tabs_off: [0.0; 2], tabs_seen: [(u64::MAX, 0); 2], cfg,
         };

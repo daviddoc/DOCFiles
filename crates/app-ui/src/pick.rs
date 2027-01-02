@@ -324,7 +324,7 @@ fn free(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// Lo que no pinta nada en este cuadro.
 pub fn blocked(a: Action) -> bool {
     use Action::*;
-    matches!(a, NewTab | NewWindow | CloseTab | Reopen | Theme | Days | DaysFiles | DaysPhoto | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Dupes | Activity | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | ShelfBin | ShelfPack | RenameMany | Scripts | Terminal | Licences | Help | Props | Bar | Dolphin | MoveTo | CopyTo | LinkHere | LinkDesk | DiskProps)
+    matches!(a, NewTab | NewWindow | CloseTab | Reopen | Theme | Days | DaysFiles | DaysPhoto | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Dupes | Activity | Shelf | ShelfCopy | ShelfMove | ShelfClear | ShelfBin | ShelfPack | RenameMany | Scripts | Terminal | Licences | Help | Props | Bar | Dolphin | MoveTo | CopyTo | LinkHere | LinkDesk | DiskProps)
 }
 /// Los elementos del menu contextual que tampoco.
 const NOT: [&str; 15] = ["mover_a", "copiar_a", "acceso", "pestana", "otro_panel", "sistema", "ejecutar", "terminal", "bandeja", "bloque", "dos_paneles", "comparar", "ajustes", "ensenar", "con"];

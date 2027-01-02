@@ -11,6 +11,7 @@ use egui::{
     StrokeKind, UiBuilder,
 };
 
+use crate::icons::{Icon, Tool};
 use crate::app::{plural, App, Cmd};
 use crate::config::Action;
 use crate::panels::AMBER;
@@ -240,8 +241,8 @@ impl App {
                 }
             }
         }
-        if let (Some(o), Some(r)) = (self.over, self.shelf_rect) {
-            if r.contains(o) {
+        for r in [self.shelf_rect, self.shelf_tab].into_iter().flatten() {
+            if self.over.is_some_and(|o| r.contains(o)) {
                 ui.painter().rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.5, self.cfg.accent), StrokeKind::Inside);
             }
         }
@@ -397,88 +398,6 @@ impl App {
         p.text(pr.center(), Align2::CENTER_CENTER, "+", sans(16.0), if plus.hovered() { *TEXT } else { *DIM });
         if plus.clicked() {
             self.cmds.push(Cmd::NewTab(side, g.tabs[g.active].dir().to_path_buf()));
-        }
-    }
-
-    fn path_bar(&mut self, ui: &mut egui::Ui, side: usize, r: Rect) {
-        if self.focus == side && self.layout.is_split() {
-            ui.painter().rect_filled(r, 0.0, self.cfg.accent.gamma_multiply(0.3));
-        }
-        ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, *LINE));
-        if self.edit.as_ref().is_some_and(|e| e.side == side) {
-            let mut e = self.edit.take().unwrap();
-            let resp = ui.put(r.shrink2(vec2(6.0, 2.0)), egui::TextEdit::singleline(&mut e.text).font(sans(13.0)).id(egui::Id::unique("ruta")));
-            if std::mem::take(&mut e.fresh) {
-                resp.request_focus();
-                let mut st = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
-                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(e.text.chars().count()));
-                st.cursor.set_char_range(Some(all));
-                st.store(ui.ctx(), resp.id);
-                self.edit = Some(e);
-            } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                self.go_text(side, &e.text);
-            } else if !ui.input(|i| i.key_pressed(egui::Key::Escape)) && !resp.lost_focus() {
-                self.edit = Some(e);
-            }
-            return;
-        }
-        let bg = ui.interact(r, ui.scope_id().with(("ruta", side)), Sense::click());
-        let p = ui.painter().with_clip_rect(r);
-        let dir = self.layout.group(side).tab().dir().to_path_buf();
-        let parts: Vec<std::path::PathBuf> = std::iter::successors(Some(dir), |d| core_vfs::up(d)).collect();
-        // Dentro de un comprimido: cual es, y si ahi no se puede cambiar nada.
-        let ark = crate::icons::arch(&parts[0]);
-        // El trozo que es el archivo mismo.
-        let root = parts.iter().rposition(|a| core_remote::arch::is_arch(a));
-        let mut room = r.width() - 24.0;
-        if ark.is_some() {
-            p.hline(r.x_range(), r.bottom() - 1.0, Stroke::new(2.0, AMBER.gamma_multiply(0.75)));
-            let g = p.layout_no_wrap(if core_remote::arch::split(&parts[0]).is_some_and(|x| core_remote::arch::takes(&x.0)) { "Comprimido" } else { "Solo lectura" }.into(), sans(12.0), *AMBER);
-            // En un panel muy estrecho hace mas falta la ruta.
-            if r.width() > 320.0 {
-                let b = Rect::from_min_size(pos2(r.right() - g.size().x - 22.0, r.top()), vec2(g.size().x + 22.0, r.height() - 2.0));
-                room -= b.width();
-                p.galley(pos2(b.left() + 10.0, (b.center().y - g.size().y / 2.0).round()), g, *AMBER);
-                ui.interact(b, ui.scope_id().with(("lectura", side)), Sense::hover()).on_hover_text("Estás dentro de un archivo comprimido. Puedes ver, abrir y copiar fuera lo que tiene, pero no cambiarlo");
-            }
-        }
-        // De derecha a izquierda: si no cabe todo, se ven las ultimas carpetas.
-        let widths: Vec<f32> = parts.iter().enumerate().map(|(i, a)| p.layout_no_wrap(name_of(a), sans(12.5), *DIM).size().x + if Some(i) == root { 36.0 } else { 16.0 }).collect();
-        let mut shown = 0;
-        let mut total = 6.0;
-        while shown < parts.len() && (shown == 0 || total + widths[shown] < room) {
-            total += widths[shown];
-            shown += 1;
-        }
-        let mut x = r.left() + 6.0;
-        if shown < parts.len() {
-            line(&p, pos2(x + 2.0, r.center().y), "…", sans(12.5), *DIM, 20.0);
-            x += 16.0;
-        }
-        for i in (0..shown).rev() {
-            let sr = Rect::from_min_size(pos2(x, r.top()), vec2(widths[i], r.height() - 1.0));
-            let resp = ui.interact(sr, ui.scope_id().with(("trozo", side, i)), Sense::click());
-            let mut at = x + 4.0;
-            let mut color = if i == 0 || resp.hovered() { *TEXT } else { *DIM };
-            if let (true, Some(k)) = (Some(i) == root, &ark) {
-                self.icons.draw(&p, pos2(at + 8.0, r.center().y), 16.0, k.clone(), false);
-                (at, color) = (at + 20.0, *AMBER);
-            }
-            line(&p, pos2(at, r.center().y), &name_of(&parts[i]), sans(12.5), color, r.left() + 6.0 + room - at);
-            x += widths[i];
-            if i > 0 {
-                let c = pos2(x - 5.0, r.center().y);
-                p.line_segment([c + vec2(-1.5, -3.0), c + vec2(1.5, 0.0)], Stroke::new(1.0, *DIM));
-                p.line_segment([c + vec2(1.5, 0.0), c + vec2(-1.5, 3.0)], Stroke::new(1.0, *DIM));
-            }
-            if resp.clicked() {
-                self.cmds.push(Cmd::Go(side, parts[i].to_path_buf()));
-            }
-            self.targets.push((sr, parts[i].to_path_buf()));
-        }
-        if bg.clicked() {
-            self.focus = side;
-            self.cmds.push(Cmd::Do(Action::EditPath));
         }
     }
 
@@ -825,28 +744,57 @@ impl App {
             }
             let g = p.text(pos2(right, y), Align2::RIGHT_CENTER, s, sans(12.5), *DIM);
             right = g.left() - 14.0;
-            if let Some((t, color, id)) = self.act_note() {
-                let g = p.layout_no_wrap(t, sans(12.5), color);
-                let b = Rect::from_min_max(pos2(right - g.size().x - 12.0, r.top() + 2.0), pos2(right, r.bottom() - 1.0));
-                let hit = ui.interact(b, ui.scope_id().with("actividad"), Sense::click()).on_hover_text(if id.is_some() { "Cómo ha ido cada elemento" } else { "Lo que has copiado, movido y sincronizado desde que abriste DOCFiles" });
-                if hit.hovered() || self.jobs_open {
-                    p.rect_filled(b, 0.0, *HOVER);
-                }
-                p.galley(b.center() - g.size() / 2.0, g, color);
-                if hit.clicked() {
-                    match id {
-                        Some(id) => self.act_show(id),
-                        None => self.acts_toggle(),
-                    }
-                }
-                right = b.left() - 8.0;
-            }
         }
+        let left = self.status_tabs(ui, r);
         right = self.update_bar(ui, r, right);
-        let (_, cut) = line(&p, pos2(r.left() + 12.0, y), &self.status, sans(12.5), *DIM, right - r.left() - 12.0);
+        let (_, cut) = line(&p, pos2(left, y), &self.status, sans(12.5), *DIM, right - left);
         if cut {
-            ui.interact(r.with_max_x(right), ui.scope_id().with("estado"), Sense::hover()).on_hover_text(&self.status);
+            ui.interact(r.with_min_x(left).with_max_x(right.max(left)), ui.scope_id().with("estado"), Sense::hover()).on_hover_text(&self.status);
         }
+    }
+
+    /// La bandeja y la actividad, siempre a mano. Devuelve donde acaban.
+    fn status_tabs(&mut self, ui: &mut egui::Ui, r: Rect) -> f32 {
+        self.shelf_tab = None;
+        if self.picking() {
+            return r.left() + 12.0;
+        }
+        let p = ui.painter().with_clip_rect(r);
+        let n = self.shelf.len();
+        let (note, color, id) = self.act_note().unwrap_or(("Actividad".into(), *DIM, None));
+        let tray = if n > 0 { (format!("Bandeja {n}"), *AMBER) } else { ("Bandeja".to_string(), *DIM) };
+        let mut x = r.left() + 4.0;
+        for (i, (t, color, tool)) in [(tray.0, tray.1, Tool::Shelf), (note, color, Tool::Days)].into_iter().enumerate() {
+            let g = p.layout_no_wrap(t, sans(12.5), color);
+            let b = Rect::from_min_max(pos2(x, r.top() + 2.0), pos2(x + g.size().x + 38.0, r.bottom() - 1.0));
+            let on = if i == 0 { self.shelf_open } else { self.jobs_open };
+            let key = self.cfg.key_text(if i == 0 { Action::Shelf } else { Action::Activity });
+            let tip = match (i, id) {
+                (0, _) => format!("Lo que has marcado con {}. También puedes soltar archivos aquí ({key})", self.cfg.key_text(Action::Tick)),
+                (_, Some(_)) => "Cómo ha ido cada elemento".into(),
+                _ => format!("Lo que has copiado, movido y sincronizado desde que abriste DOCFiles{}", if key.is_empty() { String::new() } else { format!(" ({key})") }),
+            };
+            let hit = ui.interact(b, ui.scope_id().with(("abajo", i)), Sense::click()).on_hover_text(tip);
+            if on {
+                p.rect_filled(b, 0.0, if i == 0 { AMBER.gamma_multiply(0.18) } else { self.cfg.accent.gamma_multiply(0.3) });
+            } else if hit.hovered() {
+                p.rect_filled(b, 0.0, *HOVER);
+            }
+            self.icons.draw(&p, pos2(b.left() + 16.0, b.center().y), 16.0, Icon::Tool(tool), false);
+            p.galley(pos2(b.left() + 30.0, (b.center().y - g.size().y / 2.0).round()), g, color);
+            if i == 0 {
+                self.shelf_tab = Some(b);
+            }
+            if hit.clicked() {
+                match id {
+                    _ if i == 0 => self.cmds.push(Cmd::Do(Action::Shelf)),
+                    Some(id) => self.act_show(id),
+                    None => self.acts_toggle(),
+                }
+            }
+            x = b.right() + 2.0;
+        }
+        x + 10.0
     }
 
     /// El visor rapido, encima de todo. Las flechas siguen moviendo la lista de debajo.

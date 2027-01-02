@@ -359,16 +359,10 @@ impl App {
                 Key::F5 => go = true,
                 Key::Enter if ctrl => wipe = true,
                 Key::Enter if !got => go |= !matches!(d.now, Now::Busy),
-                Key::Enter | Key::Insert => {
-                    if let Some(Line::File(g, i)) = d.rows.get(d.cursor).copied() {
-                        d.toggle(g, i);
-                    }
-                }
                 Key::Space if shift => d.look ^= got,
-                Key::Space => {
+                Key::Enter | Key::Insert | Key::Space => {
                     if let Some(Line::File(g, i)) = d.rows.get(d.cursor).copied() {
                         d.toggle(g, i);
-                        d.step(1);
                     }
                 }
                 Key::ArrowUp => d.step(-1),

@@ -35,6 +35,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Crear carpetas y archivos de una vez: `docs/2026/notas.md`. Si termina en `/`, solo carpetas.
 - Papelera del sistema y deshacer (las últimas 50 operaciones, hasta cerrar el programa).
 - Renombrar muchos archivos de una vez (`Mayús+F2`), viendo antes cómo quedan.
+- En la ruta: botones de copiar y escribir, carpetas propuestas al escribir, y las del mismo nivel con la flecha.
 - «Mover a» y «Copiar a» desde el menú, a un lugar, a una pestaña abierta o a la carpeta que se busque. Accesos directos, aquí o en el Escritorio.
 - Bandeja para reunir archivos de varias carpetas y copiarlos o moverlos juntos. Se abre sola al añadir algo y se oculta sola al vaciarse.
 - Tema oscuro o claro.
@@ -151,7 +152,7 @@ Se elige arrastrando con el ratón y se copia con `Ctrl+C` o con el botón derec
 - Mientras haya texto elegido, `Ctrl+C` copia ese texto y no el archivo. `Esc` lo suelta.
 - Un PDF escaneado es una foto y no tiene texto que elegir. En él, arrastrar mueve la página, como antes.
 
-`Mayús+Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. `Espacio` marca el archivo (va a la bandeja) y baja al siguiente. Mientras se escribe, el espacio es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
+`Mayús+Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. `Espacio` marca el archivo (va a la bandeja) sin mover el cursor. Mientras se escribe, el espacio es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
 
 ## Archivos duplicados
 
@@ -226,7 +227,7 @@ En Linux, un programa se ejecuta al abrirlo, desde su carpeta. Si no tiene permi
 - **Linux:** salen los menús que haya instalados para Dolphin, con sus mismas condiciones, y «Comprimir con Ark» y «Extraer con Ark» si está instalado. DOCFiles solo los lee.
 - **Windows:** están en «Más opciones de Windows», al final del menú: 7-Zip, compartir, versiones anteriores, propiedades… Se le piden al sistema al abrir ese submenú, así que tarda un momento. Las que un programa haya hecho solo para el menú nuevo de Windows 11 pueden no salir.
 
-Todas se pueden quitar en los ajustes, «Elementos del menú contextual». Las de Windows aparecen en esa lista después de haberlas visto una vez. No salen con archivos de un servidor ni de dentro de un comprimido.
+Todas se pueden quitar y ordenar en los ajustes, «Elementos del menú contextual». Las de Windows aparecen en esa lista después de haberlas visto una vez. No salen con archivos de un servidor ni de dentro de un comprimido.
 
 ### Tus scripts
 
@@ -298,7 +299,6 @@ En el nombre también se puede escribir una ruta. Para abrir sirven los servidor
 | `Supr` | A la papelera |
 | `Mayús+Supr` | Borrar para siempre (pide confirmación) |
 | `Ctrl+B` | Mostrar la bandeja |
-| `Ctrl+Mayús+B` | Llevar la selección a la bandeja |
 | `Ctrl+Mayús+C` | Copiar la ruta |
 | `Ctrl+T` / `Ctrl+W` | Abrir o cerrar pestaña |
 | `Ctrl+Mayús+W` | Volver a abrir la última pestaña cerrada |
@@ -325,10 +325,10 @@ En `Ctrl+F` y `Ctrl+P`, con lo elegido:
 | --- | --- |
 | `Intro` / `Ctrl+Intro` | Abrirlo / verlo en su carpeta |
 | `Tab` | Pasar del texto a la lista, y al revés. Al volver, el texto queda marcado. También se vuelve con `↑` en el primero |
-| `Espacio`, en la lista | Vista previa |
+| `Espacio`, en la lista | Marcar (bandeja) |
+| `Mayús+Espacio`, en la lista | Vista previa |
 | `Ctrl+C` / `Ctrl+X` | Copiarlo o cortarlo |
 | `Ctrl+V` | Pegar archivos en la carpeta elegida o, si es un archivo, en la suya |
-| `Ctrl+Mayús+B` | A la bandeja |
 | `Ctrl+Mayús+C` | Copiar su ruta |
 
 Se cambian en los ajustes (`Ctrl+,`, «Atajos de teclado»): `Intro` y la combinación nueva. Una acción puede tener varias, y si la combinación ya es de otra, pregunta. Quedan apuntados en `config.toml`, que también se puede editar a mano. No se cambian las teclas de moverse, `Intro`, `Esc`, las letras sueltas (sirven para filtrar) ni las propias de cada ventana. Con `modo_vim = true`, `H J K L` mueven como las flechas y el filtro empieza por `/`.

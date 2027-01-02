@@ -55,8 +55,8 @@ pub fn tool(a: Action) -> Tool {
         RenameMany => Tool::Bulk,
         New => Tool::New,
         Trash => Tool::Bin,
-        CopyPath | LinkHere | LinkDesk => Tool::Path,
-        Shelf | ToShelf => Tool::Shelf,
+        CopyPath | CopyDir | LinkHere | LinkDesk => Tool::Path,
+        Shelf => Tool::Shelf,
         ShelfClear => Tool::Delete,
         Filter => Tool::Filter,
         Jump | Forget => Tool::Clock,
@@ -283,7 +283,7 @@ impl App {
             Reopen => !self.closed.is_empty(),
             Up => core_vfs::up(t.dir()).is_some(),
             OtherPane | Compare => split,
-            Cut | Copy | ToShelf | Trash | Delete => !t.col().sel.is_empty(),
+            Cut | Copy | Tick | Trash | Delete => !t.col().sel.is_empty(),
             _ => true,
         };
         let grouped = self.loader.view_of(t.dir()).days;

@@ -58,7 +58,7 @@ impl App {
             }
             Action::EditPath => {
                 let text = self.tab().dir().display().to_string();
-                self.edit = Some(Edit { side: f, text, fresh: true });
+                self.edit = Some(Edit { side: f, text, fresh: true, ..Default::default() });
             }
             Action::Hidden => {
                 self.loader.view.hidden ^= true;
@@ -138,6 +138,10 @@ impl App {
                     return self.note("No hay nada elegido");
                 }
                 self.clip_files(paths, a == Action::Cut);
+            }
+            Action::CopyDir => {
+                let d = self.tab().dir().to_path_buf();
+                self.clip_paths(&[d]);
             }
             Action::CopyPath => {
                 let mut paths = self.tab().col().selected();
@@ -301,10 +305,6 @@ impl App {
                 self.shelf_open ^= true;
                 self.shelf_auto = false;
             }
-            Action::ToShelf => {
-                let v = self.tab().col().selected();
-                self.to_shelf(v);
-            }
             Action::Diagnostics => {
                 self.diagnostics ^= true;
                 self.memory = platform::private_bytes();
@@ -423,6 +423,8 @@ impl App {
             Cmd::Send(kind, files, dest) => self.receive(files, dest, Some(kind == Kind::Move), Pos2::ZERO),
             Cmd::SendAsk(kind, files) => self.send_ask(kind, files),
             Cmd::Link(files, dir) => self.make_links(files, dir),
+            Cmd::CopyPaths(v) => self.clip_paths(&v),
+            Cmd::Props(v) => self.open_props(v),
             Cmd::DiskProps(d) => self.open_disk(d),
             Cmd::Visit { side, path, dir, show } => {
                 let (tx, ctx) = (self.tx.clone(), self.ctx.clone());

@@ -34,7 +34,7 @@ impl App {
                         self.place(files, i);
                         continue;
                     }
-                    let shelf = self.shelf_rect.is_some_and(|r| r.contains(at));
+                    let shelf = self.on_shelf(at);
                     if shelf && mime == dnd::URI {
                         let files = dnd::parse_uris(&data).0;
                         self.to_shelf(files);
@@ -131,6 +131,10 @@ impl App {
                 self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
         }
+    }
+
+    fn on_shelf(&self, p: Pos2) -> bool {
+        [self.shelf_rect, self.shelf_tab].into_iter().flatten().any(|r| r.contains(p))
     }
 
     pub fn to_shelf(&mut self, files: Vec<PathBuf>) {
@@ -271,7 +275,7 @@ impl App {
                     return self.place(files, i);
                 }
                 match self.target(p) {
-                    _ if self.shelf_rect.is_some_and(|r| r.contains(p)) => self.to_shelf(files),
+                    _ if self.on_shelf(p) => self.to_shelf(files),
                     Some(d) => {
                         let m = self.ctx.input(|i| i.modifiers);
                         let mv = if m.shift { Some(true) } else if m.ctrl { Some(false) } else { None };

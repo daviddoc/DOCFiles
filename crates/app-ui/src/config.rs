@@ -73,7 +73,8 @@ pub enum Action {
     Delete,
     CopyPath,
     Shelf,
-    ToShelf,
+    /// Copiar la direccion de la carpeta en la que se esta.
+    CopyDir,
     Filter,
     Jump,
     Search,
@@ -167,9 +168,9 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::CopyTo, "copiar_a", "", "Copiar lo elegido a otra carpeta…"),
     (Action::LinkHere, "acceso_aqui", "", "Crear un acceso directo aquí"),
     (Action::LinkDesk, "acceso_escritorio", "", "Crear un acceso directo en el Escritorio"),
+    (Action::CopyDir, "copiar_direccion", "", "Copiar la dirección de la carpeta"),
     (Action::CopyPath, "copiar_ruta", "Ctrl+Shift+C", "Copiar la ruta"),
     (Action::Shelf, "bandeja", "Ctrl+B", "Mostrar u ocultar la bandeja"),
-    (Action::ToShelf, "a_la_bandeja", "Ctrl+Shift+B", "Añadir lo elegido a la bandeja"),
     (Action::Filter, "filtrar", "/", "Filtrar esta carpeta"),
     (Action::Jump, "saltar", "Ctrl+P", "Ir a una carpeta o archivo frecuente"),
     (Action::Search, "buscar", "Ctrl+F", "Buscar en las subcarpetas"),
@@ -300,6 +301,8 @@ impl Config {
             Some("mover") => c.on_drop = Some(true),
             Some(x) => c.notices.push(format!("config.toml: al_soltar no puede ser «{x}»")),
         }
+        // Ya no existe: lo hace «marcar».
+        raw.atajos.remove("a_la_bandeja");
         for id in raw.atajos.keys().filter(|k| !ACTIONS.iter().any(|a| a.1 == k.as_str())) {
             c.notices.push(format!("config.toml: no existe el atajo «{id}»"));
         }
@@ -582,6 +585,8 @@ pub struct Prefs {
     pub iconos_tema: Option<String>,
     /// Los elementos del menu que no estan como vienen: quitados o puestos.
     pub menu_cambiado: Vec<String>,
+    /// En que orden salen, con «-» donde va una raya. Vacio: el de siempre.
+    pub menu_orden: Vec<String>,
     /// Las opciones de otros programas que se han visto en Windows, para poder quitarlas.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub menu_visto: Vec<String>,
@@ -606,7 +611,7 @@ impl Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, vista_previa_una: true, anchos: None, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, vista_previa_una: true, anchos: None, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_orden: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
     }
 }
 

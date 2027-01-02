@@ -62,6 +62,19 @@ pub struct Listed {
     pub from: String,
 }
 
+impl Listed {
+    pub fn line() -> Self {
+        Self { id: LINE_ID.into(), text: String::new(), icon: None, from: String::new() }
+    }
+    pub fn is_line(&self) -> bool {
+        self.id == LINE_ID
+    }
+    /// Lo que esta dentro del submenu de Windows va en el orden que diga Windows.
+    pub fn moves(&self) -> bool {
+        !self.id.starts_with("win:")
+    }
+}
+
 enum What {
     Line,
     /// Una explicacion, que no se puede elegir.
@@ -137,42 +150,85 @@ pub const ITEMS: [(&str, &str, Tool, bool); 42] = [
     ("otro_panel", "Abrir en el otro panel", Tool::Split, true),
     ("sistema", "Abrir con el programa del sistema", Tool::Show, true),
     ("con", "Abrir con", Tool::With, true),
-    ("comprimir", "Comprimir…", Tool::Shelf, true),
-    ("anadir_comprimido", "Añadir a un comprimido…", Tool::Shelf, true),
+    ("terminal", "Abrir terminal aquí", Tool::Terminal, true),
+    ("vista_previa", "Vista previa", Tool::Look, false),
     ("extraer_aqui", "Extraer aquí", Tool::Paste, true),
     ("extraer_borrar", "Extraer aquí y borrar el comprimido", Tool::Paste, true),
     ("extraer_en", "Extraer en…", Tool::Paste, true),
     ("comprobar", "Comprobar el comprimido", Tool::Compare, true),
     ("extraer_7z", "Extraer aquí con 7-Zip", Tool::Paste, true),
-    ("terminal", "Abrir terminal aquí", Tool::Terminal, true),
-    ("vista_previa", "Vista previa", Tool::Look, false),
+    ("comprimir", "Comprimir…", Tool::Shelf, true),
+    ("anadir_comprimido", "Añadir a un comprimido…", Tool::Shelf, true),
+    ("crear", "Crear…", Tool::New, true),
     ("cortar", "Cortar", Tool::Cut, true),
     ("copiar", "Copiar", Tool::Copy, true),
     ("pegar", "Pegar", Tool::Paste, true),
+    ("deshacer", "Deshacer", Tool::Undo, false),
     ("mover_a", "Mover a", Tool::Forward, true),
     ("copiar_a", "Copiar a", Tool::Copy, true),
-    ("deshacer", "Deshacer", Tool::Undo, false),
-    ("crear", "Crear…", Tool::New, true),
     ("renombrar", "Renombrar", Tool::Rename, true),
     ("bloque", "Renombrar en bloque…", Tool::Bulk, true),
     ("ruta", "Copiar la ruta", Tool::Path, true),
-    ("acceso", "Crear acceso directo", Tool::Path, true),
-    ("bandeja", "Añadir a la bandeja", Tool::Shelf, true),
+    ("bandeja", "Marcar (bandeja)", Tool::Shelf, true),
     ("lugares", "Añadir a Lugares", Tool::Star, true),
-    ("papelera", "Llevar a la papelera", Tool::Bin, true),
-    ("borrar", "Borrar para siempre", Tool::Delete, false),
-    ("propiedades", "Propiedades", Tool::Info, true),
-    ("todo", "Seleccionar todo", Tool::All, false),
+    ("acceso", "Crear acceso directo", Tool::Path, true),
     ("ordenar", "Ordenar por", Tool::Sort, true),
     ("agrupar", "Agrupar por fecha", Tool::Days, true),
     ("ocultos", "Mostrar archivos ocultos", Tool::Eye, true),
     ("actualizar", "Actualizar", Tool::Reload, true),
+    ("papelera", "Llevar a la papelera", Tool::Bin, true),
+    ("borrar", "Borrar para siempre", Tool::Delete, false),
+    ("propiedades", "Propiedades", Tool::Info, true),
+    ("todo", "Seleccionar todo", Tool::All, false),
     ("subir", "Subir una carpeta", Tool::Up, false),
     ("buscar", "Buscar en las subcarpetas", Tool::Search, false),
     ("dos_paneles", "Uno o dos paneles", Tool::Split, false),
     ("comparar", "Comparar los dos paneles", Tool::Compare, false),
     ("ajustes", "Ajustes", Tool::Settings, false),
 ];
+/// Los que llevan una raya delante, en el orden de siempre.
+const LINES: [&str; 7] = ["extraer_aqui", "crear", "renombrar", "ordenar", "papelera", "propiedades", "todo"];
+/// Una raya, en el orden que se guarda.
+pub const LINE_ID: &str = "-";
+
+/// Pone las filas en el orden del usuario. Lo que no este en el, como un script nuevo, se queda detras de lo que tuviera delante.
+fn arrange(rows: Vec<Row>, order: &[String]) -> Vec<Row> {
+    if order.is_empty() {
+        return rows;
+    }
+    let mut last = 0;
+    let mut v: Vec<(usize, Row)> = Vec::new();
+    for r in rows.into_iter().filter(|r| !matches!(r.what, What::Line)) {
+        last = order.iter().position(|o| *o == r.id).unwrap_or(last);
+        v.push((last, r));
+    }
+    v.sort_by_key(|x| x.0);
+    let mut out = Vec::new();
+    let mut was = None;
+    for (at, r) in v {
+        if was.is_some_and(|w: usize| order[w..at].iter().any(|o| o == LINE_ID)) {
+            out.push(split());
+        }
+        was = Some(at);
+        out.push(r);
+    }
+    out
+}
+
+/// El orden guardado, con lo que le falte puesto detras de lo que lo lleva delante en el de siempre.
+fn filled(saved: &[String], all: &[String]) -> Vec<String> {
+    if saved.is_empty() {
+        return all.to_vec();
+    }
+    let mut v = saved.to_vec();
+    for (i, id) in all.iter().enumerate().filter(|x| x.1 != LINE_ID) {
+        if !v.contains(id) {
+            let before = all[..i].iter().rev().find(|b| *b != LINE_ID).and_then(|b| v.iter().position(|x| x == b));
+            v.insert(before.map_or(0, |b| b + 1), id.clone());
+        }
+    }
+    v
+}
 
 /// Quita lo que no se quiere, y las rayas que se queden sin nada que separar.
 fn tidy(rows: Vec<Row>, on: impl Fn(&str) -> bool) -> Vec<Row> {
@@ -233,7 +289,7 @@ impl App {
         if rows.is_empty() {
             return;
         }
-        let rows = tidy(rows, |id| self.item(id));
+        let rows = tidy(arrange(rows, &self.prefs.menu_orden), |id| self.item(id));
         if rows.is_empty() {
             return self.note("Has quitado todos los elementos de este menú: vuelve a ponerlos en los ajustes");
         }
@@ -273,6 +329,49 @@ impl App {
         let mut l = Level::new(v, self.menu_at.unwrap_or(self.ctx.content_rect().center() - vec2(150.0, 60.0)), 0);
         l.step(1);
         self.menu = Some(Menu { levels: vec![l], mouse: None });
+    }
+
+    fn show_rows(&mut self, rows: Vec<Row>, at: Pos2, on: Option<usize>) {
+        let mut l = Level::new(rows, at, 0);
+        l.sel = on;
+        self.menu = Some(Menu { levels: vec![l], mouse: None });
+    }
+
+    /// Las carpetas de una de la ruta, con la que se tiene delante ya señalada.
+    pub fn kids_menu(&mut self, side: usize, at: Pos2, now: &Path, v: Result<Vec<PathBuf>, String>) {
+        match v {
+            Err(e) => self.note(format!("No se puede leer esa carpeta: {e}")),
+            Ok(v) if v.is_empty() => self.note("No hay carpetas que enseñar"),
+            Ok(v) => {
+                let on = v.iter().position(|p| p == now);
+                self.show_rows(v.into_iter().map(|p| Self::go_row(side, p)).collect(), at, on);
+            }
+        }
+    }
+    /// Las de la ruta que no caben, de dentro a fuera.
+    pub fn hidden_menu(&mut self, side: usize, v: Vec<PathBuf>, at: Pos2) {
+        self.show_rows(v.into_iter().map(|p| Self::go_row(side, p)).collect(), at, None);
+    }
+    fn go_row(side: usize, p: PathBuf) -> Row {
+        Row { icon: Some(crate::icons::arch(&p).unwrap_or_else(|| Icon::Place(p.clone()))), ..row(name_of(&p), vec![Cmd::Go(side, p)]) }
+    }
+
+    /// El boton derecho en una carpeta de la ruta.
+    pub fn part_menu(&mut self, side: usize, p: &Path, at: Pos2) {
+        let own = vec![p.to_path_buf()];
+        let go = |t: &str, tool, c| Row { icon: Some(Icon::Tool(tool)), ..row(t, vec![c]) };
+        let mut v = Vec::new();
+        if !self.picking() {
+            v.extend([go("Abrir en otra pestaña", Tool::Tab, Cmd::NewTab(side, p.into())), go("Abrir en el otro panel", Tool::Split, Cmd::GoOther(side, p.into())), split()]);
+        }
+        v.push(go("Copiar la dirección", Tool::Path, Cmd::CopyPaths(own.clone())));
+        if !self.picking() {
+            if !core_remote::is_remote(p) {
+                v.push(go("Abrir terminal aquí", Tool::Terminal, Cmd::Terminal(p.into())));
+            }
+            v.extend([go("Añadir a Lugares", Tool::Star, Cmd::Favorite(p.into())), split(), go("Propiedades", Tool::Info, Cmd::Props(own))]);
+        }
+        self.show_rows(v, at, None);
     }
 
     fn pane_menu(&mut self) -> Vec<Row> {
@@ -357,7 +456,12 @@ impl App {
         v.extend([("cortar", Action::Cut), ("copiar", Action::Copy), ("pegar", Action::Paste), ("deshacer", Action::Undo)].map(|(t, a)| self.act_row(t, a)));
         v.extend(Self::send_rows(&paths));
         v.push(split());
-        v.extend([("renombrar", Action::Rename), ("bloque", Action::RenameMany), ("ruta", Action::CopyPath), ("bandeja", Action::ToShelf)].map(|(t, a)| self.act_row(t, a)));
+        v.extend([("renombrar", Action::Rename), ("bloque", Action::RenameMany), ("ruta", Action::CopyPath), ("bandeja", Action::Tick)].map(|(t, a)| self.act_row(t, a)));
+        if paths.iter().all(|f| self.shelf.contains(f)) {
+            if let Some(r) = v.iter_mut().find(|r| r.id == "bandeja") {
+                r.text = "Quitar la marca (bandeja)".into();
+            }
+        }
         if is_dir {
             v.push(it("lugares", row("Añadir a Lugares", vec![Cmd::Favorite(p)])));
         }
@@ -416,7 +520,7 @@ impl App {
         v.extend(Self::send_rows(&own));
         v.push(split());
         v.extend(Self::link_row(&own));
-        v.extend([("ruta", "Copiar la ruta", Action::CopyPath), ("bandeja", "Añadir a la bandeja", Action::ToShelf)].map(|(id, t, a)| it(id, Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) })));
+        v.extend([("ruta", "Copiar la ruta", Action::CopyPath), ("bandeja", if self.shelf.contains(&own[0]) { "Quitar la marca (bandeja)" } else { "Marcar (bandeja)" }, Action::Tick)].map(|(id, t, a)| it(id, Row { key: key(a), ..row(t, vec![Cmd::FoundDo(a)]) })));
         v.extend(more);
         v.push(split());
         v.push(it("propiedades", Row { key: key(Action::Props), ..row("Propiedades", vec![Cmd::FoundDo(Action::Props)]) }));
@@ -460,7 +564,7 @@ impl App {
             } else if !done.contains(&o.group) {
                 done.push(o.group.clone());
                 let same: Vec<Other> = on.iter().filter(|x| x.group == o.group).cloned().collect();
-                v.push(Row { icon: o.icon.clone(), ..sub(&o.group, Sub::Group(same, paths.clone())) });
+                v.push(Row { id: o.id.clone(), icon: o.icon.clone(), ..sub(&o.group, Sub::Group(same, paths.clone())) });
             }
         }
         #[cfg(windows)]
@@ -478,11 +582,38 @@ impl App {
             #[cfg(target_os = "linux")]
             Extra::Service(p) => Cmd::Service(p.clone(), files.to_vec()),
         };
-        Row { key: o.key.clone(), icon: o.icon.clone(), ..row(o.text.clone(), vec![cmd]) }
+        Row { id: o.id.clone(), key: o.key.clone(), icon: o.icon.clone(), ..row(o.text.clone(), vec![cmd]) }
     }
 
-    /// Todo lo que puede salir en el menu.
+    /// Todo lo que puede salir en el menu, en su orden y con las rayas. Lo que ponen otros va en medio; lo de dentro del submenu de Windows, al final.
     pub fn listed(&self) -> Vec<Listed> {
+        let (inner, rest): (Vec<Listed>, Vec<Listed>) = self.every_item().into_iter().partition(|l| !l.moves());
+        let (own, more): (Vec<&Listed>, Vec<&Listed>) = rest.iter().partition(|l| ITEMS.iter().any(|i| i.0 == l.id));
+        let mut all: Vec<String> = Vec::new();
+        for l in own {
+            // Los scripts y lo de otros programas salen antes de la papelera.
+            if l.id == "papelera" {
+                all.extend(more.iter().map(|m| m.id.clone()));
+            }
+            if LINES.contains(&l.id.as_str()) {
+                all.push(LINE_ID.into());
+            }
+            all.push(l.id.clone());
+        }
+        let mut rest = rest;
+        let mut v: Vec<Listed> = Vec::new();
+        for id in filled(&self.prefs.menu_orden, &all) {
+            if id == LINE_ID {
+                v.push(Listed::line());
+            } else if let Some(i) = rest.iter().position(|l| l.id == id) {
+                v.push(rest.swap_remove(i));
+            }
+        }
+        v.extend(inner);
+        v
+    }
+
+    fn every_item(&self) -> Vec<Listed> {
         let mut v: Vec<Listed> = ITEMS.iter().map(|i| Listed { id: i.0.into(), text: i.1.into(), icon: Some(Icon::Tool(i.2)), from: String::new() }).collect();
         v.extend(self.scripts.iter().map(|s| Listed { id: s.id(), text: s.nombre.clone(), icon: Some(s.icon()), from: "tu script".into() }));
         #[cfg(target_os = "linux")]
@@ -828,6 +959,17 @@ mod tests {
         assert_eq!(l.sel, Some(3));
         l.letter('z');
         assert_eq!((l.sel, l.height()), (Some(3), 3.0 * ROW + 2.0 * GAP));
+    }
+    #[test]
+    fn ordenar_elementos() {
+        let all = || vec![it("abrir", row("Abrir", vec![])), split(), it("copiar", row("Copiar", vec![])), Row { id: "nuevo".into(), ..row("Nuevo", vec![]) }, split(), it("papelera", row("Papelera", vec![]))];
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let names = |o: &[&str]| arrange(all(), &s(o)).iter().map(|r| if matches!(r.what, What::Line) { "-".into() } else { r.text.clone() }).collect::<Vec<_>>().join(" ");
+        assert_eq!(names(&[]), "Abrir - Copiar Nuevo - Papelera");
+        // Lo que no sale en este menu no estorba, y una raya de mas no se repite.
+        assert_eq!(names(&["papelera", "-", "cortar", "-", "copiar", "abrir"]), "Papelera - Copiar Nuevo Abrir");
+        assert_eq!(filled(&s(&["c", "-", "a"]), &s(&["a", "b", "-", "c", "d"])), ["c", "d", "-", "a", "b"]);
+        assert!(LINES.iter().all(|l| ITEMS.iter().any(|i| i.0 == *l)));
     }
     #[test]
     fn quitar_elementos() {

@@ -29,6 +29,7 @@ mod pick;
 #[cfg(not(target_os = "linux"))]
 #[path = "pick_none.rs"]
 mod pick;
+mod path;
 mod preview;
 mod props;
 #[cfg(windows)]

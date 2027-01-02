@@ -518,7 +518,7 @@ impl App {
             Some(i) => {
                 // Con otro nombre, sigue puesto o quitado como estaba.
                 let (old, new) = (v[i].id(), s.id());
-                self.prefs.menu_cambiado.iter_mut().filter(|c| **c == old).for_each(|c| c.clone_from(&new));
+                self.prefs.menu_cambiado.iter_mut().chain(&mut self.prefs.menu_orden).filter(|c| **c == old).for_each(|c| c.clone_from(&new));
                 v[i] = s;
             }
             None => v.push(s),

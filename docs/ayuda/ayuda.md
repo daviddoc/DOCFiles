@@ -30,7 +30,7 @@ Si borras `portable.flag` y no hay un `config.toml` al lado, lo guarda en `~/.co
 | --- | --- |
 | Escribir | Filtrar la carpeta |
 | {{vista_previa}} | Ver lo elegido sin abrirlo |
-| {{marcar}} | Marcarlo y pasar al siguiente |
+| {{marcar}} | Marcarlo: va a la bandeja |
 | {{buscar}} | Buscar en las subcarpetas |
 | {{saltar}} | Ir a una carpeta que uses a menudo |
 | {{ordenes}} | Hacer cualquier cosa escribiendo su nombre |
@@ -62,9 +62,14 @@ Se abre con {{ayuda}} o desde los ajustes, donde es lo primero que sale. Con la 
 Las flechas dependen de la vista (mira «Las cuatro vistas»). [[AvPág]] y [[RePág]] avanzan una pantalla, e [[Inicio]] y [[Fin]] van al principio y al final.
 
 ## La ruta
-@ editar_ruta
+@ editar_ruta copiar_direccion
 - Pulsa en cualquier carpeta de la ruta para ir a ella.
-- Pulsa en el hueco de la derecha, o {{editar_ruta}}, para escribir una ruta. Valen también las direcciones de red: `smb://nas`, `ftp://nas`, `\\nas`.
+- La flecha de detrás de cada carpeta enseña las que hay en ella: así pasas a otra del mismo nivel. Una letra lleva a las que empiezan por ella.
+- Con el botón derecho en una carpeta de la ruta puedes abrirla en otra pestaña o en el otro panel, copiar su dirección, abrir un terminal o añadirla a Lugares.
+- Si la ruta no cabe, «…» enseña las carpetas que faltan.
+- A la derecha hay dos botones: copiar la dirección y escribirla.
+- El lápiz, pulsar en el hueco o {{editar_ruta}} sirven para escribir una ruta. Valen también las direcciones de red: `smb://nas`, `ftp://nas`, `\\nas`.
+- Al escribir se proponen carpetas: [[Tab]] completa la primera o la señalada, y sigue desde ahí; [[↓]] y [[↑]] eligen otra, e [[Intro]] va a ella.
 - Puedes soltar archivos encima de cualquier carpeta de la ruta.
 
 ## Pestañas
@@ -238,7 +243,6 @@ En los dos buscadores, sin cerrarlos:
 | {{marcar}}, en la lista | Marcarlo: va a la bandeja |
 | {{copiar}} / {{cortar}} | Copiarlo o cortarlo |
 | {{pegar}} | Pegar archivos en esa carpeta o, si es un archivo, en la suya |
-| {{a_la_bandeja}} | Llevarlo a la bandeja |
 | {{copiar_ruta}} | Copiar su ruta |
 | [[Menú]] | El menú de lo elegido |
 
@@ -324,7 +328,7 @@ Nunca se sobrescribe nada sin preguntarte. Los repetidos se apartan, el resto de
 
 ## Las copias en marcha
 @ actividad
-Abajo a la derecha salen el archivo que se está copiando, el porcentaje y la velocidad. Púlsalo y se despliega la actividad: todo lo que has copiado, movido, borrado, sincronizado o quitado por duplicado desde que abriste DOCFiles. De lo borrado dice si fue a la papelera o para siempre; de una carpeta, solo su nombre.
+El botón «Actividad», abajo a la izquierda, la abre. Mientras se copia, abajo a la derecha salen el archivo que se está copiando, el porcentaje y la velocidad. Púlsalo y se despliega la actividad: todo lo que has copiado, movido, borrado, sincronizado o quitado por duplicado desde que abriste DOCFiles. De lo borrado dice si fue a la papelera o para siempre; de una carpeta, solo su nombre.
 
 - Pulsa un trabajo para ver cada elemento: en cola (gris), en curso (azul), hecho (verde), sin tocar (naranja) o con un problema (rojo), con el motivo. Lo que falla sale arriba.
 - «Pausar» y «Cancelar» están en su fila. Lo ya copiado se queda.
@@ -356,12 +360,13 @@ El icono de DOCFiles en la barra de tareas enseña cuánto llevan los trabajos, 
 En los ajustes, «Comprobar cada copia leyéndola de nuevo». Lee del disco lo que acaba de escribir y lo compara con el original (con BLAKE3). Tarda más. Si no coinciden, descarta la copia y te lo dice.
 
 ## La bandeja
-@ marcar bandeja a_la_bandeja bandeja_copiar bandeja_mover bandeja_papelera bandeja_comprimir bandeja_vaciar
+@ marcar bandeja bandeja_copiar bandeja_mover bandeja_papelera bandeja_comprimir bandeja_vaciar
 La bandeja junta archivos, aunque sean de varias carpetas, para hacer algo con todos de una vez. **Marcar un archivo es ponerlo en la bandeja**: se ve en la lista con una franja de color.
 
-- {{marcar}} marca el archivo del cursor y baja al siguiente. Si ya estaba marcado, le quita la marca. Con varios elegidos, los marca todos.
+- {{marcar}} marca el archivo del cursor, que no se mueve. Otra vez, le quita la marca. Con varios elegidos, los marca todos.
 - En el visor rápido también: pasa de uno a otro con las flechas, marca los que quieras y cierra con [[Esc]].
-- También puedes usar {{a_la_bandeja}} o arrastrarlos hasta ella.
+- También puedes usar el botón derecho, «Marcar (bandeja)», o arrastrarlos hasta la bandeja o hasta su botón.
+- El botón «Bandeja», abajo a la izquierda, dice cuántos hay y la abre o la oculta.
 
 Con lo marcado:
 
@@ -377,7 +382,7 @@ Al terminar cualquiera de ellas, lo que ha salido bien **sale de la bandeja**. L
 
 [[Supr]] en la lista actúa solo sobre lo elegido ahí, no sobre la bandeja.
 
-La bandeja se abre sola al añadir algo, y entonces se oculta sola al quedarse vacía. Si la abres tú con {{bandeja}}, se queda hasta que la ocultes, con la misma tecla o con la × de la derecha. Ocultarla no la vacía. Se conserva al cerrar.
+La bandeja se abre sola al añadir algo, y entonces se oculta sola al quedarse vacía. Si la abres tú con {{bandeja}}, se queda hasta que la ocultes, con la misma tecla, con su botón o con la × de la derecha. Ocultarla no la vacía. Se conserva al cerrar.
 
 ## Copiar la ruta
 @ copiar_ruta
@@ -499,7 +504,7 @@ Al terminar no hay nada marcado. Cada grupo tiene sus copias, con su carpeta y s
 
 - [[Intro]], o un clic en la casilla, marca una copia o le quita la marca.
 - «Marcar…» lo hace de una vez: dejar el más antiguo de cada grupo, el más reciente, o los de una de las dos pestañas.
-- [[Espacio]] también marca y baja; {{vista_previa}} enseña la vista previa. Con el botón derecho puedes verlo en su carpeta: al volver a pulsar el botón de duplicados, la lista sigue como estaba.
+- [[Espacio]] también marca; {{vista_previa}} enseña la vista previa. Con el botón derecho puedes verlo en su carpeta: al volver a pulsar el botón de duplicados, la lista sigue como estaba.
 - Escribe para filtrar, como en las listas: `>10mb`, `:foto`, `informe`. «Marcar…» y «Quitar los marcados» solo tocan lo que se ve.
 - [[Ctrl+Intro]] quita los marcados, después de preguntar.
 
@@ -773,7 +778,12 @@ Abre tu terminal en la carpeta. En Windows, Windows Terminal o PowerShell.
 
 ## El menú del botón derecho
 @ menu elementos_menu
-También sale con la tecla [[Menú]]. Se maneja con las flechas, [[Intro]] y [[Esc]], y una letra lleva a lo que empieza por ella. En los ajustes, «Elementos del menú contextual», eliges cuáles salen:
+También sale con la tecla [[Menú]]. Se maneja con las flechas, [[Intro]] y [[Esc]], y una letra lleva a lo que empieza por ella. En los ajustes, «Elementos del menú contextual», eliges cuáles salen y en qué orden:
+
+- [[Espacio]] lo pone o lo quita.
+- Para moverlo, arrástralo o usa [[Alt+↑]] y [[Alt+↓]]. Vale para todos los menús.
+- Las rayas se mueven igual: [[Insert]] pone una y [[Supr]] la quita.
+- [[F5]] vuelve al orden de siempre, sin cambiar lo que has quitado.
 
 {menu}
 
@@ -916,7 +926,7 @@ Están todos aquí:
 
 | Menú y teclado | |
 | --- | --- |
-| Elementos del menú contextual | Poner y quitar |
+| Elementos del menú contextual | Poner, quitar y ordenar |
 | Tus scripts: añadir órdenes propias al menú | Mira «Tus scripts» |
 | Atajos de teclado | Mira «Cambiar los atajos» |
 

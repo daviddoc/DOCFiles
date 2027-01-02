@@ -220,7 +220,7 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 |  | `Ctrl+C` / `X` / `V` | Copiar / Cortar / Pegar (o crear archivo desde portapapeles) |
 |  | `Ctrl+Z` | Deshacer última operación local |
 |  | `Supr` / `Shift+Supr` | Papelera del SO / Borrado permanente |
-|  | `Ctrl+B` / `Ctrl+Shift+B` | Mostrar la bandeja / Llevar la selección a la bandeja |
+|  | `Ctrl+B` / `Espacio` | Mostrar la bandeja / Marcar, que es llevar a la bandeja |
 |  | `Ctrl+Shift+C` | Copiar ruta completa al portapapeles |
 |  | `Ctrl+Shift+T` | Abrir terminal del sistema en la carpeta actual |
 |  | `Menú`, `Shift+F10` | Menú contextual, también en el buscador |
@@ -834,4 +834,6 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | «Mover a» y «Copiar a» usan el cuadro de buscar, y no uno nuevo | Petición del usuario. Ya conoce los sitios que más usa; solo se le añade seguir una ruta escrita |
 | Un acceso directo en Linux es un enlace, salvo a un programa, que es un `.desktop` | Petición del usuario. El enlace lo entiende todo; un programa necesita su orden y su carpeta |
 | El cuadro de archivos usa la configuración de la ventana abierta, no la de cuando se activó | El programa es portable y cambia de carpeta. Cada ventana se apunta al abrirse en `~/.local/share/docfiles/ventanas` |
+| `Espacio` marca sin mover el cursor, y no hay otra tecla para llevar a la bandeja | Petición del usuario, después de probarlo |
+| El orden del menú contextual es uno solo para todos los menús | Petición del usuario. Lo nuevo se coloca detrás de lo que lleva delante en el orden de siempre |
 | El programa se actualiza desde GitHub, solo si se le pide, y publica lo que llega a `main` | Petición del usuario, como en DOClipboard. Se publica solo lo ya probado en los dos sistemas |

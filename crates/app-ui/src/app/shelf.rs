@@ -6,7 +6,6 @@ use core_ops::{Done, Fate, Kind, Task};
 use core_remote::arch;
 
 use crate::app::App;
-use crate::tab::Mode as Show;
 
 #[derive(Default)]
 pub struct Loads {
@@ -50,7 +49,7 @@ impl App {
         }
     }
 
-    /// La tecla de marcar: el que tiene el cursor, o lo elegido si son varios, y se pasa al siguiente.
+    /// La tecla de marcar: el que tiene el cursor, o lo elegido si son varios. El cursor no se mueve.
     pub fn mark(&mut self) {
         // En el cuadro de abrir y guardar no hay bandeja: el espacio sigue enseñando.
         if self.picking() {
@@ -60,7 +59,6 @@ impl App {
         if self.quick {
             if let Some(f) = self.under_cursor() {
                 self.toggle_mark(vec![f]);
-                self.look_next(1);
             }
             return;
         }
@@ -71,13 +69,6 @@ impl App {
         }
         let Some(f) = c.cursor.and_then(|i| c.path(i)).or_else(|| sel.first().cloned()) else { return self.note("No hay nada elegido") };
         self.toggle_mark(vec![f]);
-        let l = &self.loader;
-        let t = self.layout.group(self.focus).tab();
-        // En iconos y en lista, el siguiente es el de al lado o el de debajo.
-        match t.mode {
-            Show::Icons => t.arrow(1, 0, false, l),
-            _ => t.step(1, false, l),
-        }
     }
 
     fn send_load(&mut self, task: Task, items: Vec<PathBuf>) {

@@ -30,6 +30,8 @@ pub struct Tune {
     what: What,
     sel: usize,
     reveal: bool,
+    /// Lo que se esta arrastrando, y delante de que fila caeria.
+    drag: Option<(usize, usize)>,
 }
 
 /// Las teclas que ya hacen siempre lo mismo.
@@ -52,7 +54,7 @@ pub fn helper(k: Key) -> bool {
 
 impl Tune {
     fn new(what: What) -> Self {
-        Self { what, sel: 0, reveal: true }
+        Self { what, sel: 0, reveal: true, drag: None }
     }
     pub fn keys() -> Self {
         Self::new(What::Keys { text: String::new(), wait: None, clash: None, no: None })
@@ -106,6 +108,20 @@ impl App {
             self.tune_catch(plain(m), k);
             return true;
         }
+        if let What::Items(v) = &t.what {
+            let to = match k {
+                Key::ArrowUp if m.alt => t.sel.checked_sub(1),
+                Key::ArrowDown if m.alt => Some(t.sel + 2).filter(|i| *i <= v.len()),
+                _ => None,
+            };
+            if m.alt {
+                if let Some(to) = to {
+                    let from = t.sel;
+                    self.item_move(from, to);
+                }
+                return false;
+            }
+        }
         match k {
             Key::ArrowDown => t.sel = (t.sel + 1).min(n.saturating_sub(1)),
             Key::ArrowUp => t.sel = t.sel.saturating_sub(1),
@@ -118,6 +134,7 @@ impl App {
                 self.tune_go();
                 return true;
             }
+            Key::Insert | Key::Delete | Key::F5 if matches!(t.what, What::Items(_)) => self.item_edit(k),
             Key::Insert => self.tune_wait(true),
             Key::Delete => self.tune_set(Some(Vec::new())),
             Key::F5 => self.tune_set(None),
@@ -149,7 +166,7 @@ impl App {
         match &t.what {
             What::Keys { .. } => self.tune_wait(false),
             What::Items(all) => {
-                let id = &all[i].id;
+                let Some(id) = all.get(i).filter(|l| !l.is_line()).map(|l| &l.id) else { return };
                 let v = &mut self.prefs.menu_cambiado;
                 match v.iter().position(|x| x == id) {
                     Some(i) => drop(v.remove(i)),
@@ -164,6 +181,46 @@ impl App {
                     self.prefs.iconos_tema = to;
                 }
             }
+        }
+    }
+
+    /// Cambia de sitio un elemento del menu: cae delante del que esta en `to`.
+    fn item_move(&mut self, from: usize, to: usize) {
+        let Some(Tune { what: What::Items(v), sel, reveal, .. }) = &mut self.tune else { return };
+        // Lo de dentro del submenu de Windows no se mueve, y nada se pone entre ello.
+        let most = v.iter().take_while(|l| l.moves()).count();
+        if from >= most {
+            return self.note("El orden de ese submenú lo decide Windows");
+        }
+        let to = to.min(most);
+        let l = v.remove(from);
+        let at = if to > from { to - 1 } else { to };
+        v.insert(at, l);
+        (*sel, *reveal) = (at, true);
+        self.items_kept();
+    }
+    /// Poner o quitar una raya, y volver al orden de siempre.
+    fn item_edit(&mut self, k: Key) {
+        if k == Key::F5 {
+            self.prefs.menu_orden.clear();
+            let v = self.listed();
+            if let Some(t) = &mut self.tune {
+                t.what = What::Items(v);
+            }
+            return;
+        }
+        let Some(Tune { what: What::Items(v), sel, .. }) = &mut self.tune else { return };
+        let most = v.iter().take_while(|l| l.moves()).count();
+        match k {
+            Key::Insert => v.insert((*sel).min(most), Listed::line()),
+            _ if v.get(*sel).is_some_and(Listed::is_line) => drop(v.remove(*sel)),
+            _ => return,
+        }
+        self.items_kept();
+    }
+    fn items_kept(&mut self) {
+        if let Some(Tune { what: What::Items(v), .. }) = &self.tune {
+            self.prefs.menu_orden = v.iter().filter(|l| l.moves()).map(|l| l.id.clone()).collect();
         }
     }
 
@@ -269,7 +326,7 @@ impl App {
                     .map(|a| Line { end: self.cfg.keys_of(a).iter().map(|k| shown(*k)).collect::<Vec<_>>().join("   "), own: self.cfg.changed(a), ..row(ACTIONS.iter().find(|x| x.0 == a).unwrap().3) })
                     .collect(),
             ),
-            What::Items(v) => ("Elementos del menú contextual", "Espacio: poner o quitar   Esc: cerrar", v.iter().map(|i| Line { icon: i.icon.clone(), on: Some(self.item(&i.id)), end: i.from.clone(), ..row(&i.text) }).collect()),
+            What::Items(v) => ("Elementos del menú contextual", "Arrastra para ordenar   Espacio: poner o quitar   Esc: cerrar", v.iter().map(|i| Line { icon: i.icon.clone(), on: (!i.is_line()).then(|| self.item(&i.id)), end: i.from.clone(), ..row(&i.text) }).collect()),
             #[cfg(target_os = "linux")]
             What::Themes(v) => (
                 "Iconos",
@@ -279,7 +336,8 @@ impl App {
         };
         t.sel = t.sel.min(rows.len().saturating_sub(1));
         let keys = matches!(t.what, What::Keys { .. });
-        let (top, foot) = if keys { (68.0, 34.0) } else { (36.0, 4.0) };
+        let items = matches!(t.what, What::Items(_));
+        let (top, foot) = if keys { (68.0, 34.0) } else if items { (36.0, 34.0) } else { (36.0, 4.0) };
         let want = if keys { 560.0 } else { top + foot + rows.len() as f32 * ROW };
         let r = Rect::from_center_size(main.center(), vec2((main.width() - 60.0).min(620.0), want.min(main.height() - 40.0))).round();
         let (mut click, mut act) = (None, None);
@@ -301,9 +359,30 @@ impl App {
                 ui.set_clip_rect(list);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    if let (Some(_), Some(m)) = (t.drag, ui.input(|i| i.pointer.interact_pos())) {
+                        let by = if m.y < list.top() + ROW { 8.0 } else if m.y > list.bottom() - ROW { -8.0 } else { 0.0 };
+                        if by != 0.0 {
+                            ui.scroll_with_delta(vec2(0.0, by));
+                            ui.ctx().request_repaint();
+                        }
+                    }
                     for (i, l) in rows.iter().enumerate() {
-                        let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+                        let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), if items { Sense::click_and_drag() } else { Sense::click() });
                         let p = ui.painter();
+                        if items {
+                            if resp.drag_started() {
+                                (t.drag, t.sel) = (Some((i, i)), i);
+                            }
+                            if let (Some(d), Some(m)) = (&mut t.drag, ui.input(|i| i.pointer.interact_pos())) {
+                                // La mitad de arriba de una fila es delante de ella.
+                                if rr.y_range().contains(m.y) {
+                                    d.1 = if m.y < rr.center().y { i } else { i + 1 };
+                                }
+                                if d.1 == i || d.1 == i + 1 && i + 1 == rows.len() {
+                                    p.hline(rr.x_range(), if d.1 == i { rr.top() + 1.0 } else { rr.bottom() - 1.0 }, Stroke::new(2.0, accent));
+                                }
+                            }
+                        }
                         if i == t.sel {
                             p.rect_filled(rr, 0.0, accent.gamma_multiply(0.35));
                             if t.reveal {
@@ -314,6 +393,9 @@ impl App {
                         }
                         let p = ui.painter();
                         let (y, mut x) = (rr.center().y, rr.left() + 14.0);
+                        if items && l.on.is_none() {
+                            p.hline(rr.x_range().shrink(14.0), y, Stroke::new(1.0, *DIM));
+                        }
                         if let Some(on) = l.on {
                             let b = Rect::from_center_size(pos2(x + 7.0, y), vec2(14.0, 14.0));
                             p.rect(b, 0.0, if on { accent } else { *BG }, Stroke::new(1.0, if on { accent } else { *DIM }), StrokeKind::Inside);
@@ -346,14 +428,17 @@ impl App {
                     }
                 });
             });
-            if let What::Keys { no, .. } = &t.what {
+            if keys || items {
+                let no = if let What::Keys { no, .. } = &t.what { no.as_ref() } else { None };
                 let f = r.with_min_y(r.bottom() - foot);
                 p.hline(f.x_range(), f.top() + 0.5, Stroke::new(1.0, *LINE));
                 if let Some(s) = no {
                     line(&p, pos2(f.left() + 14.0, f.center().y), s, sans(12.5), *TEXT, f.width() - 28.0);
                 } else {
                     let mut x = f.left() + 6.0;
-                    for (k, s) in [(Key::Enter, "Cambiar (Intro)"), (Key::Insert, "Añadir otro (Insert)"), (Key::Delete, "Dejar sin atajo (Supr)"), (Key::F5, "El de siempre (F5)")] {
+                    let own = [(Key::Enter, "Cambiar (Intro)"), (Key::Insert, "Añadir otro (Insert)"), (Key::Delete, "Dejar sin atajo (Supr)"), (Key::F5, "El de siempre (F5)")];
+                    let order = [(Key::ArrowUp, "Subir (Alt+↑)"), (Key::ArrowDown, "Bajar (Alt+↓)"), (Key::Insert, "Poner una raya (Insert)"), (Key::Delete, "Quitar la raya (Supr)"), (Key::F5, "Orden de siempre (F5)")];
+                    for (k, s) in if keys { own.to_vec() } else { order.to_vec() } {
                         let w = p.layout_no_wrap(s.into(), sans(12.5), *DIM).size().x + 20.0;
                         let b = Rect::from_min_size(pos2(x, f.top() + 5.0), vec2(w, f.height() - 9.0));
                         let resp = ui.interact(b, ui.scope_id().with(s), Sense::click());
@@ -367,6 +452,8 @@ impl App {
             }
         });
         t.reveal = false;
+        // Cerca del borde, la lista se mueve sola al arrastrar; al soltar, cae donde esta la linea.
+        let drop = if ui.input(|i| i.pointer.any_released()) { t.drag.take() } else { None };
         let waiting = t.waiting();
         let out = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.contains(p)));
         if waiting && (click.is_some() || act.is_some() || out) {
@@ -384,8 +471,11 @@ impl App {
         if click.is_some() {
             self.tune_go();
         }
+        if let Some((from, to)) = drop.filter(|d| d.1 != d.0 && d.1 != d.0 + 1) {
+            self.item_move(from, to);
+        }
         if let Some(k) = act {
-            self.tune_key(Modifiers::NONE, k);
+            self.tune_key(if matches!(k, Key::ArrowUp | Key::ArrowDown) { Modifiers::ALT } else { Modifiers::NONE }, k);
         }
     }
 }
