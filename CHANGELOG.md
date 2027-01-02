@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.25.0] - 2027-01-02
+
 ### Nuevas funcionalidades
 
 - **«Mover a» y «Copiar a»** en el menú: a tus Lugares, a las pestañas abiertas o a la carpeta que busques o escribas. Se puede deshacer.
