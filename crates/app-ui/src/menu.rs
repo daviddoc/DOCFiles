@@ -169,7 +169,7 @@ pub const ITEMS: [(&str, &str, Tool, bool); 42] = [
     ("renombrar", "Renombrar", Tool::Rename, true),
     ("bloque", "Renombrar en bloque…", Tool::Bulk, true),
     ("ruta", "Copiar la ruta", Tool::Path, true),
-    ("bandeja", "Marcar (bandeja)", Tool::Shelf, true),
+    ("bandeja", "Marcar (bandeja)", Tool::Tray, true),
     ("lugares", "Añadir a Lugares", Tool::Star, true),
     ("acceso", "Crear acceso directo", Tool::Path, true),
     ("ordenar", "Ordenar por", Tool::Sort, true),
