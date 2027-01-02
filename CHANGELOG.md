@@ -4,6 +4,8 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ## [Sin publicar]
 
+## [0.26.0] - 2027-01-02
+
 ### Nuevas funcionalidades
 
 - **Botones «Bandeja» y «Actividad»**, siempre abajo a la izquierda. El de la bandeja dice cuántos archivos hay, y se pueden soltar encima.
