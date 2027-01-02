@@ -1126,6 +1126,14 @@ impl PaneLayout {
     pub fn is_split(&self) -> bool {
         matches!(self, Self::Split { .. })
     }
+    /// Si alguno de los paneles esta en columnas.
+    pub fn any_columns(&self) -> bool {
+        let is = |g: &TabGroup| g.tabs[g.active].mode == Mode::Columns;
+        match self {
+            Self::Single(g) => is(g),
+            Self::Split { left, right, .. } => is(left) || is(right),
+        }
+    }
     pub fn group(&mut self, side: usize) -> &mut TabGroup {
         match self {
             Self::Single(g) => g,

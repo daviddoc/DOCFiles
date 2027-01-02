@@ -71,7 +71,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 ### 3.2. Vista Previa (Inline + Quick Look)
 
 * **Preview integrado:** La última columna de las *Miller columns* muestra el archivo seleccionado al instante.
-* **Quick Look con `Espacio`:**
+* **Quick Look con `Mayús+Espacio`** (`Espacio` marca: ver §8):
 * Sobre un **archivo:** Abre/cierra un visor flotante centrado para lectura rápida (código con resaltado ligero, imágenes PNG/JPG/WebP, metadatos).
 * Sobre una **carpeta:** Muestra una ficha instantánea con tamaño total calculado en vivo, conteo de elementos y fecha de modificación.
 
@@ -113,7 +113,7 @@ Diseño sobrio, denso y funcional inspirado en herramientas de ingeniería (Subl
 * **Creación rápida con rutas anidadas:** Un único input *inline* (`Ctrl+N`) que crea carpetas intermedias y archivo de golpe (`docs/2026/notas.md`) o solo carpeta si termina en `/`.
 * **Pegar portapapeles como archivo (`Ctrl+V`):** Si el portapapeles contiene una imagen o texto plano, genera automáticamente `paste_YYYY-MM-DD_HHMMSS.png` o `.txt` en la carpeta activa.
 * **Filtro en vivo:** Empezar a escribir en cualquier lista filtra los elementos visibles al instante sin abrir diálogos. Por eso ninguna letra suelta es un atajo.
-* Con el filtro activo, `Espacio` escribe un espacio. `Enter` abre lo elegido (al principio, lo primero de la lista). Una flecha devuelve el foco a la lista filtrada, donde `Espacio` vuelve a abrir Quick Look. `Esc` borra el filtro.
+* Con el filtro activo, `Espacio` escribe un espacio. `Enter` abre lo elegido (al principio, lo primero de la lista). Una flecha devuelve el foco a la lista filtrada, donde `Mayús+Espacio` abre Quick Look y `Espacio` marca. `Esc` borra el filtro.
 * **Modo Vim opcional** (desactivado por defecto): `H J K L` navegan y solo se filtra con `/`.
 
 
@@ -194,7 +194,8 @@ Cada archivo copiado indica su origen y sus cambios, y la licencia MIT de Özer 
 | **Navegación** | `Flechas` | Moverse: entrar y subir en columnas, desplegar y plegar en la detallada, y en las cuatro direcciones en lista e iconos |
 |  | `Ctrl+1` a `Ctrl+4` | Vista de iconos, lista, detallada y columnas |
 |  | `Ctrl` + rueda | Tamaño de los iconos |
-|  | `Espacio` | **Quick Look** (visor flotante para archivo / ficha de tamaño para carpeta) |
+|  | `Espacio` | Marcar o desmarcar (la bandeja) y pasar al siguiente |
+|  | `Mayús+Espacio` | **Quick Look** (visor flotante para archivo / ficha de tamaño para carpeta) |
 |  | `Ctrl+L` | Editar ruta en *breadcrumbs* |
 |  | `Ctrl+P` | Salto rápido por *frecency* (estilo `zoxide`) |
 |  | `Ctrl+F` | Búsqueda recursiva paralela en carpeta actual |
@@ -790,7 +791,7 @@ Son medidas del motor de red, sin ventana. Copiando desde la ventana, con 2 ms d
 | Con un filtro, `Enter` abre directamente | Una pulsación menos: filtrar e `Intro` basta para entrar |
 | Búsqueda propia en lugar de `jwalk`/`ignore` | Son unas 300 líneas, y evita sumar librerías al ejecutable |
 | `Ctrl+G` deja de ser otro atajo para saltar | Cada acción tiene un solo atajo, que se puede cambiar |
-| `Espacio` es la vista previa en todas partes; al escribir, un espacio | Petición del usuario: una sola tecla para lo mismo. `Tab` pasa del texto a la lista |
+| `Espacio` marca y `Mayús+Espacio` es la vista previa, en todas partes; al escribir, un espacio | Petición del usuario: marcar salteados sin ratón. Marcar es estar en la bandeja, que así sirve también para borrar y comprimir sin duplicar funciones. Sustituye a «`Espacio` es la vista previa» |
 | Word, PowerPoint, LibreOffice y EPUB se ven con formato, y Excel en cuadrícula, sin programas externos | El usuario descartó convertirlos con LibreOffice o Word |
 | Zoom, todas las páginas de los PDF, textos completos, SVG, audio y el contenido de 7Z, TAR y RAR | Petición del usuario |
 | En Windows, los PDF y las miniaturas de vídeo las hace el propio sistema | Así no hace falta instalar Poppler ni FFmpeg |

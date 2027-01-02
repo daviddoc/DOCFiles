@@ -331,9 +331,9 @@ impl App {
         d.refresh();
         let got = !d.groups().is_empty();
         let page = (((main.height() - 260.0) / ROW) as isize).max(1);
-        let keys: Vec<(Key, bool)> = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, modifiers.ctrl || modifiers.command)) } else { None }).collect());
+        let keys: Vec<(Key, bool, bool)> = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Key { key, pressed: true, modifiers, .. } = e { Some((*key, modifiers.ctrl || modifiers.command, modifiers.shift)) } else { None }).collect());
         const ANSWERS: [&str; 2] = ["Volver", "Quitar los marcados"];
-        for (k, ctrl) in keys {
+        for (k, ctrl, shift) in keys {
             if popup {
                 break;
             }
@@ -364,7 +364,13 @@ impl App {
                         d.toggle(g, i);
                     }
                 }
-                Key::Space => d.look ^= got,
+                Key::Space if shift => d.look ^= got,
+                Key::Space => {
+                    if let Some(Line::File(g, i)) = d.rows.get(d.cursor).copied() {
+                        d.toggle(g, i);
+                        d.step(1);
+                    }
+                }
                 Key::ArrowUp => d.step(-1),
                 Key::ArrowDown => d.step(1),
                 Key::PageUp => d.step(-page),
@@ -375,7 +381,7 @@ impl App {
             }
             d.refresh();
         }
-        // Escribir filtra, como en las listas. La barra solo lleva al filtro, y el espacio es de la vista previa.
+        // Escribir filtra, como en las listas. La barra solo lleva al filtro, y el espacio es de las marcas.
         if got && !typing && !popup && d.ask.is_none() {
             let new = ui.input_mut(|i| {
                 let mut t = String::new();
@@ -401,7 +407,7 @@ impl App {
             let p = ui.painter().clone();
             p.text(inner.left_top() + vec2(0.0, 8.0), Align2::LEFT_CENTER, "Archivos duplicados", sans(14.0), *TEXT);
             if inner.width() > 720.0 {
-                let t = if got { "Intro: marcar o quitar la marca   Espacio: vista previa   Escribe para filtrar   F5: otra vez" } else if matches!(d.now, Now::Busy) { "Esc: cancelar" } else { "Intro: buscar   Esc: cerrar" };
+                let t = if got { "Espacio o Intro: marcar   Mayús+Espacio: vista previa   Escribe para filtrar   F5: otra vez" } else if matches!(d.now, Now::Busy) { "Esc: cancelar" } else { "Intro: buscar   Esc: cerrar" };
                 p.text(inner.right_top() + vec2(0.0, 8.0), Align2::RIGHT_CENTER, t, sans(12.0), *DIM);
             }
             let busy = matches!(d.now, Now::Busy);

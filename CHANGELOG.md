@@ -6,6 +6,11 @@ Cada versión tiene [su release en GitHub](https://github.com/daviddoc/DOCFiles/
 
 ### Nuevas funcionalidades
 
+- **`Espacio` marca** el archivo (lo pone en la bandeja) y baja al siguiente. **La vista previa pasa a `Mayús+Espacio`.**
+- **La bandeja** permite llevar a la papelera y comprimir, y se vacía de lo que sale bien; con «Conservar» no se vacía.
+- **Con dos paneles, vista previa en tres estados**: ninguna, una común o dos para comparar.
+- **Raya al arrastrar pestañas**, que indica dónde caerán.
+- **«Guardar y mostrar»** (`Ctrl+Intro`) en el cuadro de guardar de Linux.
 - **Extraer aquí y borrar el comprimido**: el comprimido va a la papelera, y solo si ha salido todo. «Deshacer» lo devuelve.
 - **Fotos HEIC y AVIF con miniatura y vista previa.** En Linux hace falta `libheif`; en Windows, las extensiones HEIF y HEVC de Microsoft Store.
 - **Agrupar por la fecha de la foto**: botón derecho, «Agrupar por fecha», «Por la fecha de la foto». Se recuerda en cada carpeta.

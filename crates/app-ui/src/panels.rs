@@ -187,15 +187,31 @@ impl App {
     pub fn confirm_box(&mut self, ui: &mut egui::Ui, main: Rect) {
         let Some(v) = &self.confirm else { return };
         const MOST: usize = 6;
-        let title = if v.len() == 1 { "¿Borrar para siempre?".into() } else { format!("¿Borrar {} para siempre?", plural(v.len(), "elemento", "elementos")) };
-        let mut names: Vec<String> = v.iter().take(if v.len() > MOST + 1 { MOST } else { MOST + 1 }).map(|p| name_of(p)).collect();
+        let shelf = self.confirm_shelf;
+        let ever = v.iter().filter(|p| !shelf || core_ops::no_trash(p)).count();
+        let n = plural(v.len(), "elemento", "elementos");
+        let title = match (ever, v.len()) {
+            (0, _) => format!("¿Llevar {n} a la papelera?"),
+            (_, 1) => "¿Borrar para siempre?".into(),
+            (e, all) if e == all => format!("¿Borrar {n} para siempre?"),
+            _ => format!("¿Quitar {n}?"),
+        };
+        let mut names: Vec<String> = v.iter().take(if v.len() > MOST + 1 { MOST } else { MOST + 1 }).map(|p| if shelf { format!("{}   en {}", name_of(p), core_vfs::up(p).map_or_else(String::new, |d| d.display().to_string())) } else { name_of(p) }).collect();
         if v.len() > names.len() {
             names.push(format!("… y {} más", v.len() - names.len()));
         }
-        let why = if v.iter().any(|p| core_ops::no_trash(p)) { "Ahí no hay papelera." } else { "No irá a la papelera." };
-        let why = &format!("{why} No se {} recuperar.", if v.len() == 1 { "podrá" } else { "podrán" });
+        let lost = |n: usize| if n == 1 { "podrá" } else { "podrán" };
+        let why = &if ever == 0 {
+            "Se puede deshacer.".to_string()
+        } else if ever < v.len() {
+            format!("{} no {} recuperar: ahí no hay papelera.", plural(ever, "elemento", "elementos"), if ever == 1 { "se podrá" } else { "se podrán" })
+        } else {
+            let why = if v.iter().any(|p| core_ops::no_trash(p)) { "Ahí no hay papelera." } else { "No irá a la papelera." };
+            format!("{why} No se {} recuperar.", lost(v.len()))
+        };
+        let yes = if ever == 0 { "A la papelera (Intro)" } else { "Borrar (Intro)" };
         let at = self.panes.get(self.focus).copied().filter(|p| p.width() > 380.0).unwrap_or(main);
-        if let Some(n) = modal(ui.ctx(), at, "borrar", true, &title, &names, why, &["Cancelar (Esc)", "Borrar (Intro)"]) {
+        if let Some(n) = modal(ui.ctx(), at, "borrar", ever > 0, &title, &names, why, &["Cancelar (Esc)", yes]) {
             self.cmds.push(Cmd::Confirm(n == 1));
         }
     }
@@ -312,6 +328,7 @@ impl App {
         let accent = self.cfg.accent;
         let shelf = &self.shelf;
         let cmds = &mut self.cmds;
+        let keep = &mut self.keep_shelf;
         // Fuera de la lista, que se desplaza por debajo.
         let (x, r) = (Rect::from_min_size(pos2(r.right() - 30.0, r.top() + 6.0), vec2(22.0, 22.0)), r);
         let mut close = false;
@@ -335,12 +352,19 @@ impl App {
                 if ui.button("Mover aquí").clicked() {
                     cmds.push(Cmd::Unload(Kind::Move));
                 }
+                if ui.button("Papelera…").clicked() {
+                    cmds.push(Cmd::ShelfBin);
+                }
+                if ui.button("Comprimir…").clicked() {
+                    cmds.push(Cmd::ShelfPack);
+                }
                 if ui.button("Renombrar…").clicked() {
                     cmds.push(Cmd::RenameShelf);
                 }
                 if ui.button("Vaciar").clicked() {
                     cmds.push(Cmd::Unshelve(None));
                 }
+                ui.checkbox(keep, "Conservar").on_hover_text("Que no se vacíe al terminar, para copiar a varios sitios");
             });
             ui.add_space(4.0);
             egui::ScrollArea::horizontal().id_salt("bandeja-lista").auto_shrink(false).show(ui, |ui| {

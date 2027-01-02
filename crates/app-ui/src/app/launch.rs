@@ -153,6 +153,8 @@ impl App {
         // Puede estar en un disco apagado: se mira fuera de la interfaz.
         std::thread::spawn(move || {
             let at = |p: PathBuf| core_remote::phone::settle(&p);
+            // Lo que va a escribir otro programa puede no estar todavia.
+            let late: Vec<PathBuf> = c.show.iter().filter(|p| !core_remote::is_remote(p) && !p.exists()).cloned().collect();
             for (p, show) in c.open.into_iter().map(|p| (p, false)).chain(c.show.into_iter().map(|p| (p, true))).map(|(p, s)| (at(p), s)) {
                 let file = show || !core_remote::is_remote(&p) && std::fs::metadata(&p).is_ok_and(|m| !m.is_dir());
                 let up = core_vfs::up(&p).filter(|_| file);
@@ -162,6 +164,18 @@ impl App {
                 });
             }
             ctx.request_repaint();
+            for f in late {
+                for _ in 0..100 {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    if f.exists() {
+                        if let Some(d) = core_vfs::up(&f) {
+                            let _ = tx.send(Msg::Appeared(d, f));
+                            ctx.request_repaint();
+                        }
+                        break;
+                    }
+                }
+            }
         });
     }
 

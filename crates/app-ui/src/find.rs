@@ -297,6 +297,10 @@ impl App {
     pub fn found_do(&mut self, a: Action) {
         let Some((p, _)) = self.found() else { return };
         match a {
+            Action::Tick => {
+                self.note(if self.shelf.contains(&p) { format!("Quitado de la bandeja: «{}»", name_of(&p)) } else { format!("En la bandeja: «{}»", name_of(&p)) });
+                self.toggle_mark(vec![p]);
+            }
             Action::ToShelf => {
                 self.note(format!("En la bandeja: «{}»", name_of(&p)));
                 self.to_shelf(vec![p]);
@@ -332,6 +336,7 @@ impl App {
                 return;
             }
             Some(Action::Source) => return self.look.code(),
+            Some(Action::Tick) => return self.found_do(Action::Tick),
             Some(Action::Look) => {
                 self.preview ^= true;
                 return;
@@ -422,7 +427,7 @@ impl App {
             Some(Action::Copy | Action::Cut) => return files && !marked(),
             Some(Action::ToShelf | Action::CopyPath | Action::Props | Action::Play | Action::Source | Action::Menu | Action::Terminal) => return files,
             // Escribiendo, el espacio separa palabras. En la lista, o sin nada escrito, enseña.
-            Some(Action::Look) => return files && (list || empty || k != Key::Space),
+            Some(Action::Look | Action::Tick) => return files && (list || empty || k != Key::Space),
             _ => {}
         }
         // Sin nada que borrar, el retroceso es para volver a elegir donde se busca.
@@ -656,9 +661,9 @@ impl App {
                 right = p.text(pos2(right, foot.center().y), Align2::RIGHT_CENTER, t, sans(12.0), *DIM).left() - 14.0;
             }
             let help = if f.mode == Mode::Commands { "Intro: hacerlo   Esc: cerrar" } else if f.mode == Mode::Places { if self.pick_tabs().1.is_empty() { "Intro: buscar ahí, o entrar si es una carpeta frecuente   Ctrl+Intro: ir sin buscar" } else { "Intro: ir a la pestaña o la carpeta, o buscar en el lugar   Ctrl+Intro: ir sin buscar" } } else { if f.list {
-                "Tab: al texto   Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
+                "Tab: al texto   Espacio: marcar   Mayús+Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
             } else if f.text.is_empty() {
-                "Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
+                "Mayús+Espacio: vista previa   Intro: abrir   Ctrl+Intro: en su carpeta"
             } else {
                 "Tab: a la lista   Intro: abrir   Ctrl+Intro: en su carpeta"
             } };

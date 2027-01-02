@@ -35,6 +35,8 @@ pub fn memory() {
 
 /// Con esto se abre otra ventana aunque ya haya una.
 pub const NEW: &str = "--nueva";
+/// Detras va un archivo que enseñar elegido en su carpeta, aunque aun no haya aparecido.
+pub const SHOW: &str = "--elegido";
 
 /// Lo que se ha pedido al arrancar.
 #[derive(Default)]
@@ -63,6 +65,7 @@ pub fn begin(own: bool) -> Option<Begin> {
     if extra {
         args.remove(0);
     }
+    let show: Vec<PathBuf> = if args.first().is_some_and(|a| a == SHOW) { args.drain(..).skip(1).map(PathBuf::from).collect() } else { Vec::new() };
     let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
     let odd = args.len();
     let open: Vec<PathBuf> = args.iter().filter_map(|a| place(a)).collect();
@@ -70,7 +73,7 @@ pub fn begin(own: bool) -> Option<Begin> {
     if odd > 0 && open.is_empty() {
         return None;
     }
-    let call = Call { open, show: Vec::new(), token };
+    let call = Call { open, show, token };
     if extra {
         return Some(Begin { call, ear: None, extra, back });
     }

@@ -27,7 +27,7 @@ Gestor de archivos nativo, portable y rápido para Windows y Linux, hecho en Rus
 - Entrar en ZIP, 7Z, RAR y TAR (también GZ, BZ2, XZ y ZST) como si fueran carpetas.
 - Carpetas de otros equipos: compartidas (SMB) y FTP, con cifrado o sin él.
 
-- Vista previa de lo elegido en la última columna, y visor rápido con `Espacio`. Con una carpeta, dice cuánto ocupa.
+- Vista previa de lo elegido en la última columna, y visor rápido con `Mayús+Espacio`. `Espacio` marca (bandeja). Con una carpeta, dice cuánto ocupa.
 - Filtrar: escribe en cualquier lista y se queda lo que coincide. `Intro` abre lo primero y `Esc` quita el filtro.
 - Filtrar por tamaño, fecha y tipo, también al buscar: `>10mb`, `:semana`, `:foto`. Con `:` sale la lista.
 - Buscar en las subcarpetas, ir a las carpetas y archivos que más usas, y dar órdenes por su nombre.
@@ -110,7 +110,7 @@ En Windows, las carpetas compartidas ya las abre así el propio sistema. Los ví
 
 ## Archivos comprimidos
 
-`Intro`, doble clic o la flecha derecha entran en el archivo. Dentro se puede filtrar, buscar, ver con `Espacio`, y sacar cosas copiando y pegando o arrastrando, también a otros programas (hasta 300 MB cada vez; para más, sácalo a una carpeta).
+`Intro`, doble clic o la flecha derecha entran en el archivo. Dentro se puede filtrar, buscar, ver con `Mayús+Espacio`, y sacar cosas copiando y pegando o arrastrando, también a otros programas (hasta 300 MB cada vez; para más, sácalo a una carpeta).
 
 - Dentro, la pestaña y la ruta llevan el icono del comprimido, y la ruta, una línea ámbar y, si no se le puede añadir nada, «Solo lectura».
 - Añadir a un ZIP, 7Z, TAR o TAR.GZ que ya existe: pegando o soltando dentro, soltando encima, o con «Añadir a un comprimido…». Se hace uno nuevo, se comprueba y sustituye al de antes, que va a la papelera. Borrar o cambiar lo de dentro no se puede.
@@ -150,7 +150,7 @@ Se elige arrastrando con el ratón y se copia con `Ctrl+C` o con el botón derec
 - Mientras haya texto elegido, `Ctrl+C` copia ese texto y no el archivo. `Esc` lo suelta.
 - Un PDF escaneado es una foto y no tiene texto que elegir. En él, arrastrar mueve la página, como antes.
 
-`Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. Mientras se escribe, es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
+`Mayús+Espacio` enseña siempre lo elegido: en las columnas, con un filtro y en el buscador. `Espacio` marca el archivo (va a la bandeja) y baja al siguiente. Mientras se escribe, el espacio es un espacio normal: `Tab` o una flecha pasan del texto a la lista.
 
 ## Archivos duplicados
 
@@ -276,7 +276,8 @@ En el nombre también se puede escribir una ruta. Para abrir sirven los servidor
 | `Ctrl+Mayús+F` | Elegir un lugar, un remoto o un disco, y buscar dentro |
 | `Ctrl+P` | Ir a una carpeta o archivo frecuente |
 | `Ctrl+K` | Buscar una orden o un ajuste por su nombre |
-| `Espacio` | Visor rápido |
+| `Espacio` | Marcar o desmarcar (bandeja) |
+| `Mayús+Espacio` | Visor rápido |
 | `Ctrl` y `+`, `-`, `0` o la rueda | Zoom de la vista previa o, si no hay ninguna, de los iconos. En el visor, también sin `Ctrl` |
 | `Ctrl+AvPág` / `Ctrl+RePág` | Página u hoja siguiente o anterior. En el visor, también sin `Ctrl` |
 | `Ctrl+Espacio` | Reproducir o parar el audio o el vídeo |
@@ -289,7 +290,7 @@ En el nombre también se puede escribir una ruta. Para abrir sirven los servidor
 | `Alt+←` / `Alt+→` / `Alt+↑` | Atrás, adelante y subir una carpeta |
 | `Alt+Inicio` | Ir a la carpeta de inicio |
 | `F9` | Mostrar u ocultar la barra lateral |
-| `F11` | Vista previa en la última columna o, en las demás vistas, al lado de la lista. Con dos paneles, cada uno tiene la suya |
+| `F11` | Vista previa en la última columna o, en las demás vistas, al lado de la lista. Con dos paneles: ninguna, una común o dos |
 | `F2` | Renombrar |
 | `Mayús+F2` | Renombrar en bloque |
 | `Ctrl+N` | Crear archivo o carpeta |

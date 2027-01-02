@@ -303,7 +303,7 @@ impl App {
         let ppp = ui.ctx().pixels_per_point();
 
         // La vista previa, a un lado y siempre del mismo ancho: si apareciera y se fuera, la lista no pararia quieta.
-        if self.prefs.vista_previa_lado {
+        if self.prefs.vista_previa_lado && !self.shared_look() {
             // En un panel estrecho, debajo.
             let r = if area.width() > 520.0 {
                 let r = area.with_min_x((area.right() - (area.width() * 0.36).clamp(240.0, 520.0)).round());
@@ -545,6 +545,9 @@ impl App {
                     p.rect_filled(back, 0.0, if doomed { RED.gamma_multiply(0.45) } else if focused { accent.gamma_multiply(0.45) } else { *TRAIL });
                 } else if resp.hovered() && !busy {
                     p.rect_filled(back, 0.0, *HOVER);
+                }
+                if !self.shelf.is_empty() && self.shelf.contains(&join(&col.dir, &e.name)) {
+                    crate::ink::ticked(&p, back);
                 }
                 if focused && col.cursor == Some(i) {
                     self.menu_at = Some(if mode == Mode::Icons { rr.center() } else { rr.left_bottom() + vec2(36.0, 2.0) });

@@ -50,6 +50,8 @@ pub struct PackBox {
     check: bool,
     fresh: bool,
     error: String,
+    /// Lo que se comprime es lo de la bandeja.
+    shelf: bool,
 }
 
 impl PackBox {
@@ -65,6 +67,18 @@ pub fn can(v: &[PathBuf]) -> bool {
 }
 
 impl App {
+    /// Lo de la bandeja puede ser de varias carpetas: se deja en la que se esta.
+    pub fn pack_shelf(&mut self, items: Vec<PathBuf>, here: PathBuf) {
+        self.pack_ask(items);
+        if let Some(b) = &mut self.pack_box {
+            b.shelf = true;
+            if !core_remote::is_remote(&here) && !arch::is_arch(&here) {
+                b.name = here.file_name().map_or("Comprimido".into(), |n| n.to_string_lossy().into_owned());
+                b.dir = here.display().to_string();
+            }
+        }
+    }
+
     pub fn pack_ask(&mut self, items: Vec<PathBuf>) {
         if items.is_empty() {
             return self.note("No hay nada elegido");
@@ -93,6 +107,7 @@ impl App {
             seen: false,
             check: p.comprobar,
             fresh: true,
+            shelf: false,
             error: String::new(),
         });
     }
@@ -226,6 +241,7 @@ impl App {
             volumen_mb: b.volume,
             comprobar: b.check,
         };
-        self.queue.add(Task::Pack { items: b.items, dir, name, how, check: b.check });
+        let task = Task::Pack { items: b.items.clone(), dir, name, how, check: b.check };
+        self.queue_pack(task, b.items, b.shelf);
     }
 }

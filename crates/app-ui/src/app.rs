@@ -30,6 +30,7 @@ use crate::net::{Connect, Opened};
 use crate::tab::{both, join, Ask, Loader, PaneLayout, Mode as Show, Tab, TabGroup, Views};
 
 mod carry;
+mod shelf;
 mod keep;
 mod keys;
 mod launch;
@@ -66,6 +67,8 @@ pub enum Msg {
     Call(platform::one::Call),
     /// Una carpeta para una pestaña, y el archivo que hay que elegir en ella.
     Come(PathBuf, Option<PathBuf>),
+    /// Ha aparecido lo que se habia pedido enseñar.
+    Appeared(PathBuf, PathBuf),
     /// Un servidor que ha dejado de contestar, o que vuelve a hacerlo.
     Server(crate::units::Spot, bool),
     /// Se ha puesto o quitado como gestor del escritorio.
@@ -151,6 +154,8 @@ pub enum Cmd {
     Name(bool),
     Unload(Kind),
     RenameShelf,
+    ShelfBin,
+    ShelfPack,
     Unshelve(Option<usize>),
     Measure,
     Report,
@@ -395,6 +400,12 @@ pub struct App {
     pub dock: Option<crate::dock::Dock>,
     pub shelf: Vec<PathBuf>,
     pub shelf_open: bool,
+    /// Lo de la bandeja que va en cada trabajo.
+    loads: shelf::Loads,
+    /// Que no se vacie al acabar, para copiar a varios sitios.
+    pub keep_shelf: bool,
+    /// Lo que se pregunta antes de quitar es lo de la bandeja.
+    pub confirm_shelf: bool,
     /// Nadie la ha abierto a proposito: se cierra al vaciarse.
     pub shelf_auto: bool,
     /// Las pestañas cerradas, la ultima al final: el panel, el sitio, la primera carpeta y la que se veia.
@@ -598,7 +609,7 @@ impl App {
             dnd: Dnd::new(win, wake.clone()), icons: Icons::new(&ctx, prefs.iconos_tema.clone()), ctx, t0, first_ms: None, loader, focus: focus.min(layout.count() - 1), layout, marks: s.lugares.clone().unwrap_or_else(|| s.favoritos.iter().cloned().map(Mark::new).collect()), marks_set: s.lugares.is_some(), mark_drag: None, mark_edit: None, prefs, minis: crate::views::Minis::new(tools), band: None, wheel: 0.0, fonts: None, tune: None, scripts, editor: None, about: None, help: None, props: None, help_at: None, bar_edit: None, #[cfg(windows)] shell: (0, None), #[cfg(windows)] jump: Default::default(), search_there: false, families: Vec::new(), settings_moved: false, settings_q: String::new(), settings_typing: false, #[cfg(target_os = "linux")] pick, #[cfg(target_os = "linux")] portal: false, #[cfg(target_os = "linux")] manager: false,
             drives: Vec::new(), phones: Vec::new(), unplugged: Vec::new(), asking: Vec::new(), tabs_all: false, net, phone_try: Instant::now(), update: Default::default(), menu: None, menu_at: None, programs: s.programas.clone(), open_with: HashMap::new(), slots: Vec::new(), mark_rects: Vec::new(), servers: s.servidores.clone(), connect: None, opened: Vec::new(), looked: Instant::now(), speed: HashMap::new(), leaving: None, widths: s.ajustes.anchos(s.ancho_columna), queue, watcher, tx, rx, dirty: HashMap::new(),
             flushed: Instant::now(), cost: Duration::ZERO, quiet, keys: Vec::new(), edit: None, input: None, inject: Vec::new(), cut: HashSet::new(), clip: None, paste_to: None, undo: Vec::new(), confirm: None, unpack_to: None, pack_box: None, add_to: None, packing: s.comprimir.clone(), locked: None,
-            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
+            clashes: Vec::new(), clash_all: false, drop_menu: None, jobs_open: false, acts: Default::default(), dock, shelf: s.bandeja.clone(), shelf_open: s.bandeja_abierta, loads: Default::default(), keep_shelf: false, confirm_shelf: false, shelf_auto: s.bandeja_sola, closed: Vec::new(), shelf_rect: None, cmds: Vec::new(), targets: Vec::new(), panes: Vec::new(), drag: None, over: None,
             tab_drag: None, release_pointer: false, page: 20, status: String::new(), log: Vec::new(), diagnostics: false, measure: None,
             extra, measured: None, memory: None, gpu, saved: s, changed_at: None, closing: false, quitting: None, said: Instant::now(), tabs_off: [0.0; 2], tabs_seen: [(u64::MAX, 0); 2], cfg,
         };
@@ -615,7 +626,7 @@ impl App {
             #[cfg(target_os = "linux")]
             attend(tell);
         }
-        if !later.open.is_empty() {
+        if !later.open.is_empty() || !later.show.is_empty() {
             let _ = a.tx.send(Msg::Call(later));
         }
         a.put_fonts();
@@ -702,7 +713,7 @@ impl App {
     }
 
     /// Lo que enseña el visor rapido: donde esta el cursor.
-    fn under_cursor(&mut self) -> Option<PathBuf> {
+    pub fn under_cursor(&mut self) -> Option<PathBuf> {
         let c = self.tab().col();
         c.cursor.filter(|i| c.sel.contains(i)).and_then(|i| c.path(i))
     }
@@ -743,15 +754,42 @@ impl App {
             w = d.preview().map(|p| (p, true));
         }
         self.look.want(w, self.loader.view);
+        let common = self.shared_look();
         for side in 0..2 {
             let w = (side < self.layout.count()).then(|| {
                 let t = self.layout.group(side).tab();
-                let beside = if t.mode == Show::Columns { self.last_col } else { self.prefs.vista_previa_lado };
+                // Con una sola vista previa para los dos paneles, es la del que se usa.
+                let beside = if common { side == self.focus } else if t.mode == Show::Columns { self.last_col } else { self.prefs.vista_previa_lado };
                 let c = t.col();
                 c.sel.first().filter(|_| beside && c.sel.len() == 1).and_then(|i| c.entries.get(*i)).filter(|e| !e.dir).map(|e| (join(&c.dir, &e.name), false))
             });
             self.looks[side].want(w.flatten(), self.loader.view);
         }
+    }
+
+    /// Con dos paneles, si hay una vista previa comun a la derecha.
+    pub fn shared_look(&self) -> bool {
+        let columns = self.layout.any_columns();
+        self.layout.is_split() && self.prefs.vista_previa_una && (self.prefs.vista_previa_lado || self.last_col && columns)
+    }
+
+    /// Enseñar u ocultar la vista previa. Con dos paneles: ninguna, una comun, una en cada uno.
+    pub fn cycle_preview(&mut self) {
+        let columns = self.tab().mode == Show::Columns;
+        if !self.layout.is_split() {
+            if columns {
+                self.last_col ^= true;
+            } else {
+                self.prefs.vista_previa_lado ^= true;
+            }
+            return;
+        }
+        let any = self.prefs.vista_previa_lado || self.last_col && self.layout.any_columns();
+        let one = self.shared_look();
+        // De ninguna a una; de una a dos; de dos a ninguna.
+        let (on, single) = if one { (true, false) } else if any { (false, true) } else { (true, true) };
+        (self.prefs.vista_previa_lado, self.last_col, self.prefs.vista_previa_una) = (on, on, single);
+        self.note(match (on, single) { (false, _) => "Sin vista previa", (true, true) => "Una vista previa, la del panel activo", _ => "Dos vistas previas, para comparar" });
     }
 
     /// Se esta viendo un archivo en el visor o al lado de la lista.

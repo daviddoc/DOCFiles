@@ -92,3 +92,9 @@ mod tests {
         }
     }
 }
+
+/// Marcado, que es estar en la bandeja: una franja a la izquierda y un fondo suave, que se ven tambien bajo el cursor.
+pub fn ticked(p: &egui::Painter, r: egui::Rect) {
+    p.rect_filled(r, 0.0, AMBER.gamma_multiply(0.14));
+    p.rect_filled(r.with_max_x(r.left() + 4.0), 0.0, *AMBER);
+}

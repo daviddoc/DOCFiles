@@ -81,6 +81,8 @@ pub enum Action {
     Settings,
     Connect,
     Look,
+    /// Marcar: a la bandeja.
+    Tick,
     Play,
     Source,
     ViewIcons,
@@ -103,6 +105,8 @@ pub enum Action {
     ByType,
     ShelfCopy,
     ShelfMove,
+    ShelfBin,
+    ShelfPack,
     ShelfClear,
     Keys,
     MenuItems,
@@ -162,7 +166,8 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::Commands, "ordenes", "Ctrl+K", "Buscar una orden o un ajuste por su nombre"),
     (Action::Settings, "ajustes", "Ctrl+,", "Ajustes"),
     (Action::Connect, "conectar", "Ctrl+Shift+L", "Conectar con un servidor"),
-    (Action::Look, "vista_previa", "Espacio", "Vista previa"),
+    (Action::Tick, "marcar", "Espacio", "Marcar o desmarcar (va a la bandeja)"),
+    (Action::Look, "vista_previa", "Shift+Espacio", "Vista previa"),
     (Action::Play, "reproducir", "Ctrl+Espacio", "Reproducir o parar el audio de la vista previa"),
     (Action::Source, "ver_codigo", "Ctrl+U", "Ver el código de un SVG o el texto de un CSV"),
     (Action::ViewIcons, "vista_iconos", "Ctrl+1", "Vista de iconos"),
@@ -186,6 +191,8 @@ pub const ACTIONS: &[(Action, &str, &str, &str)] = &[
     (Action::ByType, "ordenar_tipo", "", "Ordenar por tipo"),
     (Action::ShelfCopy, "bandeja_copiar", "", "Copiar aquí lo de la bandeja"),
     (Action::ShelfMove, "bandeja_mover", "", "Mover aquí lo de la bandeja"),
+    (Action::ShelfBin, "bandeja_papelera", "", "Llevar a la papelera lo de la bandeja"),
+    (Action::ShelfPack, "bandeja_comprimir", "", "Comprimir lo de la bandeja"),
     (Action::ShelfClear, "bandeja_vaciar", "", "Vaciar la bandeja"),
     (Action::Keys, "atajos", "", "Atajos de teclado"),
     (Action::MenuItems, "elementos_menu", "", "Elementos del menú contextual"),
@@ -544,6 +551,8 @@ pub struct Prefs {
     pub actualizaciones: bool,
     /// Fuera de la vista de columnas, que tiene lo suyo.
     pub vista_previa_lado: bool,
+    /// Con dos paneles, una sola, la del panel activo.
+    pub vista_previa_una: bool,
     /// De cada panel: tamaño, fecha y tipo en la vista detallada, y el de la vista de columnas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchos: Option<[[f32; 4]; 2]>,
@@ -586,7 +595,7 @@ impl Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, anchos: None, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
+        Self { abrir_inicio: false, abrir_dos: false, inicio: None, tamano_interfaz: 13, tamano_paneles: 13, barra_botones: true, barra: None, barra_lateral: true, ancho_lateral: 210.0, iconos_lateral: 22, plegadas: Vec::new(), ocultas: Vec::new(), letra_interfaz: None, letra_paneles: None, vista: Mode::Detail, iconos_detallada: 22, iconos_lista: 22, iconos_iconos: 96, miniaturas: true, miniaturas_red: false, informes: true, progreso_icono: true, actualizaciones: true, vista_previa_lado: false, vista_previa_una: true, anchos: None, ancho_tamano: 84.0, ancho_fecha: 136.0, ancho_tipo: 140.0, apagar_panel: true, carpetas_az: false, iconos_tema: None, menu_cambiado: Vec::new(), menu_visto: Vec::new(), filas_alternas: true, tema_claro: false }
     }
 }
 

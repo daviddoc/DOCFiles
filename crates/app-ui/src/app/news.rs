@@ -67,6 +67,13 @@ impl App {
                 Msg::Jumped(s) => self.jumped(s),
                 Msg::Call(c) => self.called(c),
                 Msg::Come(d, f) => self.come(d, f),
+                // Solo si se sigue en su carpeta: no se saca a nadie de donde este.
+                Msg::Appeared(d, f) => {
+                    if self.tab().dir() == d {
+                        let l = &self.loader;
+                        self.layout.group(self.focus).tab().go_file(&f, l);
+                    }
+                }
                 #[cfg(target_os = "linux")]
                 Msg::Manager(on, r) => {
                     self.manager = r.is_ok() == on;
@@ -215,6 +222,7 @@ impl App {
     }
 
     pub(super) fn finished(&mut self, mut d: Done, clashes: Vec<Clash>) {
+        self.loaded(&d);
         self.act_done(&mut d);
         if let Some((asked, got)) = d.out {
             if got.is_empty() && self.clip.is_some() {

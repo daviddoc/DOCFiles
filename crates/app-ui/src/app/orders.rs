@@ -116,8 +116,7 @@ impl App {
                 }
             }
             Action::Side => self.prefs.barra_lateral ^= true,
-            Action::LastCol if self.tab().mode != Show::Columns => self.prefs.vista_previa_lado ^= true,
-            Action::LastCol => self.last_col ^= true,
+            Action::LastCol => self.cycle_preview(),
             Action::ViewIcons | Action::ViewList | Action::ViewDetail | Action::ViewColumns => {
                 let m = match a {
                     Action::ViewIcons => Show::Icons,
@@ -253,7 +252,10 @@ impl App {
                 Action::ByDate => SortBy::Date,
                 _ => SortBy::Type,
             })),
-            Action::ShelfCopy | Action::ShelfMove if self.shelf.is_empty() => self.note("La bandeja está vacía"),
+            Action::ShelfCopy | Action::ShelfMove | Action::ShelfBin | Action::ShelfPack if self.shelf.is_empty() => self.note("La bandeja está vacía"),
+            Action::ShelfBin => self.run(Cmd::ShelfBin),
+            Action::ShelfPack => self.run(Cmd::ShelfPack),
+            Action::Tick => self.mark(),
             Action::ShelfCopy => self.run(Cmd::Unload(Kind::Copy)),
             Action::ShelfMove => self.run(Cmd::Unload(Kind::Move)),
             Action::ShelfClear => self.run(Cmd::Unshelve(None)),
@@ -579,7 +581,8 @@ impl App {
                     self.status.clear();
                 }
                 if h != Choice::Skip && !v.is_empty() {
-                    self.queue.add(Task::Resolve(v));
+                    let from: Vec<_> = v.iter().map(|x| x.0.src.clone()).collect();
+                    self.resolve_load(Task::Resolve(v), &from);
                 }
             }
             Cmd::UnpackHere(v) => self.unpack_here(v),
@@ -598,18 +601,21 @@ impl App {
                 self.queue.add(Task::Test(v));
             }
             Cmd::Confirm(yes) => {
+                let shelf = std::mem::take(&mut self.confirm_shelf);
                 if let (Some(v), true) = (self.confirm.take(), yes) {
-                    self.leave_selection();
-                    self.queue.add(Task::Delete(v));
+                    if shelf {
+                        self.shelf_bin(v);
+                    } else {
+                        self.leave_selection();
+                        self.queue.add(Task::Delete(v));
+                    }
                 }
             }
             Cmd::Name(ok) => self.named(ok),
             Cmd::RenameShelf => self.rename_many(Some(self.shelf.clone())),
-            Cmd::Unload(kind) => {
-                let dest = self.tab().dir().to_path_buf();
-                let items = if kind == Kind::Move { std::mem::take(&mut self.shelf) } else { self.shelf.clone() };
-                self.queue.add(Task::Transfer { kind, items, dest });
-            }
+            Cmd::Unload(kind) => self.unload(kind),
+            Cmd::ShelfBin => self.shelf_ask_bin(),
+            Cmd::ShelfPack => self.shelf_pack(),
             Cmd::Unshelve(i) => match i {
                 Some(i) if i < self.shelf.len() => drop(self.shelf.remove(i)),
                 _ => self.shelf.clear(),

@@ -29,7 +29,8 @@ Si borras `portable.flag` y no hay un `config.toml` al lado, lo guarda en `~/.co
 | Tecla | Para qué |
 | --- | --- |
 | Escribir | Filtrar la carpeta |
-| [[Espacio]] | Ver lo elegido sin abrirlo |
+| {{vista_previa}} | Ver lo elegido sin abrirlo |
+| {{marcar}} | Marcarlo y pasar al siguiente |
 | {{buscar}} | Buscar en las subcarpetas |
 | {{saltar}} | Ir a una carpeta que uses a menudo |
 | {{ordenes}} | Hacer cualquier cosa escribiendo su nombre |
@@ -93,7 +94,7 @@ Una pestaña fijada se encoge a dos letras, se queda a la izquierda y no se cier
 - También se dividen arrastrando una pestaña al borde izquierdo o derecho de la ventana.
 - [[Tab]] pasa de un panel a otro. El activo tiene la ruta sobre un fondo de color, y el otro se ve algo apagado (se quita en los ajustes).
 - La raya de en medio se arrastra para repartir el sitio.
-- Cada panel tiene sus pestañas, su vista y su vista previa.
+- Cada panel tiene sus pestañas y su vista. Para la vista previa hay tres estados: ver «La vista previa al lado».
 - Al llevarse la última pestaña de un panel, se vuelve a uno solo.
 
 ## Volver a leer la carpeta
@@ -233,7 +234,8 @@ En los dos buscadores, sin cerrarlos:
 | [[Intro]] / [[Ctrl+Intro]] | Abrirlo / verlo en su carpeta |
 | [[Tab]] | Pasar del texto a la lista, y al revés. Al volver, el texto queda marcado, para escribir otra cosa |
 | [[↑]], en el primero de la lista | Volver al texto |
-| [[Espacio]], en la lista | Vista previa |
+| {{vista_previa}}, en la lista | Vista previa |
+| {{marcar}}, en la lista | Marcarlo: va a la bandeja |
 | {{copiar}} / {{cortar}} | Copiarlo o cortarlo |
 | {{pegar}} | Pegar archivos en esa carpeta o, si es un archivo, en la suya |
 | {{a_la_bandeja}} | Llevarlo a la bandeja |
@@ -335,16 +337,29 @@ El icono de DOCFiles en la barra de tareas enseña cuánto llevan los trabajos, 
 ## Comprobar las copias
 En los ajustes, «Comprobar cada copia leyéndola de nuevo». Lee del disco lo que acaba de escribir y lo compara con el original (con BLAKE3). Tarda más. Si no coinciden, descarta la copia y te lo dice.
 
-## La bandeja
-@ bandeja a_la_bandeja bandeja_copiar bandeja_mover bandeja_vaciar
-Sirve para juntar archivos de varias carpetas y llevarlos de una vez.
+## Marcar y la bandeja
+@ marcar bandeja a_la_bandeja bandeja_copiar bandeja_mover bandeja_papelera bandeja_comprimir bandeja_vaciar
+La bandeja junta archivos, aunque sean de varias carpetas, para hacer algo con todos de una vez. **Marcar un archivo es ponerlo en la bandeja**: se ve en la lista con una franja de color.
 
-1. Elige archivos y pulsa {{a_la_bandeja}}, o arrástralos a la bandeja. Repite en otras carpetas.
-2. Ve al destino y pulsa «Copiar aquí» o «Mover aquí».
+- {{marcar}} marca el archivo del cursor y baja al siguiente. Si ya estaba marcado, le quita la marca. Con varios elegidos, los marca todos.
+- En el visor rápido también: pasa de uno a otro con las flechas, marca los que quieras y cierra con [[Esc]].
+- También puedes usar {{a_la_bandeja}} o arrastrarlos hasta ella.
 
-También puedes arrastrar desde ella uno solo o, tirando del título, todos. «Renombrar…» los lleva a renombrar en bloque. Se conserva al cerrar.
+Con lo marcado:
 
-Se abre sola al añadir algo, y entonces se oculta sola al quedarse vacía. Si la abres tú con {{bandeja}}, se queda hasta que la ocultes, con la misma tecla o con la × de la derecha. Ocultarla no la vacía.
+| Botón | Qué hace |
+| --- | --- |
+| Copiar aquí / Mover aquí | Lo lleva a la carpeta en la que estás |
+| Papelera… | Enseña la lista con la carpeta de cada uno y pregunta antes. Donde no hay papelera, avisa de que se borra para siempre |
+| Comprimir… | Lo mete todo en un comprimido nuevo |
+| Renombrar… | Los renombra en bloque |
+| Vaciar | Quita las marcas, sin tocar los archivos |
+
+Al terminar cualquiera de ellas, lo que ha salido bien **sale de la bandeja**. Lo que falla, se omite o se cancela sigue marcado. Si quieres copiar lo mismo a varios sitios, marca «Conservar».
+
+[[Supr]] en la lista actúa solo sobre lo elegido ahí, no sobre la bandeja.
+
+La bandeja se abre sola al añadir algo, y entonces se oculta sola al quedarse vacía. Si la abres tú con {{bandeja}}, se queda hasta que la ocultes, con la misma tecla o con la × de la derecha. Ocultarla no la vacía. Se conserva al cerrar.
 
 ## Copiar la ruta
 @ copiar_ruta
@@ -466,7 +481,7 @@ Al terminar no hay nada marcado. Cada grupo tiene sus copias, con su carpeta y s
 
 - [[Intro]], o un clic en la casilla, marca una copia o le quita la marca.
 - «Marcar…» lo hace de una vez: dejar el más antiguo de cada grupo, el más reciente, o los de una de las dos pestañas.
-- [[Espacio]] enseña la vista previa. Con el botón derecho puedes verlo en su carpeta: al volver a pulsar el botón de duplicados, la lista sigue como estaba.
+- [[Espacio]] también marca y baja; {{vista_previa}} enseña la vista previa. Con el botón derecho puedes verlo en su carpeta: al volver a pulsar el botón de duplicados, la lista sigue como estaba.
 - Escribe para filtrar, como en las listas: `>10mb`, `:foto`, `informe`. «Marcar…» y «Quitar los marcados» solo tocan lo que se ve.
 - [[Ctrl+Intro]] quita los marcados, después de preguntar.
 
@@ -515,13 +530,19 @@ La ventana se queda abierta con cada elemento y cómo va. [[Esc]] la cierra y si
 
 ## El visor rápido
 @ vista_previa
-[[Espacio]] enseña lo elegido, en cualquier vista y en el buscador. Las flechas pasan al archivo siguiente o al anterior, [[Intro]] lo abre, y [[Espacio]] o [[Esc]] lo cierran. Con una carpeta, dice cuánto ocupa.
+{{vista_previa}} enseña lo elegido, en cualquier vista y en el buscador. Las flechas pasan al archivo siguiente o al anterior, [[Intro]] lo abre, [[Espacio]] lo marca, y {{vista_previa}} o [[Esc]] lo cierran. Con una carpeta, dice cuánto ocupa.
 
-Mientras escribes un filtro, [[Espacio]] es un espacio normal.
+Mientras escribes un filtro, el espacio es un espacio normal.
 
 ## La vista previa al lado
 @ ultima_columna
-La enseña junto a la lista o, en la vista de columnas, en la última columna. Con dos paneles, cada uno tiene la suya, para comparar dos archivos.
+La enseña junto a la lista o, en la vista de columnas, en la última columna.
+
+Con dos paneles, {{ultima_columna}} va pasando por tres estados:
+
+1. **Ninguna.**
+2. **Una**, a la derecha de todo, con lo elegido en el panel activo. Las listas no cambian de ancho al pasar de un panel a otro.
+3. **Dos**, una en cada panel, para comparar dos archivos.
 
 ## Qué se puede ver
 | Tipo | Qué enseña |
@@ -649,7 +670,7 @@ En Linux, un vídeo de un servidor se abre en tu reproductor sin traerlo antes, 
 # Archivos comprimidos
 
 ## Entrar en un ZIP
-Los ZIP, 7Z, RAR, CBZ, CBR, CB7 y TAR (también con GZ, BZ2, XZ y ZST) se abren como carpetas con [[Intro]], doble clic o la flecha derecha. Dentro puedes filtrar, buscar, ver con [[Espacio]] y sacar archivos copiando o arrastrando.
+Los ZIP, 7Z, RAR, CBZ, CBR, CB7 y TAR (también con GZ, BZ2, XZ y ZST) se abren como carpetas con [[Intro]], doble clic o la flecha derecha. Dentro puedes filtrar, buscar, ver con {{vista_previa}} y sacar archivos copiando o arrastrando.
 
 - Se nota que estás dentro por el icono del comprimido en la pestaña y en la ruta, la línea ámbar y, si no se le puede añadir nada, «Solo lectura».
 - En un ZIP, 7Z, TAR o TAR.GZ puedes añadir archivos. Borrar, renombrar o cambiar lo de dentro, no.
@@ -768,11 +789,16 @@ En los ajustes, «Abrir y guardar con la ventana de DOCFiles». Es la que saldr�
 
 ![Guardar desde otro programa](guardar)
 
+## Guardar y mostrar
+Al guardar hay un botón «Guardar y mostrar» ([[Ctrl+Intro]]): guarda y abre esa carpeta en DOCFiles, con el archivo elegido. Si ya había una pestaña con ella, va a esa.
+
+El archivo lo escribe el otro programa, así que puede tardar un momento en aparecer; cuando lo haga, queda elegido. En algunos escritorios (Wayland) la ventana no salta delante y solo se resalta en la barra de tareas.
+
 ## Teclas en esa ventana
 | Tecla | Qué hace |
 | --- | --- |
 | [[Intro]] | En el nombre, guardar o abrir. En la lista, entrar en la carpeta o elegir el archivo |
-| [[Ctrl+Intro]] | Guardar, abrir o elegir la carpeta, estés donde estés |
+| [[Ctrl+Intro]] | Al guardar: **guardar y mostrar**. Al abrir o elegir una carpeta: aceptar, estés donde estés |
 | [[Tab]] | Pasar del nombre a la lista, y al revés |
 | [[Ctrl+↑]] / [[Ctrl+↓]] | Cambiar el tipo de archivo |
 | {{ir_desde_cuadro}} | Ir a la carpeta que tienes delante en DOCFiles. Otra vez: a la del otro panel, y a las demás pestañas |

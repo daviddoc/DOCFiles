@@ -164,7 +164,13 @@ impl App {
             self.tool_bar(ui, bar);
         }
         let side = body.with_max_x(body.left() + if self.prefs.barra_lateral { self.prefs.ancho_lateral.min(body.width() * 0.5) } else { 0.0 });
-        let main = body.with_min_x(side.right());
+        let mut main = body.with_min_x(side.right());
+        // La vista previa comun va fuera de los dos paneles: asi las listas no cambian de ancho al pasar de uno a otro.
+        let common = self.shared_look().then(|| {
+            let r = main.with_min_x((main.right() - (main.width() * 0.3).clamp(220.0, 520.0)).round());
+            main.max.x = r.left();
+            r
+        });
 
         let split = if let PaneLayout::Split { ratio, .. } = &self.layout { Some((main.left() + main.width() * ratio).round()) } else { None };
         let cols = match split {
@@ -207,6 +213,9 @@ impl App {
             if let (true, Some(p), PaneLayout::Split { ratio, .. }) = (d.dragged(), d.interact_pointer_pos(), &mut self.layout) {
                 *ratio = ((p.x - main.left()) / main.width()).clamp(0.15, 0.85);
             }
+        }
+        if let Some(r) = common {
+            self.common_look(ui, r);
         }
         if self.prefs.barra_lateral {
             self.sidebar(ui, side);
@@ -485,12 +494,13 @@ impl App {
         let pic = (fs * 1.25).round().max(16.0);
         let row_h = (fs * 1.55).max(pic + 4.0).round().max(22.0);
         let k = fs / 13.0;
+        let shared = self.shared_look();
         let t = self.layout.group(side).tab();
         let look = self.looks[side].path().is_some_and(|p| {
             let c = &t.cols[t.active];
-            self.last_col && c.sel.len() == 1 && c.sel.first().and_then(|i| c.path(*i)).as_deref() == Some(p) && c.sel.first().is_some_and(|i| !c.entries[*i].dir)
+            self.last_col && !shared && c.sel.len() == 1 && c.sel.first().and_then(|i| c.path(*i)).as_deref() == Some(p) && c.sel.first().is_some_and(|i| !c.entries[*i].dir)
         });
-        let info = !t.cols[t.active].sel.is_empty() && t.active + 1 == t.cols.len();
+        let info = !shared && !t.cols[t.active].sel.is_empty() && t.active + 1 == t.cols.len();
         let n = t.cols.len();
         // La vista previa aprovecha el hueco que dejan las columnas.
         let info_w = if look { (area.width() - n as f32 * col_w).clamp(180.0, 900.0) } else { INFO_W };
@@ -567,6 +577,9 @@ impl App {
                                         p.rect_filled(rr, 0.0, if doomed && c == active { crate::ink::RED.gamma_multiply(0.45) } else if focused && c == active { accent.gamma_multiply(0.45) } else { *TRAIL });
                                     } else if resp.hovered() && !busy {
                                         p.rect_filled(rr, 0.0, *HOVER);
+                                    }
+                                    if !self.shelf.is_empty() && self.shelf.contains(&crate::tab::join(&col.dir, &e.name)) {
+                                        crate::ink::ticked(&p, rr);
                                     }
                                     if focused && c == active && col.cursor == Some(i) {
                                         self.menu_at = Some(rr.left_bottom() + vec2(36.0, 2.0));
@@ -652,6 +665,29 @@ impl App {
         self.widths[side.min(1)][3] = width;
     }
 
+    /// La unica vista previa de los dos paneles: lo elegido en el que se usa.
+    fn common_look(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let (f, accent) = (self.focus, self.cfg.accent);
+        ui.painter().rect_filled(r, 0.0, *BG);
+        ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, *LINE));
+        let r = r.with_min_x(r.left() + 1.0);
+        let c = self.layout.group(f).tab().col();
+        let one = c.sel.first().filter(|_| c.sel.len() == 1).copied().filter(|i| c.entries.get(*i).is_some_and(|e| !e.dir)).and_then(|i| c.path(i));
+        if one.is_some() && self.looks[f].path() == one.as_deref() {
+            ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("vista comun"), |ui| {
+                ui.set_clip_rect(r);
+                self.looks[f].draw(ui, r, "columna", accent);
+            });
+        } else {
+            let c = self.layout.group(f).tab().col();
+            let sel: Vec<&Entry> = c.sel.iter().filter_map(|i| c.entries.get(*i)).collect();
+            if !sel.is_empty() {
+                info_card(ui, r, r, &sel, accent);
+            }
+        }
+        self.looks[f].spot.take();
+    }
+
     /// Mientras se arrastra una pestana: la zona translucida, y al soltar, lo que toque.
     fn tab_dragging(&mut self, ui: &mut egui::Ui, area: Rect, bars: &[Rect]) {
         let Some((from, i)) = self.tab_drag else { return };
@@ -670,9 +706,18 @@ impl App {
             Nothing,
         }
         let edge = (area.width() * 0.25).min(260.0);
+        let mut mark = None;
         let (what, zone) = if let Some(s) = bars.iter().position(|b| b.contains(pos)) {
-            let at = tab_rects(bars[s], self.layout.group(s), self.tabs_off[s.min(1)]).0.iter().position(|r| pos.x < r.right()).unwrap_or(usize::MAX);
-            (Do::Move(s, at), None)
+            let pinned = self.layout.group(from).tabs[i].pinned;
+            let g = self.layout.group(s);
+            let (rects, view) = tab_rects(bars[s], g, self.tabs_off[s.min(1)]);
+            // El hueco: antes de la primera pestaña cuyo centro quede a la derecha. Las fijadas van siempre delante.
+            let k = rects.iter().filter(|r| pos.x > r.center().x).count();
+            let k = if pinned { k.min(g.pins()) } else { k.max(g.pins()) };
+            let x = rects.get(k).map(|r| r.left()).or_else(|| rects.last().map(|r| r.right())).unwrap_or(bars[s].left());
+            mark = Some((x.clamp(if k < g.pins() { bars[s].left() } else { view.left() } + 1.0, view.right() - 1.0), bars[s].y_range()));
+            // Al sacarla de delante, los huecos de despues se corren uno.
+            (Do::Move(s, if s == from && i < k { k - 1 } else { k }), None)
         } else if !area.contains(pos) {
             (Do::Nothing, None)
         } else if !split && pos.x < area.left() + edge {
@@ -688,6 +733,9 @@ impl App {
         let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("arrastre-pestana")));
         if let Some(z) = zone {
             p.rect(z.shrink(4.0), 0.0, accent.gamma_multiply(0.22), Stroke::new(1.0, accent), StrokeKind::Inside);
+        }
+        if let Some((x, y)) = mark {
+            p.vline(x, y, Stroke::new(3.0, accent));
         }
         let gr = Rect::from_min_size(pos + vec2(12.0, 8.0), vec2(150.0, 26.0));
         p.rect(gr, 0.0, *BG2, Stroke::new(1.0, accent), StrokeKind::Inside);
@@ -807,6 +855,7 @@ impl App {
         let mut go = 0;
         let accent = self.cfg.accent;
         let r = Rect::from_center_size(main.center(), vec2((main.width() - 60.0).min(1200.0), main.height() - 50.0)).round();
+        let ticked = self.under_cursor().is_some_and(|f| self.shelf.contains(&f));
         egui::Area::new(egui::Id::unique("visor")).order(egui::Order::Foreground).fixed_pos(r.min).show(ui.ctx(), |ui| {
             ui.set_clip_rect(r.expand(1.0));
             ui.allocate_rect(r, Sense::click_and_drag());
@@ -834,8 +883,15 @@ impl App {
             p.rect_filled(foot, 0.0, *BG2);
             let count = if at > 0 { format!("{at} de {of}") } else { plural(of, "archivo", "archivos") };
             let g = p.text(pos2(foot.right() - 12.0, foot.center().y), Align2::RIGHT_CENTER, count, sans(12.5), *TEXT);
-            line(&p, pos2(foot.left() + 12.0, foot.center().y), if self.look.playable() { "Espacio: cerrar   Flechas: otro archivo   Ctrl+Espacio: reproducir o parar   Ctrl y flechas: 5 s atrás o adelante   Intro: abrir" } else { "Espacio: cerrar   Flechas: otro archivo   Av/RePág: página   + y -: zoom   Intro: abrir" }, sans(12.0), *DIM, g.left() - foot.left() - 24.0);
+            line(&p, pos2(foot.left() + 12.0, foot.center().y), if self.look.playable() { "Esc: cerrar   Espacio: marcar   Flechas: otro archivo   Ctrl+Espacio: reproducir o parar   Ctrl y flechas: 5 s atrás o adelante   Intro: abrir" } else { "Esc: cerrar   Espacio: marcar   Flechas: otro archivo   Av/RePág: página   + y -: zoom   Intro: abrir" }, sans(12.0), *DIM, g.left() - foot.left() - 24.0);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Outside);
+            // Marcado: el marco y un rotulo arriba.
+            if ticked {
+                p.rect_stroke(r, 0.0, Stroke::new(3.0, *AMBER), StrokeKind::Inside);
+                let b = Rect::from_min_size(r.right_top() + vec2(-104.0, 10.0), vec2(92.0, 24.0));
+                p.rect_filled(b, 0.0, *AMBER);
+                p.text(b.center(), Align2::CENTER_CENTER, "Marcado", sans(13.0), egui::Color32::BLACK);
+            }
         });
         if go != 0 {
             self.look_next(go);

@@ -158,6 +158,8 @@ pub struct Picker {
     seen: Option<(PathBuf, Vec<PathBuf>)>,
     /// Existe: falta decir si se reemplaza.
     over: Option<PathBuf>,
+    /// «Guardar y mostrar»: al contestar, enseñarlo en la ventana normal.
+    show: bool,
     /// Lo que se trae de un servidor, en su orden, y lo que ya ha llegado.
     far: Vec<(PathBuf, Option<PathBuf>)>,
     /// Lo elegido es una copia: su carpeta no es de ningun sitio al que volver.
@@ -223,7 +225,7 @@ impl Picker {
         // Eligiendo una carpeta no hay tipos que valgan.
         let kinds = if p.dirs || p.want == Want::SaveMany { Vec::new() } else { kinds(&p) };
         let choices = p.choices.iter().map(|c| (c.id.clone(), if c.value.is_empty() { c.options.first().map_or("false".into(), |o| o.0.clone()) } else { c.value.clone() })).collect();
-        Self { filter: p.filter.min(kinds.len().saturating_sub(1)), kinds, name: p.name.clone(), named: p.want == Want::Save, want: Some(p.want == Want::Save), was: (was, a.clone()), kept, boxed: false, seen: None, over: None, far: Vec::new(), copy: false, choices, answer: None, told: false, tabs, front: true, p }
+        Self { filter: p.filter.min(kinds.len().saturating_sub(1)), kinds, name: p.name.clone(), named: p.want == Want::Save, want: Some(p.want == Want::Save), was: (was, a.clone()), kept, boxed: false, seen: None, over: None, show: false, far: Vec::new(), copy: false, choices, answer: None, told: false, tabs, front: true, p }
     }
     /// Donde se empieza: donde diga el programa y, si no, donde se estuvo con el la ultima vez.
     pub fn start(&self, home: PathBuf) -> PathBuf {
@@ -284,7 +286,8 @@ impl Picker {
         self.p.want == Want::Save && self.ext().is_some()
     }
     pub fn height(&self) -> f32 {
-        self.rows().max(2) as f32 * 32.0 + 16.0
+        // Para guardar hay un boton mas.
+        self.rows().max(if self.p.want == Want::Save { 3 } else { 2 }) as f32 * 32.0 + 16.0
     }
 }
 
@@ -321,7 +324,7 @@ fn free(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// Lo que no pinta nada en este cuadro.
 pub fn blocked(a: Action) -> bool {
     use Action::*;
-    matches!(a, NewTab | NewWindow | CloseTab | Reopen | Theme | Days | DaysFiles | DaysPhoto | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Dupes | Activity | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | RenameMany | Scripts | Terminal | Licences | Help | Props | Bar | Dolphin)
+    matches!(a, NewTab | NewWindow | CloseTab | Reopen | Theme | Days | DaysFiles | DaysPhoto | NextTab | PrevTab | PinTab | Split | CloneTab | InTab | InPane | Compare | Dupes | Activity | Shelf | ToShelf | ShelfCopy | ShelfMove | ShelfClear | ShelfBin | ShelfPack | RenameMany | Scripts | Terminal | Licences | Help | Props | Bar | Dolphin)
 }
 /// Los elementos del menu contextual que tampoco.
 const NOT: [&str; 12] = ["pestana", "otro_panel", "sistema", "ejecutar", "terminal", "bandeja", "bloque", "dos_paneles", "comparar", "ajustes", "ensenar", "con"];
@@ -423,8 +426,9 @@ impl App {
         }
         let ctrl = m.ctrl || m.command;
         match k {
-            Key::Enter if ctrl => self.pick_accept(),
-            Key::Enter if p.named => self.pick_accept(),
+            // Para guardar, Ctrl+Intro ademas lo enseña.
+            Key::Enter if ctrl => self.pick_accept_as(true),
+            Key::Enter if p.named => self.pick_accept_as(false),
             Key::Escape if p.named || !filtered => self.pick_close(),
             Key::Tab if p.named || other => p.want = Some(!p.named),
             _ if other => p.want = Some(!p.named),
@@ -444,7 +448,7 @@ impl App {
                 if c.cursor.filter(|i| c.sel.contains(i)).and_then(|i| c.entries.get(i)).is_some_and(|e| e.dir) {
                     return false;
                 }
-                self.pick_accept();
+                self.pick_accept_as(false);
             }
             _ => return false,
         }
@@ -475,11 +479,19 @@ impl App {
         match p.p.want {
             Want::Open if !p.p.dirs => self.pick_take(vec![f]),
             Want::Save => {
+                p.show = false;
                 p.name = name_of(&f);
                 self.pick_save(f);
             }
             _ => {}
         }
+    }
+
+    fn pick_accept_as(&mut self, show: bool) {
+        if let Some(p) = &mut self.pick {
+            p.show = show && p.p.want == Want::Save;
+        }
+        self.pick_accept();
     }
 
     /// El boton de abrir o de guardar.
@@ -588,6 +600,9 @@ impl App {
             return;
         }
         platform::portal::say(p.answer.as_ref());
+        if let Some(f) = p.answer.as_ref().filter(|_| p.show).and_then(|a| a.paths.first()) {
+            show_saved(self.cfg.dir.as_deref(), f);
+        }
         let at = p.answer.as_ref().and_then(|a| a.paths.first()).filter(|_| !p.folder()).and_then(|f| f.parent()).map_or(dir, Path::to_path_buf);
         let k = &mut p.kept;
         if let Some(r) = r {
@@ -681,7 +696,7 @@ impl App {
         }
         .to_string();
         const LEFT: f32 = 76.0;
-        const BUTTON: f32 = 112.0;
+        const BUTTON: f32 = 136.0;
         let row = |i: usize| Rect::from_min_size(pos2(r.left() + 14.0, r.top() + 9.0 + i as f32 * 32.0), vec2(r.width() - 28.0, 28.0));
         let label = |ui: &egui::Ui, i: usize, t: &str| {
             ui.painter().text(row(i).left_center(), Align2::LEFT_CENTER, t, sans(12.5), *DIM);
@@ -721,8 +736,10 @@ impl App {
             }
             ui.put(b, w)
         };
-        go |= button(ui, 0, &ok, true).on_hover_text("Intro en el nombre, o Ctrl+Intro en cualquier sitio").clicked();
-        close |= button(ui, 1, "Cancelar", false).on_hover_text("Esc").clicked();
+        let saving = p.p.want == Want::Save;
+        go |= button(ui, 0, &ok, true).on_hover_text(if saving { "Intro en el nombre" } else { "Intro en el nombre, o Ctrl+Intro en cualquier sitio" }).clicked();
+        let show = saving && button(ui, 1, "Guardar y mostrar", false).on_hover_text("Ctrl+Intro: guarda y abre su carpeta en DOCFiles").clicked();
+        close |= button(ui, if saving { 2 } else { 1 }, "Cancelar", false).on_hover_text("Esc").clicked();
         let mut i = 1;
         if !p.kinds.is_empty() {
             label(ui, i, "Tipo");
@@ -769,13 +786,26 @@ impl App {
         if let Some(f) = filter {
             self.pick_filter(f);
         }
-        if go {
+        if go || show {
             // Con el raton vale lo que ponga el nombre, este donde este el teclado.
-            self.pick_accept();
+            self.pick_accept_as(show);
         } else if close {
             self.pick_close();
         }
     }
+}
+
+/// A la ventana que haya; si no hay ninguna, se abre una. Lo guardado aun puede tardar en aparecer.
+fn show_saved(dir: Option<&Path>, f: &Path) {
+    let call = platform::one::Call { open: Vec::new(), show: vec![f.to_path_buf()], token: String::new() };
+    if platform::one::send(dir, &call).is_ok() {
+        return;
+    }
+    let Ok(exe) = platform::update::exe() else { return };
+    let mut c = std::process::Command::new(exe);
+    // Sin la salida de este cuadro: por ella va la contestacion.
+    c.arg(crate::start::SHOW).arg(f).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let _ = platform::window(&mut c);
 }
 
 fn resolve(dir: &Path, n: &str) -> PathBuf {
