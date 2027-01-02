@@ -337,7 +337,7 @@ El icono de DOCFiles en la barra de tareas enseña cuánto llevan los trabajos, 
 ## Comprobar las copias
 En los ajustes, «Comprobar cada copia leyéndola de nuevo». Lee del disco lo que acaba de escribir y lo compara con el original (con BLAKE3). Tarda más. Si no coinciden, descarta la copia y te lo dice.
 
-## Marcar y la bandeja
+## La bandeja
 @ marcar bandeja a_la_bandeja bandeja_copiar bandeja_mover bandeja_papelera bandeja_comprimir bandeja_vaciar
 La bandeja junta archivos, aunque sean de varias carpetas, para hacer algo con todos de una vez. **Marcar un archivo es ponerlo en la bandeja**: se ve en la lista con una franja de color.
 
