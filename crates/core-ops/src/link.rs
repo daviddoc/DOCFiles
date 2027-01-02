@@ -111,11 +111,13 @@ fn make(src: &Path, at: &Path, _: bool) -> io::Result<()> {
     if std::fs::symlink_metadata(at).is_ok() {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
+    // Con las barras de Windows: con las otras guarda la ruta sin mirar lo que es.
+    let src: PathBuf = src.components().collect();
     com(|| {
         // SAFETY: cadenas acabadas en cero y vivas durante cada llamada.
         unsafe {
             let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-            l.SetPath(&HSTRING::from(src))?;
+            l.SetPath(&HSTRING::from(src.as_path()))?;
             if let Some(d) = src.parent().filter(|_| !src.is_dir()) {
                 l.SetWorkingDirectory(&HSTRING::from(d))?;
             }
@@ -164,7 +166,9 @@ pub fn folder(p: &Path) -> Option<PathBuf> {
             let (mut b, mut d) = ([0u16; 1024], WIN32_FIND_DATAW::default());
             l.GetPath(&mut b, &mut d, 0)?;
             let n = b.iter().position(|c| *c == 0).unwrap_or(0);
-            Ok((n > 0 && d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0).then(|| PathBuf::from(String::from_utf16_lossy(&b[..n]))))
+            let to = PathBuf::from(String::from_utf16_lossy(&b[..n]));
+            // Los hechos por otros programas pueden no decir lo que es: entonces se mira.
+            Ok(Some(to).filter(|t| n > 0 && if d.dwFileAttributes == 0 { t.is_dir() } else { d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 }))
         }
     })
     .ok()
